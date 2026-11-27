@@ -26,6 +26,8 @@ namespace NyaFsFiles.Commands
                 }));
         }
 
+        public override bool MutatesFilesystem => true;
+
         public override ScriptStep Get(ScriptArgs Args)
         {
             var A = Args.RawArgs;

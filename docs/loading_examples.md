@@ -322,6 +322,31 @@ file /extra.txt F:\TEMP\mcu_src\extra.txt rw-r--r-- 0 0
 store F:\TEMP\out\conv.lfs ramfs littlefs
 ```
 
+## Bulk generation (gen.* commands)
+
+The `NyaFsFiles` plugin adds generator commands for stress tests: thousands of
+entries with a single line. The target directory chain is created automatically
+(like `mkdir -p`); existing items are updated in place, so the commands are
+idempotent.
+
+```
+mkfs
+gen.dirs     /dirs  500  d{0}
+gen.files    /files 1000 f{0:D4}.bin F:\TEMP\payload.bin
+gen.symlinks /links 5000 link{0} /bin/busybox
+gen.textfiles /text 1000 t{0}.txt "item {0}"
+store F:\TEMP\out\bulk.tar ramfs tar
+```
+
+- `<dir>` — directory that receives the items; missing components get 0755/0/0.
+- `<count>` — 1..1,000,000.
+- `<name-format>` — .NET format string, `{0}` is the 0-based index
+  (`f{0:D4}.bin`); with `count > 1` it must produce different names.
+- `<mode> <user> <group>` are optional: 0755 (dirs), 0644 (files), 0777
+  (symlinks), user/group 0.
+- `gen.files` reads the local file once and shares one byte array between all
+  items; `gen.textfiles` formats the UTF-8 content per index.
+
 ## Devicetree
 
 ```

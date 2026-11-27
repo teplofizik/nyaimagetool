@@ -74,6 +74,27 @@ UBIFS: reader + writer.
   dirty rootfs can be rebuilt in place. TLV.NDM signatures are still not verified
   (read-only).
 
+### Archives (deferred, not needed now)
+`archive` supports ZIP and TAR (including compressed TAR). 7z and RAR are not
+implemented; no current need.
+
+- 7z read-only: SharpCompress (MIT) covers solid blocks, encoded headers,
+  BCJ/BCJ2 filters and AES. Low/medium effort; ~0.5-1 day for a basic plugin.
+- RAR read-only: SharpCompress covers RAR4/RAR5 basics, but solid/encrypted
+  headers, multi-volume and recovery records vary by archive; ~1-2 days basic,
+  more for robust coverage.
+- Integration: `SevenZipArchivePlugin` (`.7z`) and `RarArchivePlugin` (`.rar`)
+  plus `GetArchives`/help/tests; the `archive` command needs no changes for
+  single-file archives.
+- Blockers/decisions before implementation:
+  - `ArchivePlugin.Open(byte[])` is single-file; multi-volume `.7z.001` /
+    `.partN.rar` needs a source abstraction or explicit rejection.
+  - no password support in `archive`; add `set archive.password` or an optional
+    argument (needed for encrypted 7z headers before `list`).
+  - SFX `.exe` and exotic filters are separate edge cases.
+- Do not implement writing: RAR is proprietary; 7z write is unnecessary.
+- Tests when done: plain/solid 7z, RAR4, RAR5, broken archive.
+
 ### Composite / vendor images
 OpenWRT.
 D-Link SHRS (DIR-3040): private decryptor done (`NyaFsDLinkEncrypted`, SHRS/AES-128-CBC, SHA-512 checks; key not public). Remaining: signature verification, safe re-encrypt/re-sign (dlink-decrypt has an encrypt mode but signatures are fake), and corpus samples.
@@ -83,6 +104,67 @@ tags 1/0x12/17, kernel/tlv/rootfs) implemented from the SDK `unpack.sh` and
 validated on real KN-1010 3.09/4.03/5.02, KN-1811 5.02, KN-3710/KN-2310/KN-2110 5.02. Signature (`ndmfw`)
 is not verified; TLV images are read-only. Remaining: test other models/platforms
 and long-term signature handling.
+
+### Fujifilm `FPUPDATE.DAT` (research, deferred)
+Read-only segment layout + extract; no current need.
+
+- Public `fujihack` has no DAT parser; `fffw/ffun` (split/decompress/rebuild DAT,
+  ELF conversion, Linux subsystem) is unpublished.
+- Known from the wiki: header = `type` (model-code size), `code[]`, `version1/2`,
+  `checksum`, `device_type`; payload is bitwise NOT (`~`); checksum is a simple
+  byte sum. `type`/model determines the header layout.
+- `ffun` notes: DAT is split into segments, compressed segments are decompressed,
+  Linux can be extracted; ELF includes ARM only (RL78/IBIS, DSP, video codecs,
+  AI are separate cores/subsystems).
+- First step: recognize header + bit-flip, expose segments as Unknown children
+  with `role`/`arch`/`load address`/`compression`/`checksum` metadata and
+  `archive`-like extract; nested Linux/SquashFS then loads through normal
+  recursion. Writer only after the segment table and compressor are understood.
+- Needs samples, segment table/compressor details, model/header-size table.
+- Do not add Fuji-specific logic to the core; if this is implemented, the generic
+  gap is per-child metadata (`ContainedImage.Options`) and a string architecture
+  (RL78/IBIS are not in `CPU`).
+- License: `fujihack` is GPL-3.0, `fffw` is separate; use findings/specs, do not
+  copy code into the MIT core.
+
+### Ewon Flexy `ewonfwr.edf` / `.edfs` (research, deferred)
+Read-only decrypt + nested SquashFS; no current need.
+
+- 2019 PTP article (firmware 13.x, old `.edf`): plaintext header, encrypted blob
+  starts at `0x140`; Blowfish with a hardcoded key in the Ewon binary, IV in the
+  firmware header; CRC32 of the encrypted blob at `0xB0`; a second `CRC16x2` at
+  `0xA8` was not reproduced. Decrypted payload is SquashFS (`/opt/ewon`).
+- NAND dump is ordinary UBI + rootfs + Ewon SquashFS, already covered by the
+  UBI/UBIFS/SquashFS plugins.
+- Firmware 15.0+ uses a new `.EDFS` secure image; the article and offsets above
+  only cover the old `.edf`. Ewon support pages now offer `.edf` for <15.0 and
+  `.edfs` for >=15.0.
+- Link availability: the article's old `websupport.ewon.biz` download links are
+  dead/TLS-broken; current firmware is behind the HMS/Ewon support product pages
+  (no direct public sample). The article contains only header screenshots, no
+  sample file, key, parser, or CRC16x2 implementation.
+- First step: header parse + list; decrypt only when a key/sample is available.
+  Key via KeyStore/plugin keys, IV from the header. Writer blocked by the unknown
+  CRC16x2; unchanged images can be passthrough.
+- This fits the existing encrypted-composite pattern (TP-Link/D-Link/DJI);
+  core changes are not required.
+
+### UEFI firmware FV/FFS (research, deferred)
+Read-only firmware-volume extraction; not the same as disk boot.
+
+- UEFI firmware image (SPI/BIOS `.bin`/`.fd`/`.cap`): Firmware Volumes (FV) ->
+  FFS files -> sections, GUIDed sections, PE32 modules, Tiano/LZMA compression,
+  NVRAM/VSS, capsule updates. Disk ESP is separate: it is just FAT + PE/COFF
+  `.efi` files.
+- `yeggor/uefi_retool` (MIT, archived): Python `uefi-firmware-parser` + IDA,
+  extracts executable images and firmware components; read-only, no writer.
+- Read-only FV/FFS parser is feasible (public spec, `uefi-firmware-parser` as an
+  oracle); writer is hard (FV/FFS checksums, alignment, compression, signatures,
+  capsules) and usually unnecessary.
+- First step: list/extract FV/FFS modules as opaque/PE children, preserve raw
+  layout; no core changes beyond generic PE metadata.
+- Samples: vendor BIOS updates, `uefi-firmware-parser` test corpus, coreboot/
+  EDK2 builds. Do not conflate with ESP/GPT/MBR work.
 
 ### Bootloader mkimage images (deferred, samples needed)
 Not implemented yet (only enum names exist in `ImageType`/`FitHelper`):
@@ -115,6 +197,10 @@ Root node mode!..
 - ISO9660: сохранять загрузочный сектор / El Torito boot image как отдельный
   элемент образа, а не терять при `load`/`store`.
 - Зависит от общего хранения произвольных (свободных) типов элементов образа.
+- Disk boot / ESP: GPT/MBR + FAT already work; `.efi` is just PE/COFF. Remaining:
+  PE metadata (machine/subsystem/sections) for reporting and preserving the
+  El Torito/hybrid EFI boot image; writer is a normal FAT file replacement.
+  This is separate from UEFI firmware FV/FFS parsing.
 
 ## Composite Images
 Android boot image: v0-4 reader/writer (v4 boot signature preserved)

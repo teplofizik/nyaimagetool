@@ -17,7 +17,11 @@ namespace NyaFsFiles
                 new Commands.Download(),
                 new Commands.Remove(),
                 new Commands.LoadDir(),
-                new Commands.LoadZip()
+                new Commands.LoadZip(),
+                new Commands.Gen.GenDirs(),
+                new Commands.Gen.GenFiles(),
+                new Commands.Gen.GenSymlinks(),
+                new Commands.Gen.GenTextFiles()
             };
         }
     }

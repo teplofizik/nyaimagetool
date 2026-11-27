@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NyaFs" Version="1.4.6" />
+    <PackageReference Include="NyaFs" Version="1.5.1" />
     <PackageReference Include="NyaLZO" Version="1.0.4" />
     <ProjectReference Include="..\Plugins\NyaFsLinux\NyaFsLinux.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBmu\NyaFsBmu.csproj" />
@@ -35,6 +35,7 @@
     <ProjectReference Include="..\Plugins\NyaFsNand\NyaFsNand.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsUboot\NyaFsUboot.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTvip\NyaFsTvip.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsFiles\NyaFsFiles.csproj" />
 
   </ItemGroup>
 

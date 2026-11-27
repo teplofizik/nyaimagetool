@@ -37,6 +37,23 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Imd_Rejects_Invalid_Sector_Size_Code()
+        {
+            var Data = new byte[16];
+            Data[0] = (byte)'I';
+            Data[1] = (byte)'M';
+            Data[2] = (byte)'D';
+            Data[5] = 0x1A;
+            Data[6] = 0x00;
+            Data[7] = 0;
+            Data[8] = 0;
+            Data[9] = 1;
+            Data[10] = 24;
+
+            Assert.False(ImdImage.TryRead(Data, out _));
+        }
+
+        [Fact]
         public void Imd_NormalizesMixedSectors()
         {
             var Path = Sample("CPM.imd");

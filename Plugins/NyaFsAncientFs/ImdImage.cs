@@ -65,6 +65,8 @@ namespace NyaFsAncientFs
                 }
                 else
                 {
+                    if (SizeCode > 6)
+                        return false;
                     int Size = 128 << SizeCode;
                     Sizes = new int[Sectors];
                     for (int I = 0; I < Sectors; I++)

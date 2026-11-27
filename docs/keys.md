@@ -1,31 +1,82 @@
-# Key profiles
+# Keys and KeyStore
 
-Keys used for image signing and encryption are kept outside images and scripts.
-Profiles are managed with:
+`NyaFs` keeps signing/encryption material in a user key store (`NyaFs.Keys`).
+Profiles are addressed by id; a profile can hold an asymmetric key pair, a
+public key, or a symmetric secret.
+
+## Storage
+
+`FileKeyStore` stores one `*.key` text file per profile:
+
+- Windows: `%APPDATA%\NyaFs\keys`
+- other platforms: `~/.config/nyafs/keys`
+
+Private key material and symmetric secrets are protected before they reach the
+disk (DPAPI on Windows). Public keys, certificates and fingerprints are stored
+as-is. Loading a private key on a platform without a secure provider is
+intentionally rejected.
+
+## Commands
 
 ```text
 keys list
-keys import <profile> <private-key-file> <certificate-file>
-keys import-symmetric <profile> <secret-file>
 keys use <profile>
 keys remove <profile>
+
+keys import <profile> <private.pem> [certificate.crt]
+keys import-symmetric <profile> <secret.bin>
+keys import-public <profile> <key-file> [format]
+
+keys verify <profile> <data-file> <signature-file> [hash] [padding]
 ```
 
-A profile contains the key kind (asymmetric/symmetric), usage, algorithm,
-fingerprint, public certificate and protected private/symmetric material.
-The default store is under the user profile:
+- `keys import` takes a private key and an optional certificate. The canonical
+  public key and fingerprint are derived from the certificate when present, or
+  from the private key itself (net8.0+; fits FIT signing). The private key is
+  protected and used by writers.
+- `keys import-public` accepts public material only and creates a
+  `Usage=Verify` profile.
+- `keys verify` checks a detached signature over the whole data file. `hash` is
+  `sha1|sha256|sha384|sha512` (default `sha256`), `padding` is `pkcs1` or
+  `pss` (default from the profile, otherwise PKCS#1 v1.5).
 
-- Windows: `%APPDATA%\NyaFs\keys`
-- Linux: `~/.config/nyafs/keys`
+## Public key formats
 
-On Windows private material is protected with DPAPI (`CurrentUser`). Other
-platforms currently reject secure key import until a libsecret/0600 provider is
-implemented.
+`keys import-public` understands the following encodings (auto-detected by
+default):
 
-`keys import` requires a certificate; its SHA-256 fingerprint is used to match
-an embedded image certificate to a private signing key. `keys import-symmetric`
-stores an opaque secret for format-specific encryption/decryption.
+| Format | Content |
+|---|---|
+| `pem` | `BEGIN PUBLIC KEY`, `BEGIN RSA PUBLIC KEY`, `BEGIN CERTIFICATE` |
+| `der` / `spki` | DER SubjectPublicKeyInfo (`PUBLIC KEY`) |
+| `pkcs1` | DER `RSAPublicKey` (`RSA PUBLIC KEY`) |
+| `publickeyblob` | Windows `PUBLICKEYBLOB` (`RSA1` magic, vendor blobs) |
+| `hw` | secure-boot blob: `nwords | n0inv | N | RR | E` |
 
-Private keys are never written into an image. FIT/BMU/Android plugins will
-consume `IKeyStore` for verification, re-signing and re-encryption; those
-integrations are separate from the profile storage.
+Base64 text of any binary form is decoded automatically, so raw
+`*.b64`-style files can be imported directly. Fingerprints are SHA-256 over the
+canonical SubjectPublicKeyInfo, independent of the input encoding.
+
+The hardware blob is the format used by vendor U-Boot secure boot (FIT
+`rsa,n0-inverse`/`rsa,r-squared`). `NyaFs` writes this shape for FIT control
+DTBs and can read it back for detached signature verification.
+
+## Examples
+
+```text
+keys import-public vendor-key "F:\TEMP\vendor_key.b64"
+keys verify vendor-key "F:\TEMP\payload.bin" "F:\TEMP\payload.sig" sha256 pss
+
+keys import-public boot-key "F:\TEMP\boot.hw" hw
+keys import-public router-key "F:\TEMP\router.spki.der" spki
+```
+
+## Plugins
+
+Security-aware plugins read profiles from the active key store or from
+`plugins/keys/<vendor>/` next to the executable. FIT signing (`store ... fit`)
+uses the selected/active profile for its private key; `sign`, `sign-algo` and
+`sign-key-name` options control the output.
+
+Unmodified signed firmware still round-trips byte-for-byte. Writers that cannot
+recreate a vendor signature refuse to rebuild a modified image.
