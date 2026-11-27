@@ -10,7 +10,7 @@
   </Target>
 
   <ItemGroup>
-    <PackageReference Include="NyaFs" Version="1.5.1" />
+    <PackageReference Include="NyaFs" Version="1.6.0" />
   </ItemGroup>
 
 </Project>
