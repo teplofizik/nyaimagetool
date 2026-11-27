@@ -39,6 +39,10 @@
 
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Plugins\NyaFsAmbaRomfs\NyaFsAmbaRomfs.csproj" />
+  </ItemGroup>
+
 </Project>
 
 
