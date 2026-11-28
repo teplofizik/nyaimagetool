@@ -23,3 +23,12 @@ container from the loaded kernel (`kernel`), filesystem (`rootfs`) and DTB (`sun
 
 The writer uses 256-byte data alignment and 1024-byte total alignment, with the
 selected header version (`0x0100` or `0x0300`).
+
+## Allwinner shuffled SquashFS superblock
+
+Some Tina/CarPlay builds (sun8iw19 T86B1/T86BA, 2024+) store the SquashFS superblock
+with `inode_count` at `0x1C` instead of `0x04`, shifting the following fields by -4.
+`fs.squashfs-allwinner` (Priority 150, aliases `sunxi-squashfs`/`squashfs-sunxi`)
+detects this, rotates the first `0x20` bytes back into the standard order in memory,
+and reads the image through the normal SquashFS reader. Standard images are left to
+the core `fs.squashfs` plugin. Reference: `unpack_fw.py` (`fix_header`).

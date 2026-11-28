@@ -41,6 +41,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Plugins\NyaFsAmbaRomfs\NyaFsAmbaRomfs.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAllwinner\NyaFsAllwinner.csproj" />
   </ItemGroup>
 
 </Project>

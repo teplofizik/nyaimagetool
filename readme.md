@@ -49,7 +49,7 @@ Supported at now:
 1. CPIO ASCII (RW)
 2. TAR (RW, GNU long names, PAX xattrs)
 3. EXT2 / EXT3 / EXT4 (RW; xattr: external block + inline/EA-inode read)
-4. SquashFs (RW; extended inodes + xattr table)
+4. SquashFs (RW; extended inodes + xattr table; read-only Allwinner/Tina shuffled-superblock variant via the `NyaFsAllwinner` plugin)
 5. CramFs (RW; little-/big-endian detection, selectable output endian, 16-byte-inode TVIP variant)
 6. RomFs (RW)
 7. FAT12 / FAT16 / FAT32 (RW, VFAT long names)
