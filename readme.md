@@ -44,6 +44,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 5. Vendor: TVIP firmware (`TVIP`; kernel/rootfs/splash/uboot sections, `load ... all tvip` / `store ... all tvip`).
 6. Android vendor_boot (`VNDRBOOT` v3/v4: vendor ramdisk fragments, DTB, bootconfig; `all vendorboot`).
 7. Vendor: Philips Titan OS TV packages (`TIMG` classic and `TIMGPKGVER40`, `NFSB` dm-verity wrapper; components and the inner SquashFS are exposed, read-only).
+8. Vendor: Fullhan HUFH recovery ROM (`<product>_recovery.rom`; header + partition table, exposes the raw uboot/kernel/appfs copies, read-only).
 
 ## Supported filesystems
 Supported at now:

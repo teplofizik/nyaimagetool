@@ -43,6 +43,7 @@
     <ProjectReference Include="..\Plugins\NyaFsAmbaRomfs\NyaFsAmbaRomfs.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsAllwinner\NyaFsAllwinner.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsPhilipsTitan\NyaFsPhilipsTitan.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsHufh\NyaFsHufh.csproj" />
   </ItemGroup>
 
 </Project>
