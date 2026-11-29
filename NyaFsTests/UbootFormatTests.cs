@@ -36,7 +36,7 @@ namespace NyaFsTests
             return Data;
         }
 
-        private static byte[] Legacy(ImageType Type, byte[] Payload)
+        private static byte[] Legacy(ImageType Type, byte[] Payload, CompressionType Compression = CompressionType.IH_COMP_NONE)
         {
             var Info = new ImageInfo
             {
@@ -45,7 +45,16 @@ namespace NyaFsTests
                 OperatingSystem = OS.IH_OS_LINUX,
                 Name = "test"
             };
-            return new LegacyImage(Info, CompressionType.IH_COMP_NONE, Payload).getPacket();
+            return new LegacyImage(Info, Compression, Payload).getPacket();
+        }
+
+        private static byte[] SmallSquashFs()
+        {
+            var Builder = new NyaFs.Filesystem.SquashFs.SquashFsBuilder(
+                NyaFs.Filesystem.SquashFs.Types.SqCompressionType.Xz, 0x40000);
+            Builder.Directory("/", 0, 0, 0x1ED);
+            Builder.File("/hello.txt", Encoding.ASCII.GetBytes("legacy-raw"), 0, 0, 0x1A4);
+            return Builder.GetFilesystemImage();
         }
 
         [Fact]
@@ -120,6 +129,22 @@ namespace NyaFsTests
             var Composite = Reg.DetectComposite(new ImageData(Data));
             Assert.NotNull(Composite);
             Assert.NotNull(Composite.GetFilesystemReader(Data));
+        }
+
+        [Fact]
+        public void LegacyFilesystem_Declared_Gzip_But_Raw_Payload_Still_Loads()
+        {
+            // Real-world layout: OpenIPC autoupdate-rootfs.img declares IH_COMP_GZIP
+            // in the uImage header while the payload is an uncompressed SquashFS.
+            var Data = Legacy(ImageType.IH_TYPE_FILESYSTEM, SmallSquashFs(), CompressionType.IH_COMP_GZIP);
+            var Blob = new BaseImageBlob();
+
+            Assert.True(new ImagePipeline(Plugins(), Blob).Load(Data));
+
+            var Fs = Blob.GetFilesystem();
+            Assert.NotNull(Fs);
+            Assert.True(Fs.Loaded);
+            Assert.NotNull(Fs.GetElement("/hello.txt"));
         }
 
         [Fact]
