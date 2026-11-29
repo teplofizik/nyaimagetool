@@ -24,6 +24,22 @@ container from the loaded kernel (`kernel`), filesystem (`rootfs`) and DTB (`sun
 The writer uses 256-byte data alignment and 1024-byte total alignment, with the
 selected header version (`0x0100` or `0x0300`).
 
+## Allwinner eGON (full_img.fex)
+
+`image.egon` (Priority 110, aliases `sunxi-egon`/`boot0`/`egon-bt0`) parses the
+eGON `full_img.fex` boot container. Header at 0x00: ARM branch, `eGON.BT0` at
+0x04, checksum at 0x0C, `boot0_length` at 0x10. Partitions are located
+heuristically like awutils/sjcam:
+
+- Android `boot` at `0x40000` (fallback `0x20000`, `0x8000`), sized from the
+  v0 boot header;
+- SquashFS `rootfs` scanned from `0x100000` (4 KiB steps) using `bytes_used`;
+- JFFS2 `data` scanned from `0x700000` (64 KiB steps);
+- JPEG `splash_N` in the tail (0x780000+, EOF by `FF D9`).
+
+`boot0` itself is the container header and is not exposed as a child (prevents
+recursive detection); it is reported as `boot0-size`/checksum in the options.
+
 ## Allwinner shuffled SquashFS superblock
 
 Some Tina/CarPlay builds (sun8iw19 T86B1/T86BA, 2024+) store the SquashFS superblock

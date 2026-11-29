@@ -47,6 +47,7 @@
     <ProjectReference Include="..\Plugins\NyaFsSony\NyaFsSony.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsAndroid\NyaFsAndroid.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsAmlogic\NyaFsAmlogic.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsNovatek\NyaFsNovatek.csproj" />
   </ItemGroup>
 
 </Project>

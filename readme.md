@@ -48,6 +48,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 9. Vendor: Sony camera firmware (`FirmwareData_*.dat`: DAT/FDAT with CXD90014 double-AES, exposes `firmware.tar` + cramfs `updater.img`; TPZL partition images are decompressed, read-only).
 10. Android: sparse images (`image.sparse`, expands chunks to `disk.img`) and dynamic-partition `super.img` (`image.super`, LP metadata v10.0–10.2, exposes `system_a`/`vendor_a`/...; read-only).
 11. Vendor: Amlogic burn images (`image.amlogic-burn`: USB Burning Tool/`aml_sdc_burn` items, boot/rootfs sparse) and `AML_RES!` resource images (`image.amlogic-res`).
+12. Vendor: SJCAM/Allwinner eGON `full_img.fex` (`image.egon`: boot0 + Android boot + SquashFS/JFFS2/JPEG) and Novatek BCL1 camera firmware (`image.bcl1`: Mona LZ decompression).
 
 ## Supported filesystems
 Supported at now:

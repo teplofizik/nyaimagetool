@@ -96,6 +96,8 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsAndroid.NyaFsSuperPlugin());
                 proc.Plugins.Load(new NyaFsAmlogic.NyaFsAmlogicBurnPlugin());
                 proc.Plugins.Load(new NyaFsAmlogic.NyaFsAmlogicResourcePlugin());
+                proc.Plugins.Load(new NyaFsAllwinner.NyaFsEgonPlugin());
+                proc.Plugins.Load(new NyaFsNovatek.NyaFsBcl1Plugin());
 
                 try
                 {
