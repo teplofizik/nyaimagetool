@@ -92,6 +92,8 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsHufh.NyaFsHufhPlugin());
                 proc.Plugins.Load(new NyaFsSony.NyaFsSonyDatPlugin());
                 proc.Plugins.Load(new NyaFsSony.NyaFsTpzlPlugin());
+                proc.Plugins.Load(new NyaFsAndroid.NyaFsSparsePlugin());
+                proc.Plugins.Load(new NyaFsAndroid.NyaFsSuperPlugin());
 
                 try
                 {

@@ -46,6 +46,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 7. Vendor: Philips Titan OS TV packages (`TIMG` classic and `TIMGPKGVER40`, `NFSB` dm-verity wrapper; components and the inner SquashFS are exposed, read-only).
 8. Vendor: Fullhan HUFH recovery ROM (`<product>_recovery.rom`; header + partition table, exposes the raw uboot/kernel/appfs copies, read-only).
 9. Vendor: Sony camera firmware (`FirmwareData_*.dat`: DAT/FDAT with CXD90014 double-AES, exposes `firmware.tar` + cramfs `updater.img`; TPZL partition images are decompressed, read-only).
+10. Android: sparse images (`image.sparse`, expands chunks to `disk.img`) and dynamic-partition `super.img` (`image.super`, LP metadata v10.0–10.2, exposes `system_a`/`vendor_a`/...; read-only).
 
 ## Supported filesystems
 Supported at now:

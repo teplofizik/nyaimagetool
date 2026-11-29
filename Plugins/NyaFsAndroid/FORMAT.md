@@ -1,0 +1,82 @@
+# Android sparse and super images
+
+## Sparse image
+
+Little-endian header (28 bytes):
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | magic `0xED26FF3A` |
+| `0x04` | major version (1) |
+| `0x06` | minor version (0) |
+| `0x08` | file header size (28) |
+| `0x0A` | chunk header size (12) |
+| `0x0C` | block size |
+| `0x10` | total blocks |
+| `0x14` | total chunks |
+| `0x18` | image CRC32 (0 = none) |
+
+Chunk header (12 bytes): `u16 type`, `u16 reserved`, `u32 blocks`,
+`u32 total_size` (header + payload).
+
+| Type | Meaning |
+| --- | --- |
+| `0xCAC1` | raw: `blocks * block_size` bytes follow |
+| `0xCAC2` | fill: one `u32 LE` value repeated |
+| `0xCAC3` | don't care: output zeros |
+| `0xCAC4` | CRC32 of the expanded data so far (`u32 LE`) |
+
+Chunks are expanded sequentially. `image_checksum`, when non-zero, is the CRC32
+of the whole expanded image.
+
+## super.img (LP metadata)
+
+Layout:
+
+```
+0x0000  reserved (4 KiB)
+0x1000  LpMetadataGeometry (primary)
+0x2000  LpMetadataGeometry (backup)
+0x3000  metadata slot 0
+...     metadata slots 1..N-1
+...     backup metadata slots
+...     logical partition data
+```
+
+Geometry (52 bytes): magic `0x616C4467`, `struct_size` (52), SHA-256 checksum
+(32), `metadata_max_size`, `metadata_slot_count`, `logical_block_size`.
+The checksum covers the struct with the checksum field zeroed.
+
+Metadata slot offset = `0x3000 + slot * metadata_max_size`. The backup copy is
+at `0x3000 + metadata_max_size * slot_count + slot * metadata_max_size`.
+
+Metadata header:
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | magic `0x414C5030` |
+| `0x04` | major (10) |
+| `0x06` | minor (0/1/2) |
+| `0x08` | header size (128 for <1.2, 256 for 1.2) |
+| `0x0C` | SHA-256 header checksum (field zeroed) |
+| `0x2C` | tables size |
+| `0x30` | SHA-256 tables checksum |
+| `0x50` | partition table descriptor |
+| `0x5C` | extent table descriptor |
+| `0x68` | group table descriptor |
+| `0x74` | block-device table descriptor |
+
+Descriptor: `u32 offset` (relative to end of header), `u32 entries`,
+`u32 entry_size`.
+
+- Partition (52): `name[36]`, `attributes`, `first_extent`, `num_extents`,
+  `group_index`.
+- Extent (24): `u64 num_sectors`, `u32 target_type` (0 linear, 1 zero),
+  `u64 target_data`, `u32 target_source`.
+- Group (48): `name[36]`, `flags`, `u64 maximum_size`.
+- Block device (64): `u64 first_logical_sector`, `u32 alignment`,
+  `u32 alignment_offset`, `u64 size`, `partition_name[36]`, `flags`.
+
+Partition data offset = `target_data * 512`. Partitions with `attributes & 2`
+get the slot suffix (`_a` for slot 0). Disabled partitions (`& 8`) are exposed
+but marked. All checksums are SHA-256, validated on read.
