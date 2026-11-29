@@ -90,6 +90,8 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsTvip.NyaFsTvipCompositeImagePlugin());
                 proc.Plugins.Load(new NyaFsUboot.UbootEnvImagePlugin());
                 proc.Plugins.Load(new NyaFsHufh.NyaFsHufhPlugin());
+                proc.Plugins.Load(new NyaFsSony.NyaFsSonyDatPlugin());
+                proc.Plugins.Load(new NyaFsSony.NyaFsTpzlPlugin());
 
                 try
                 {

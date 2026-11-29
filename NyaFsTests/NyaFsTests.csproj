@@ -44,6 +44,7 @@
     <ProjectReference Include="..\Plugins\NyaFsAllwinner\NyaFsAllwinner.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsPhilipsTitan\NyaFsPhilipsTitan.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsHufh\NyaFsHufh.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsSony\NyaFsSony.csproj" />
   </ItemGroup>
 
 </Project>
