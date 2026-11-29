@@ -650,6 +650,11 @@ namespace NyaFsNand.Types
 
         private static void AddCandidate(List<Candidate> Candidates, byte[] Raw, long Base, long Length, int Page, int Oob)
         {
+            // A spare area as large as (or larger than) the data page is not a real
+            // NAND geometry; such candidates cause false positives on plain filesystems.
+            if (Oob >= Page)
+                return;
+
             var Stride = Page + Oob;
 
             if ((Stride <= 0) || ((Length % Stride) != 0))
