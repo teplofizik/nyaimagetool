@@ -358,20 +358,11 @@ expected payoff.
 
 ### Image metadata (new plugin, read-only)
 
-- [ ] `image.image-info` (aliases `imageinfo`, `img-info`, `photo`, `exif`):
-  identify image files and report metadata only, without decoding pixels,
-  rendering thumbnails or converting formats. Planned formats: JPEG (SOF
-  dimensions/components, sampling, APP1 EXIF, APP2 ICC, COM, progressive),
-  PNG (IHDR bit depth/color type/interlace, pHYs, tEXt/zTXt/iTXt, eXIf,
-  acTL/fcTL animation), GIF (logical screen, frames, transparency), BMP
-  (header/compression), TIFF (IFD/EXIF), WebP (VP8/VP8L/VP8X, canvas,
-  animation), HEIF/AVIF (ISO-BMFF boxes, `Exif` item). Expose
-  `format`, `mime`, `width`, `height`, `pixel-format`, `compression`,
-  `frames`, EXIF orientation/camera/lens/exposure/timestamp/GPS, ICC
-  presence and selected EXIF tags via `ReadOptions`; no child images.
-  Detect by magic, keep the parser defensive against truncated/malformed
-  files. Test with real JPEG/PNG/GIF/WebP/HEIF samples plus synthetic
-  headers.
+- [x] `image.image-info` (aliases `imageinfo`, `img-info`, `photo`, `exif`):
+  DONE in public `NyaFsImageInfo`; header-only metadata for JPEG/PNG/GIF/BMP/
+  TIFF/WebP/HEIF/AVIF; dimensions, color/compression, frames, EXIF (camera,
+  orientation, exposure, GPS), ICC/XMP/text presence; no pixel decoding.
+  Validated with small JPEG/GIF/PNG/BMP/TIFF/WebP/AVIF fixtures.
 
 ### Priority B - common vendor/SoC containers (sample needed)
 
@@ -381,7 +372,10 @@ expected payoff.
   secrom stages. Do not confuse with the existing `image.mtkpkg` TV packages.
 - [ ] NXP/Android NB0 (`.nb0`): partition table, no magic (extension/context).
 - [ ] Samsung/Android DHTB: magic `DHTB\1\0\0\0`, SHA-256 payload.
-- [ ] Qualcomm QCDT: magic `QCDT`; DTB table for MSM boot images.
+- [x] Qualcomm QCDT (`image.qcdt`): DONE in public `NyaFsAndroid`; magic
+  `QCDT`; v1/v2/v3 tables, each entry exposes its FDT as `dtb0`/`dtb1`/...;
+  platform/variant/subtype/SOC revision/PMIC metadata; read-only. Validated
+  on a v1 synthetic sample built from a real DTB.
 - [ ] Rockchip RKBoot: magic `BOOT`; separate from RKFW/RKAF.
 - [x] Android/Qualcomm/LG bootloader (`BOOTLDR!`): DONE in public
   `NyaFsAndroid` as `image.bootldr`; header + 68-byte image table, exposes

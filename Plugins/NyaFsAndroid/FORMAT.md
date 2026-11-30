@@ -171,3 +171,26 @@ Images are stored sequentially starting at the payload offset. `payload size`
 is the sum of all image sizes (the file may contain trailing bytes). The Nexus 5
 `hhz20h` bootloader uses 6 entries (`sbl1`, `tz`, `rpm`, `aboot`, `sdi`,
 `imgdata`) at payload offset 0x200.
+
+## Qualcomm QCDT
+
+Little-endian header:
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | magic `QCDT` |
+| `0x04` | version (1, 2 or 3) |
+| `0x08` | number of device entries |
+
+Entries follow the header; their size depends on the version:
+
+| Version | Entry fields | Size |
+| --- | --- | ---: |
+| 1 | platform, variant, soc_revision, offset, size | 20 |
+| 2 | platform, variant, subtype, soc_revision, offset, size | 24 |
+| 3 | platform, variant, subtype, soc_revision, pmic0..3, offset, size | 40 |
+
+`offset` is absolute from the file start and points at a flattened device tree
+(`D0 0D FE ED`); `size` is the DTB length. Entries may share the same DTB.
+Old MSM boot images store this table as a separate `dt.img` (or append it to
+`boot.img`); the plugin handles standalone QCDT images.

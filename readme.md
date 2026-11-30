@@ -61,6 +61,8 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 22. Android A/B OTA payload (`image.android-ota`: `CrAU` manifest, full-payload `REPLACE`/`REPLACE_BZ`/`REPLACE_XZ`/`ZERO`/`MOVE` extraction with SHA-256 checks; delta partitions requiring the source are reported only).
 23. Qualcomm/LG bootloader imgdata (`image.android-imgdata`: `IMGDATA!` splash container, lists images and exposes them as PNG; Nexus 5 / LG, read-only).
 24. Qualcomm/LG `BOOTLDR!` bootloader container (`image.bootldr`: Nexus 5/LG image table with `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; read-only).
+25. Image metadata (`image.image-info`: JPEG/PNG/GIF/BMP/TIFF/WebP/HEIF/AVIF headers, dimensions, EXIF/ICC/XMP; no pixel decoding).
+26. Qualcomm QCDT device-tree tables (`image.qcdt`: v1/v2/v3 entries, FDT children, platform/variant/PMIC metadata; read-only).
 
 ## Supported filesystems
 Supported at now:

@@ -37,6 +37,10 @@ payloads (`CrAU`).
   (Nexus 5, some LG devices). Exposes the internal images (`sbl1`, `tz`, `rpm`,
   `aboot`, `sdi`, `imgdata`, ...) as children, so nested `IMGDATA!`/ELF/
   kernel detection works. Read-only.
+- `image.qcdt` (aliases `qcdt`, `qualcomm-qcdt`, `dtb-table`) — Qualcomm
+  QCDT device-tree table (v1/v2/v3, old MSM boot/dt images). Exposes each
+  referenced FDT as `dtb0`, `dtb1`, ... and reports platform/variant/subtype/
+  SOC revision/PMICs. Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.
