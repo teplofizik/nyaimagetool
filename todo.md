@@ -383,7 +383,10 @@ expected payoff.
 - [ ] Samsung/Android DHTB: magic `DHTB\1\0\0\0`, SHA-256 payload.
 - [ ] Qualcomm QCDT: magic `QCDT`; DTB table for MSM boot images.
 - [ ] Rockchip RKBoot: magic `BOOT`; separate from RKFW/RKAF.
-- [ ] Android MSM/ASUS bootloader: magic `BOOTLDR!`.
+- [x] Android/Qualcomm/LG bootloader (`BOOTLDR!`): DONE in public
+  `NyaFsAndroid` as `image.bootldr`; header + 68-byte image table, exposes
+  `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; nested `imgdata` and `tz`/`rpm`
+  detection works. Validated on the Nexus 5 hhz20h bootloader.
 - [ ] Huawei boot image: magic `3C D6 1A CE`.
 - [ ] Samsung TZAR (`7F A5 54 41`, signature needs confirmation) and `.fls`.
 - [ ] HP BDL: magic `ibdl`.

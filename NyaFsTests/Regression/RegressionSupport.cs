@@ -111,6 +111,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsAvb.NyaFsAvbPlugin());
                 proc.Plugins.Load(new NyaFsAndroid.NyaFsOtaPlugin());
                 proc.Plugins.Load(new NyaFsAndroid.NyaFsImgdataPlugin());
+                proc.Plugins.Load(new NyaFsAndroid.NyaFsBootldrPlugin());
                 proc.Plugins.Load(new NyaFsTpLinkMinifs.MinifsFilesystemPlugin());
 
                 try

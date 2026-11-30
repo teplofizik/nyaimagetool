@@ -60,6 +60,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 21. Android Verified Boot 2.0 vbmeta (`image.avb`: header, hash/signature/public key, property/hash/hashtree/cmdline/chain descriptors; read-only).
 22. Android A/B OTA payload (`image.android-ota`: `CrAU` manifest, full-payload `REPLACE`/`REPLACE_BZ`/`REPLACE_XZ`/`ZERO`/`MOVE` extraction with SHA-256 checks; delta partitions requiring the source are reported only).
 23. Qualcomm/LG bootloader imgdata (`image.android-imgdata`: `IMGDATA!` splash container, lists images and exposes them as PNG; Nexus 5 / LG, read-only).
+24. Qualcomm/LG `BOOTLDR!` bootloader container (`image.bootldr`: Nexus 5/LG image table with `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; read-only).
 
 ## Supported filesystems
 Supported at now:

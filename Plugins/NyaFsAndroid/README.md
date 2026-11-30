@@ -32,6 +32,11 @@ payloads (`CrAU`).
   `image-*.zip` into virtual entries (`image-....zip/boot.img`, ...), so the
   normal `archive list/load/extract` commands can address partitions directly.
   Read-only; the generic `archive.zip` still handles ordinary ZIPs.
+- `image.bootldr` (aliases `bootldr`, `bootloader`, `qualcomm-bootloader`,
+  `lg-bootloader`, `aboot`) — Qualcomm/LG `BOOTLDR!` bootloader container
+  (Nexus 5, some LG devices). Exposes the internal images (`sbl1`, `tz`, `rpm`,
+  `aboot`, `sdi`, `imgdata`, ...) as children, so nested `IMGDATA!`/ELF/
+  kernel detection works. Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.

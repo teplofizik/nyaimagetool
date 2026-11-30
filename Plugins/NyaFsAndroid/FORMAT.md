@@ -148,3 +148,26 @@ Image data is a byte RLE stream of 4-byte runs: `count`, `red`, `green`,
 must equal `width * height` (an image may have `width = height = 0`, in which
 case it is disabled/empty). Data offsets are usually 512-byte aligned and the
 first payload starts at 0x400.
+
+## Qualcomm/LG bootloader (BOOTLDR!)
+
+Little-endian header:
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | magic `BOOTLDR!` (8 bytes) |
+| `0x08` | image count (u32) |
+| `0x0C` | payload start offset (u32) |
+| `0x10` | payload size (u32, sum of image sizes) |
+
+Then `image count` entries of 68 bytes:
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | name[64], NUL padded |
+| `0x40` | image size (u32) |
+
+Images are stored sequentially starting at the payload offset. `payload size`
+is the sum of all image sizes (the file may contain trailing bytes). The Nexus 5
+`hhz20h` bootloader uses 6 entries (`sbl1`, `tz`, `rpm`, `aboot`, `sdi`,
+`imgdata`) at payload offset 0x200.
