@@ -1,0 +1,174 @@
+using NyaFs.ImageFormat;
+using NyaFs.Processor;
+using NyaFs.Processor.Scripting;
+using NyaFsVxWorks;
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using Xunit;
+
+namespace NyaFsTests
+{
+    public class VxWorksTests
+    {
+        private static string Sample(string Name)
+        {
+            foreach (var Root in new[]
+            {
+                Environment.GetEnvironmentVariable("NYAIMAGETOOL_TEST_ROOT"),
+                Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES"),
+                @"F:\TEMP\Images"
+            })
+            {
+                if (String.IsNullOrEmpty(Root))
+                    continue;
+
+                var Corpus = System.IO.Path.Combine(Root, "test", "vxworks", Name);
+                if (System.IO.File.Exists(Corpus))
+                    return Corpus;
+            }
+
+            return null;
+        }
+
+        [Fact]
+        public void Parses_Real_WR543G_If_Available()
+        {
+            var Path = Sample("wr543gv2-en-up.bin");
+            if (Path == null)
+                return;
+
+            var Data = File.ReadAllBytes(Path);
+            var Fw = VxWorksFirmware.TryParse(new ImageData(Data));
+            Assert.NotNull(Fw);
+            Assert.Equal(0x54B5L, Fw.HeaderSize);
+            Assert.Equal(0x54B5L, Fw.ZlibOffset);
+            Assert.Equal(2668912, Fw.Application.Length);
+            Assert.Equal(0x1DD1C0L, Fw.MemFsOffset);
+            Assert.Equal(16, Fw.MemFs.Files.Length);
+            Assert.Equal(1, Fw.MemFs.Version);
+
+            var Common = Fw.MemFs.Read("/rc_filesys/doc/dynaform/common.js");
+            Assert.NotNull(Common);
+            Assert.Equal(915, Common.Length);
+            Assert.StartsWith("function GetMinWidth", Encoding.ASCII.GetString(Common));
+
+            var Proc = new ImageProcessor(new ScriptParser(new ScriptBaseAll()), new string[0]);
+            Proc.Plugins.Load(new NyaFsVxWorksFirmwarePlugin());
+            Proc.Plugins.Load(new MemFsFilesystemPlugin());
+
+            var Root = new ImageInspector(Proc.Plugins).Inspect("wr543g.bin", Data, "wr543g.bin");
+            Assert.Equal("tplink-vxworks", Root.Format);
+            var MemFs = Root.Children.Single(C => C.Name == "memfs");
+            Assert.Equal("memfs", MemFs.Format);
+
+            var Script = new ScriptParser(new ScriptBaseAll()).ParseScript("vx", new[] { "load \"" + Path + "\"" });
+            Proc.Process(Script);
+            var Fs = Proc.GetFs();
+            Assert.True(Fs.Loaded);
+            Assert.NotNull(Fs.GetElement("rc_filesys/doc/dynaform/common.js"));
+        }
+
+        [Fact]
+        public void Parses_Synthetic_MemFs()
+        {
+            var Image = BuildMemFs();
+            var Parsed = MemFsImage.TryParse(Image);
+            Assert.NotNull(Parsed);
+            Assert.Equal(2, Parsed.Files.Length);
+            Assert.Equal(new[] { "/dir" }, Parsed.Directories("/"));
+            Assert.Equal("/dir/a.txt", Parsed.DirectFiles("/dir").Single().Path);
+            Assert.Equal("hello", Encoding.ASCII.GetString(Parsed.Read("/dir/a.txt")));
+            Assert.Equal("abc", Encoding.ASCII.GetString(Parsed.Read("/b.txt")));
+
+            Assert.Equal("memfs", InspectFormat(Image));
+        }
+
+        [Fact]
+        public void Parses_Synthetic_VxWorks_Container()
+        {
+            var MemFs = BuildMemFs();
+            var App = new byte[0x20000 + MemFs.Length];
+            Buffer.BlockCopy(MemFs, 0, App, 0x20000, MemFs.Length);
+
+            byte[] Compressed;
+            using (var Output = new MemoryStream())
+            {
+                using (var Zlib = new ZLibStream(Output, CompressionLevel.Optimal, true))
+                    Zlib.Write(App, 0, App.Length);
+                Compressed = Output.ToArray();
+            }
+
+            const int Offset = 0x1000;
+            var Data = new byte[0x20000];
+            WriteBe32(Data, 0, (uint)(Data.Length - 20));
+            Buffer.BlockCopy(Compressed, 0, Data, Offset, Compressed.Length);
+
+            var Fw = VxWorksFirmware.TryParse(new ImageData(Data));
+            Assert.NotNull(Fw);
+            Assert.Equal(Offset, Fw.ZlibOffset);
+            Assert.Equal(0x20000L, Fw.MemFsOffset);
+            Assert.Equal(2, Fw.MemFs.Files.Length);
+        }
+
+        [Fact]
+        public void Rejects_Random()
+        {
+            var Random = new byte[0x20000];
+            new System.Random(41).NextBytes(Random);
+            Assert.False(VxWorksFirmware.Detect(new ImageData(Random)));
+            Assert.False(MemFsImage.Detect(Random));
+        }
+
+        private static string InspectFormat(byte[] Data)
+        {
+            var Proc = new ImageProcessor(new ScriptParser(new ScriptBaseAll()), new string[0]);
+            Proc.Plugins.Load(new MemFsFilesystemPlugin());
+            var Root = new ImageInspector(Proc.Plugins).Inspect("memfs.bin", Data, "memfs.bin");
+            return Root.Format;
+        }
+
+        private static byte[] BuildMemFs()
+        {
+            const int Count = 2;
+            const int EntriesEnd = MemFsImage.HeaderSize + Count * MemFsImage.EntrySize;
+            var A = Encoding.ASCII.GetBytes("hello");
+            var B = Encoding.ASCII.GetBytes("abc");
+            var Data = new byte[EntriesEnd + A.Length + B.Length];
+
+            for (var I = 0; I < MemFsImage.MagicSize; I += 2)
+            {
+                Data[I] = (byte)'O';
+                Data[I + 1] = (byte)'W';
+            }
+
+            WriteBe32(Data, 0x20, 1);
+            WriteBe32(Data, 0x24, Count);
+
+            WriteEntry(Data, MemFsImage.HeaderSize, "/dir/a.txt", A.Length, EntriesEnd);
+            WriteEntry(Data, MemFsImage.HeaderSize + MemFsImage.EntrySize, "/b.txt", B.Length, EntriesEnd + A.Length);
+
+            Buffer.BlockCopy(A, 0, Data, EntriesEnd, A.Length);
+            Buffer.BlockCopy(B, 0, Data, EntriesEnd + A.Length, B.Length);
+            return Data;
+        }
+
+        private static void WriteEntry(byte[] Data, int Offset, string Name, int Size, int FileOffset)
+        {
+            var Bytes = Encoding.ASCII.GetBytes(Name);
+            Buffer.BlockCopy(Bytes, 0, Data, Offset, Bytes.Length);
+            WriteBe32(Data, Offset + 0x40, (uint)Size);
+            WriteBe32(Data, Offset + 0x44, (uint)FileOffset);
+        }
+
+        private static void WriteBe32(byte[] Data, int Offset, uint Value)
+        {
+            Data[Offset] = (byte)(Value >> 24);
+            Data[Offset + 1] = (byte)(Value >> 16);
+            Data[Offset + 2] = (byte)(Value >> 8);
+            Data[Offset + 3] = (byte)Value;
+        }
+    }
+}

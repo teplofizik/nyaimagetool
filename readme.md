@@ -52,6 +52,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 13. Vendor: TP-Link classic v1/v2/v3 firmware header (`image.tplink-fw`: bootloader + kernel + rootfs; stock and OpenWrt factory images).
 14. Vendor: raw SPI-NOR flash dumps (`image.flash`: `mtdparts` or a heuristic partition map; IPC cameras and Broadcom/Realtek router dumps, read/write slot-preserving).
 15. Vendor: TP-Link/EcoNet EN75xx DSL/GPON firmware (`image.tplink-en75xx`: `03 00 00 03`, two LZMA streams + SquashFS rootfs).
+16. Vendor: old TP-Link VxWorks firmware (`image.tplink-vxworks`: header + zlib application + MemFS) and the read-only VxWorks MemFS filesystem (`fs.memfs`, `OWOW...`).
 
 ## Supported filesystems
 Supported at now:
