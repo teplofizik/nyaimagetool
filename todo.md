@@ -331,9 +331,9 @@ expected payoff.
   BANG spec: `filesystem/tplink_minifs/tplink_minifs.ksy`; reference samples:
   RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808; paper arXiv:2407.05064.
   LZMA blobs may contain several files (v3), paths/hashes in v2.
-- [ ] SEAMA container (`image.seama`) - implemented in dev `NyaFsDLink` (DIR-600 revB LZMA image); public pending D-Link plugin publication; magic `5E A3 A4 17`; image + metadata;
+- [x] SEAMA container (`image.seama`) - DONE in public `NyaFsDLink` (multi-record, DIR-600 revB LZMA image); magic `5E A3 A4 17`; image + metadata;
   common on Netgear/D-Link NAND. Reference sample: DIR-600 revC1 firmware.
-- [ ] D-Link FPKG (`image.dlink-fpkg`) - implemented in dev `NyaFsDLink` (DFL-TEST test.pkg); public pending D-Link plugin publication; magic `FPKG`; files with names in the
+- [x] D-Link FPKG (`image.dlink-fpkg`) - DONE in public `NyaFsDLink` (DFL-TEST test.pkg); magic `FPKG`; files with names in the
   header. Complements existing wrgg/HDR0/cr6b support.
 - [ ] bFLT (uClinux executable, detection/extraction): magic `bFLT`;
   optionally gzip-compressed. Reference samples: Foscam FI8908W firmware,

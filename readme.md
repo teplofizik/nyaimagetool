@@ -55,6 +55,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 16. Vendor: old TP-Link VxWorks firmware (`image.tplink-vxworks`: header + zlib application + MemFS) and the read-only VxWorks MemFS filesystem (`fs.memfs`, `OWOW...`).
 17. Vendor: Linksys WRT54G/GS v5-v6 VxWorks images (`image.linksys-vxworks`: 0x200 header, file descriptors, endian-neutral checksum; "VxWorks Killer"/prep images).
 18. Vendor: TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`: v1/v2/v3, LZMA blobs; Archer C6 v4, RE450, TL-WA850RE).
+19. Vendor: D-Link firmware (`image.dlink`: wrgg/HDR0/cr6b/uImage, `image.seama`: multi-record SEAMA, `image.dlink-fpkg`: FPKG archives; read-only).
 
 ## Supported filesystems
 Supported at now:
