@@ -106,6 +106,8 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsDLink.NyaFsDLinkPlugin());
                 proc.Plugins.Load(new NyaFsDLink.NyaFsSeamaPlugin());
                 proc.Plugins.Load(new NyaFsDLink.NyaFsFpkgPlugin());
+                proc.Plugins.Load(new NyaFsBflt.NyaFsBfltPlugin());
+                proc.Plugins.Load(new NyaFsCbfs.CbfsFilesystemPlugin());
                 proc.Plugins.Load(new NyaFsTpLinkMinifs.MinifsFilesystemPlugin());
 
                 try

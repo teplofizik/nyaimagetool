@@ -53,6 +53,8 @@
     <ProjectReference Include="..\Plugins\NyaFsTpLinkEn75xx\NyaFsTpLinkEn75xx.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTpLinkMinifs\NyaFsTpLinkMinifs.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsDLink\NyaFsDLink.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsBflt\NyaFsBflt.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsCbfs\NyaFsCbfs.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsVxWorks\NyaFsVxWorks.csproj" />
   </ItemGroup>
 

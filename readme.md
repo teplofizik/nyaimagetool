@@ -56,6 +56,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 17. Vendor: Linksys WRT54G/GS v5-v6 VxWorks images (`image.linksys-vxworks`: 0x200 header, file descriptors, endian-neutral checksum; "VxWorks Killer"/prep images).
 18. Vendor: TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`: v1/v2/v3, LZMA blobs; Archer C6 v4, RE450, TL-WA850RE).
 19. Vendor: D-Link firmware (`image.dlink`: wrgg/HDR0/cr6b/uImage, `image.seama`: multi-record SEAMA, `image.dlink-fpkg`: FPKG archives; read-only).
+20. Executable/ROM: uClinux bFLT (`image.bflt`: plain and gzip, text/data/relocations; read-only) and coreboot CBFS (`fs.cbfs`: `LARCHIVE` components and `ORBC` master header; read-only).
 
 ## Supported filesystems
 Supported at now:
@@ -99,6 +100,7 @@ Supported at now:
 36. WOZ Apple II 5.25" (external `NyaFsAncientFs` plugin; 6-and-2 GCR, ProDOS order).
 37. SCP Apple II flux (external `NyaFsAncientFs` plugin; PLL + 6-and-2 GCR, ProDOS order).
 38. Ambarella ROMFS (external `NyaFsAmbaRomfs` plugin; flat AmbaRTOS blob table, read-only).
+39. coreboot CBFS (external `NyaFsCbfs` plugin; `LARCHIVE` components + `ORBC` master header, read-only).
 
 All built-in writers stream the image to the output (`WriteFsTo`); `build`/`store`
 use this path when the target supports it, including filesystem slots in NAND/disk

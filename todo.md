@@ -324,7 +324,7 @@ expected payoff.
 
 ### Priority A - sample/spec already available
 
-- [ ] TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`, read-only): magic
+- [x] TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`, read-only): DONE in public `NyaFsTpLinkMinifs` (v1/v2/v3); magic
   `MINIFS\0...`; versions 1/2/3. Our Archer C6 v4 sample is v3
   (`test/tplink/c6-firmware1.bin` @0x157000, or `chunk2_minifs.bin`):
   `version=3`, `num_files=362`, `largest_file=395008`, `name_table=5116`.
@@ -335,11 +335,14 @@ expected payoff.
   common on Netgear/D-Link NAND. Reference sample: DIR-600 revC1 firmware.
 - [x] D-Link FPKG (`image.dlink-fpkg`) - DONE in public `NyaFsDLink` (DFL-TEST test.pkg); magic `FPKG`; files with names in the
   header. Complements existing wrgg/HDR0/cr6b support.
-- [ ] bFLT (uClinux executable, detection/extraction): magic `bFLT`;
-  optionally gzip-compressed. Reference samples: Foscam FI8908W firmware,
-  MX10 firmware (see BANG firmware notes).
-- [ ] CBFS (coreboot filesystem, read-only): magic `LARCHIVE`, master header
-  `ORBC`, components with offsets/names. Test images: libreboot testing tree.
+- [x] bFLT (uClinux executable, detection/extraction): DONE in public `NyaFsBflt`
+  (`image.bflt`); magic `bFLT`; version 1-4, plain and gzip (flag 0x4),
+  gzdata/XIP detected but not decoded; exposes text/data/relocations.
+  Validated on Foscam FI8908W plain + gzip v4 executables.
+- [x] CBFS (coreboot filesystem, read-only): DONE in public `NyaFsCbfs`
+  (`fs.cbfs`); components `LARCHIVE` + master header `ORBC`; deleted/free-space
+  entries (type 0xFFFFFFFF) skipped; component paths become directories.
+  Validated on libreboot 20241206 x200_4mb SeaBIOS ROM (4 MiB, 26 components).
 - [ ] YAFFS2 (NAND filesystem, read-only): no fixed magic; chunk headers
   `03 00 00 00 01 00 00 00 FF FF` (and variants). BANG has 38 test files.
 - [ ] AVB/vbmeta (`image.avb`): magic `AVB0`; Android verified-boot metadata.
