@@ -348,8 +348,10 @@ expected payoff.
 - [x] AVB/vbmeta (`image.avb`): DONE in public `NyaFsAvb`; magic `AVB0`;
   header + hash/signature/public key, property/hash/hashtree/cmdline/chain
   descriptors; read-only metadata. Validated on a real Android 11 vbmeta.img.
-- [ ] Android OTA payload (`image.android-update`): magic `CrAU`; payload
-  properties + operations (read-only extraction).
+- [x] Android OTA payload (`image.android-update`): DONE in public
+  `NyaFsAndroid` as `image.android-ota`; magic `CrAU`; protobuf manifest,
+  full-payload extraction and SHA-256 verification; delta operations needing
+  the source are reported only. Validated on official AOSP sample payloads.
 - [ ] Android imgdata (`image.android-imgdata`): magic `IMGDATA!`.
 
 ### Priority B - common vendor/SoC containers (sample needed)

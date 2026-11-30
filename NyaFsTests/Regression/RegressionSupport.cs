@@ -109,6 +109,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsBflt.NyaFsBfltPlugin());
                 proc.Plugins.Load(new NyaFsCbfs.CbfsFilesystemPlugin());
                 proc.Plugins.Load(new NyaFsAvb.NyaFsAvbPlugin());
+                proc.Plugins.Load(new NyaFsAndroid.NyaFsOtaPlugin());
                 proc.Plugins.Load(new NyaFsTpLinkMinifs.MinifsFilesystemPlugin());
 
                 try

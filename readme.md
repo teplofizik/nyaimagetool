@@ -58,6 +58,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 19. Vendor: D-Link firmware (`image.dlink`: wrgg/HDR0/cr6b/uImage, `image.seama`: multi-record SEAMA, `image.dlink-fpkg`: FPKG archives; read-only).
 20. Executable/ROM: uClinux bFLT (`image.bflt`: plain and gzip, text/data/relocations; read-only) and coreboot CBFS (`fs.cbfs`: `LARCHIVE` components and `ORBC` master header; read-only).
 21. Android Verified Boot 2.0 vbmeta (`image.avb`: header, hash/signature/public key, property/hash/hashtree/cmdline/chain descriptors; read-only).
+22. Android A/B OTA payload (`image.android-ota`: `CrAU` manifest, full-payload `REPLACE`/`REPLACE_BZ`/`REPLACE_XZ`/`ZERO`/`MOVE` extraction with SHA-256 checks; delta partitions requiring the source are reported only).
 
 ## Supported filesystems
 Supported at now:

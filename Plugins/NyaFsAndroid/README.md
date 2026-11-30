@@ -1,17 +1,26 @@
 # NyaFsAndroid
 
 Android image containers used by Rockchip/MediaTek/Qualcomm firmware and OTA
-packages: sparse images and the dynamic-partition `super.img`.
+packages: sparse images, the dynamic-partition `super.img`, and Android A/B OTA
+payloads (`CrAU`).
 
 ## Plugins
 
 - `image.sparse` (aliases `simg`, `android-sparse`) — Android sparse image
   (`0xED26FF3A`). Expands raw/fill/don't-care/CRC32 chunks and exposes
   `disk.img`, so ext4/F2FS/FAT/SquashFS detection works as usual.
-- `image.super` (aliases `android-super`, `lpm`, `dynamic-partitions`) —
+- `image.super` (aliases `android-super`, `lpm`, `dynamic-partitions`) — 
   Android dynamic-partition container. Parses the LP geometry and metadata
   (v10.0/10.1/10.2), validates the SHA-256 checksums, and exposes every
   logical partition (`system_a`, `vendor_a`, ...) as a child.
+- `image.android-ota` (aliases `android-ota`, `android-update`, `ota`,
+  `payload`, `cru`) — Android A/B OTA payload (`CrAU`, update_engine).
+  Parses the protobuf `DeltaArchiveManifest`, exposes full-payload partitions
+  (`kernel`, `root`, `system`, ...) as children, and applies `REPLACE`,
+  `REPLACE_BZ`, `REPLACE_XZ`, `ZERO`, `DISCARD` and `MOVE` operations.
+  Partition SHA-256 hashes are verified. Delta payloads that need the source
+  partition (`SOURCE_COPY`, `SOURCE_BSDIFF`, `BROTLI_BSDIFF`, `PUFFDIFF`, ...)
+  are reported but not reconstructed.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.
@@ -26,6 +35,10 @@ export extracted
 inspect super.img
 load.sub super.img system_a
 export system
+
+inspect payload.bin
+load payload.bin
+ls /
 ```
 
 The HY300 (RK3326) and most Android 10+ devices use exactly this pair:
@@ -40,6 +53,9 @@ expands it and then shows the logical partitions.
   very large partitions (system/vendor) are read straight from the source.
   Zero extents are supported; extents on a second physical device are reported
   as unsupported.
-- Checksums: sparse image/chunk CRC32, LP geometry/header/table SHA-256.
+- Checksums: sparse image/chunk CRC32, LP geometry/header/table SHA-256,
+  OTA partition SHA-256.
+- OTA partitions are materialized in memory; partitions above 1 GiB are
+  reported but not exposed as children.
 
 See `FORMAT.md`.

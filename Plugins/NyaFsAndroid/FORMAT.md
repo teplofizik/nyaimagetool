@@ -80,3 +80,38 @@ Descriptor: `u32 offset` (relative to end of header), `u32 entries`,
 Partition data offset = `target_data * 512`. Partitions with `attributes & 2`
 get the slot suffix (`_a` for slot 0). Disabled partitions (`& 8`) are exposed
 but marked. All checksums are SHA-256, validated on read.
+
+## Android OTA payload (CrAU)
+
+```
+0x00  magic "CrAU"
+0x04  u64 BE version (1 or 2)
+0x0C  u64 BE manifest_size
+0x14  u32 BE metadata_signature_size (version >= 2 only)
+0x18  DeltaArchiveManifest protobuf (manifest_size bytes)
+      metadata signature blob (metadata_signature_size bytes)
+      operation data blobs
+```
+
+Header size is 20 bytes for version 1 and 24 bytes for version 2. Data offsets
+in install operations are relative to the first byte after the manifest and
+metadata signature.
+
+`DeltaArchiveManifest` fields (protobuf): `block_size = 3`, `signatures_offset =
+4`, `signatures_size = 5`, `minor_version = 12`, `partitions = 13`,
+`max_timestamp = 14`, `dynamic_partition_metadata = 15`, `partial_update = 16`,
+`security_patch_level = 18`.
+
+`PartitionUpdate`: `partition_name = 1`, `filesystem_type = 4`,
+`old_partition_info = 6`, `new_partition_info = 7` (`size`, `hash`),
+`operations = 8`, `version = 17`.
+
+`InstallOperation`: `type = 1`, `data_offset = 2`, `data_length = 3`,
+`src_extents = 4`, `dst_extents = 6`, `data_sha256_hash = 8`.
+`Extent`: `start_block = 1`, `num_blocks = 2`.
+
+Supported operations for reconstruction: `REPLACE` (0), `REPLACE_BZ` (1),
+`MOVE` (2), `ZERO` (6), `DISCARD` (7), `REPLACE_XZ` (8). Operations that need
+the old partition (`SOURCE_COPY`, `SOURCE_BSDIFF`, `BROTLI_BSDIFF`, `PUFFDIFF`,
+`ZUCCHINI`, `LZ4DIFF_*`) are parsed but not applied; such partitions are not
+exposed as children.
