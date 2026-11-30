@@ -38,6 +38,91 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Writes_Legacy_3_Gzip_And_Lzma()
+        {
+            var Source = File.ReadAllBytes(Fixture("min4be.sqfs"));
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            new NyaFs.ImageFormat.Elements.Fs.Reader.SquashFsReader(Source).ReadToFs(Fs);
+
+            foreach (var Config in new[]
+            {
+                new { Comp = NyaFs.Filesystem.SquashFs.Types.SqCompressionType.Gzip, Block = 32768u, Be = false },
+                new { Comp = NyaFs.Filesystem.SquashFs.Types.SqCompressionType.Gzip, Block = 32768u, Be = true },
+                new { Comp = NyaFs.Filesystem.SquashFs.Types.SqCompressionType.Lzma, Block = 65536u, Be = false },
+                new { Comp = NyaFs.Filesystem.SquashFs.Types.SqCompressionType.Lzma, Block = 65536u, Be = true }
+            })
+            {
+                var Data = BuildLegacy(Fs, Config.Comp, Config.Block, Config.Be);
+                var Reader = new SquashFs3Reader(Data);
+
+                Assert.Equal(3, Reader.Version);
+                Assert.Equal(Config.Be, Reader.IsBigEndian);
+                Assert.Equal(Config.Comp, Reader.Compression);
+                Assert.Equal(Config.Block <= 32768 ? Config.Block : 65536u, Reader.BlockSize);
+
+                Assert.Equal("hello squashfs\n", Encoding.ASCII.GetString(Reader.Read("a.txt")));
+                Assert.Equal(4096, Reader.Read("b.bin").Length);
+                Assert.Equal("a.txt", Reader.ReadLink("link"));
+                Assert.Equal("sub!\n", Encoding.ASCII.GetString(Reader.Read("sub/c.txt")));
+            }
+        }
+
+        [Fact]
+        public void WriteBits_RoundTrips_Both_Endians()
+        {
+            var Values = new uint[] { 0, 1, 2, 0x5A, 0x123, 0x1FFF, 0xFFFF, 0x12345, 0x7FFFF, 0xFFFFFF, 0xFFFFFFFF };
+            var Positions = new long[] { 0, 3, 4, 7, 8, 13, 16, 24, 32, 51, 96, 128, 147, 155, 168, 200, 224 };
+            var Counts = new[] { 3, 4, 8, 13, 16, 19, 24, 27, 32 };
+
+            foreach (var Be in new[] { false, true })
+                foreach (var Pos in Positions)
+                    foreach (var Bits in Counts)
+                    {
+                        if (Pos + Bits > 248)
+                            continue;
+
+                        var Data = new byte[64];
+                        var Value = Values[(int)((Pos + Bits) % Values.Length)] & ((Bits == 32) ? 0xFFFFFFFFu : ((1u << Bits) - 1));
+                        NyaFs.Filesystem.SquashFs.Types.SqStruct.WriteBits(Data, Pos, Bits, Value, Be);
+                        var Read = NyaFs.Filesystem.SquashFs.Types.SqStruct.ReadBits(Data, Pos, Bits, Be);
+                        Assert.Equal(Value, Read);
+                    }
+        }
+
+        private static byte[] BuildLegacy(NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs,
+            NyaFs.Filesystem.SquashFs.Types.SqCompressionType Compression, uint BlockSize, bool BigEndian)
+        {
+            var Builder = new SquashFs3Builder(Compression, BlockSize, BigEndian);
+
+            void Add(NyaFs.Filesystem.Universal.Items.Dir Dir)
+            {
+                foreach (var Item in Dir.Items)
+                {
+                    if (Item is NyaFs.Filesystem.Universal.Items.Dir D)
+                    {
+                        Builder.Directory(Item.Filename, Item.User, Item.Group, Item.Mode);
+                        Add(D);
+                    }
+                    else if (Item is NyaFs.Filesystem.Universal.Items.File F)
+                        Builder.File(Item.Filename, F.Content, Item.User, Item.Group, Item.Mode);
+                    else if (Item is NyaFs.Filesystem.Universal.Items.SymLink S)
+                        Builder.SymLink(Item.Filename, S.Target, Item.User, Item.Group, Item.Mode);
+                    else if (Item is NyaFs.Filesystem.Universal.Items.Char C)
+                        Builder.Char(Item.Filename, C.Major, C.Minor, Item.User, Item.Group, Item.Mode);
+                    else if (Item is NyaFs.Filesystem.Universal.Items.Block B)
+                        Builder.Block(Item.Filename, B.Major, B.Minor, Item.User, Item.Group, Item.Mode);
+                    else if (Item is NyaFs.Filesystem.Universal.Items.Fifo)
+                        Builder.Fifo(Item.Filename, Item.User, Item.Group, Item.Mode);
+                    else if (Item is NyaFs.Filesystem.Universal.Items.Socket)
+                        Builder.Socket(Item.Filename, Item.User, Item.Group, Item.Mode);
+                }
+            }
+
+            Add(Fs.Fs.Root);
+            return Builder.GetFilesystemImage();
+        }
+
+        [Fact]
         public void Writes_BigEndian_4_0()
         {
             var Data = File.ReadAllBytes(Fixture("min4be.sqfs"));
