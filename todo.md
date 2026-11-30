@@ -345,7 +345,9 @@ expected payoff.
   Validated on libreboot 20241206 x200_4mb SeaBIOS ROM (4 MiB, 26 components).
 - [ ] YAFFS2 (NAND filesystem, read-only): no fixed magic; chunk headers
   `03 00 00 00 01 00 00 00 FF FF` (and variants). BANG has 38 test files.
-- [ ] AVB/vbmeta (`image.avb`): magic `AVB0`; Android verified-boot metadata.
+- [x] AVB/vbmeta (`image.avb`): DONE in public `NyaFsAvb`; magic `AVB0`;
+  header + hash/signature/public key, property/hash/hashtree/cmdline/chain
+  descriptors; read-only metadata. Validated on a real Android 11 vbmeta.img.
 - [ ] Android OTA payload (`image.android-update`): magic `CrAU`; payload
   properties + operations (read-only extraction).
 - [ ] Android imgdata (`image.android-imgdata`): magic `IMGDATA!`.
