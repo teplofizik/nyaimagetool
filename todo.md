@@ -305,3 +305,118 @@ Vendor/closed, no public on-disk spec (skip unless a sample/NDA appears):
 - Cypress FFS (source gated), EFTS (QNX), EdgeFS (Tuxera), TargetFFS-NAND,
   SafeFLASH (HCC), emFile (SEGGER), rl-flashfs (Keil), TrueFFS/NTFL (DiskOnChip).
 - MNFS: research FS (mobile multimedia NAND, 2006), paper only.
+## BANG catalog backlog (binaryanalysis-ng)
+
+Reference: https://github.com/armijnhemel/binaryanalysis-ng
+Parser tree: `src/bang/parsers/<category>/<format>/` (995 parsers; categories:
+archivers, filesystem, firmware, executable, image, media, system, ...).
+Each parser has `signatures`/`extensions`; many formats have a Kaitai `.ksy`
+spec and test data under `test/testdata/unpackers/`.
+Device/format notes: `doc/firmware-test-notes.md`.
+
+License note: BANG is GPL-3.0. Reading the code/spec for understanding is fine,
+but do not copy code into this project; implement independently from the on-disk
+format facts (magics, offsets, checksums).
+
+Use this list as a roadmap; formats are only added when there is a real sample
+or a concrete device target. Priorities are ordered by sample availability and
+expected payoff.
+
+### Priority A - sample/spec already available
+
+- [ ] TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`, read-only): magic
+  `MINIFS\0...`; versions 1/2/3. Our Archer C6 v4 sample is v3
+  (`test/tplink/c6-firmware1.bin` @0x157000, or `chunk2_minifs.bin`):
+  `version=3`, `num_files=362`, `largest_file=395008`, `name_table=5116`.
+  BANG spec: `filesystem/tplink_minifs/tplink_minifs.ksy`; reference samples:
+  RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808; paper arXiv:2407.05064.
+  LZMA blobs may contain several files (v3), paths/hashes in v2.
+- [ ] SEAMA container (`image.seama`): magic `5E A3 A4 17`; image + metadata;
+  common on Netgear/D-Link NAND. Reference sample: DIR-600 revC1 firmware.
+- [ ] D-Link FPKG (`image.dlink-fpkg`): magic `FPKG`; files with names in the
+  header. Complements existing wrgg/HDR0/cr6b support.
+- [ ] bFLT (uClinux executable, detection/extraction): magic `bFLT`;
+  optionally gzip-compressed. Reference samples: Foscam FI8908W firmware,
+  MX10 firmware (see BANG firmware notes).
+- [ ] CBFS (coreboot filesystem, read-only): magic `LARCHIVE`, master header
+  `ORBC`, components with offsets/names. Test images: libreboot testing tree.
+- [ ] YAFFS2 (NAND filesystem, read-only): no fixed magic; chunk headers
+  `03 00 00 00 01 00 00 00 FF FF` (and variants). BANG has 38 test files.
+- [ ] AVB/vbmeta (`image.avb`): magic `AVB0`; Android verified-boot metadata.
+- [ ] Android OTA payload (`image.android-update`): magic `CrAU`; payload
+  properties + operations (read-only extraction).
+- [ ] Android imgdata (`image.android-imgdata`): magic `IMGDATA!`.
+
+### Priority B - common vendor/SoC containers (sample needed)
+
+- [ ] Spreadtrum PAC (`.pac`): signature `FA FF FA FF` @2116; UTF-16
+  product/firmware names; partition entries.
+- [ ] MediaTek image (`image.mtk`): magic `88 16 88 58`; also MTK bootrom and
+  secrom stages. Do not confuse with the existing `image.mtkpkg` TV packages.
+- [ ] NXP/Android NB0 (`.nb0`): partition table, no magic (extension/context).
+- [ ] Samsung/Android DHTB: magic `DHTB\1\0\0\0`, SHA-256 payload.
+- [ ] Qualcomm QCDT: magic `QCDT`; DTB table for MSM boot images.
+- [ ] Rockchip RKBoot: magic `BOOT`; separate from RKFW/RKAF.
+- [ ] Android MSM/ASUS bootloader: magic `BOOTLDR!`.
+- [ ] Huawei boot image: magic `3C D6 1A CE`.
+- [ ] Samsung TZAR (`7F A5 54 41`, signature needs confirmation) and `.fls`.
+- [ ] HP BDL: magic `ibdl`.
+- [ ] Sercomm firmware: magic `sErCoMm`.
+- [ ] LXL OpenWrt container: magic `LXL#`.
+- [ ] PX4 firmware: extension `.px4`.
+
+### Priority C - camera/IoT vendor formats (sample needed)
+
+- [ ] Reolink: magic `13 59 72 32`.
+- [ ] Anjvision: magic `ANJOY888`.
+- [ ] Instar BNEG: magic `BNEG`.
+- [ ] Milbeaut (Fujitsu): magic `MILBEAUT`.
+- [ ] Sunplus burn file: magic `SUNP BURN FILE\0\0`.
+- [ ] Zcomax: magic `firm` (`66 69 72 6D`).
+- [ ] GDFW: magic `GDFW`.
+- [ ] LOD: magic `#$mode=flsh_spi32m`.
+- [ ] AH00 / AIH0: magic `AH00` / `AIH0`.
+- [ ] Ambarella container: magic `90 EB 24 A3` @0x818 (we already have
+  Amba ROMFS and private Z-CAM/FiMi variants; this is the generic container).
+- [ ] Linux x86 bzImage: `HdrS` @514 (if not already covered by the kernel
+  readers).
+
+### Filesystem backlog additions
+
+- [ ] PFS (`PFS/0.9\0`, plus 40-byte entry variant).
+- [ ] PLF (`PLF!`, Parrot AR.Drone; gzip-compressed partitions).
+- [ ] WDK 2.0 (`WDK 2.0\0` @18; LZMA inodes).
+- [ ] D-Link ROMFS (`ROMFS v9` @16).
+- [ ] DTO (`D7 B7 AB 1E`).
+- [ ] SquashFS 1.x/2.x/3.x + LZMA `qshs`/`shsq` + BE `sqsh` (already tracked
+  above; DD-WRT WR1043ND sample available).
+
+### Archive/compressor coverage
+
+We have: gzip, bzip2, xz, lzma, lzo, lz4, zstd, tar, zip, cpio.
+Missing (BANG has parsers):
+- [ ] 7z (general archive, not only the DJI nested case).
+- [ ] cab, wim, xar, mozilla_mar, rpm, ar.
+- [ ] lzip, lrzip, snappy, stone, zchunk, compress (.Z), lz4legacy.
+- [ ] respack, ds_store, appledouble, android_backup.
+Add on demand; several are easy magic+index parsers.
+
+### Executable formats
+
+- [ ] bFLT (priority A above).
+- [ ] BTF, NAPP header, PEF, SWF, WebAssembly, xo65.
+- [ ] DEX/VDEX (Android) and Java class files.
+- [ ] LLVM IR wrapper.
+
+### Other BANG categories
+
+Images/media/fonts/documents/browser/system files are out of scope for firmware
+containers unless a concrete device needs them.
+
+### Useful BANG sample sources
+
+- `test/testdata/unpackers/` (yaffs2, xar, lzip, snappy, srec, ihex, simg,
+  squashfs, jffs2, ...).
+- `doc/firmware-test-notes.md` (router/camera firmware -> formats, including
+  SEAMA/D-Link, bFLT/Foscam, Amba/ROMFS, MemFS).
+- MiniFS samples: RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808.
