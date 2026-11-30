@@ -21,7 +21,8 @@ namespace NyaFsVxWorks
         public override DetectionCapabilities DetectCapabilities => DetectionCapabilities.Magic;
         public override int Priority => 100;
 
-        public override bool SupportWrite => false;
+        public override bool SupportWrite => true;
+        public override bool SupportChildDrop => true;
         public override bool PreserveUnknownChildren => true;
 
         private readonly object CacheLock = new object();
@@ -58,6 +59,9 @@ namespace NyaFsVxWorks
         }
 
         public override bool DetectImage(ImageData Image) => LinksysVxWorksImage.Detect(Image);
+
+        public override byte[] Build(BaseImageBlob Blob, out string Error) =>
+            new LinksysVxWorksWriter().Build(Blob, out Error);
 
         public override ContainedImage[] GetImages(ImageData Image)
         {

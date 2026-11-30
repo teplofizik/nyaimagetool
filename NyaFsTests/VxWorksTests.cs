@@ -164,6 +164,100 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Linksys_Writer_RoundTrips_Unchanged()
+        {
+            var Path = Sample("vxworks_killer_g_v06.bin");
+            if (Path == null)
+                return;
+
+            var Source = File.ReadAllBytes(Path);
+            var Root = new ImageBuildNode { Name = "root", Format = "linksys-vxworks", Raw = Source };
+            var Blob = new BaseImageBlob { BuildPlan = new ImageBuildPlan(Root) };
+
+            var Result = new LinksysVxWorksWriter().Build(Blob, out var Error);
+            Assert.Null(Error);
+            Assert.Equal(Source, Result);
+        }
+
+        [Fact]
+        public void Linksys_Writer_Replaces_File_And_Checksum()
+        {
+            var Path = Sample("vxworks_killer_g_v06.bin");
+            if (Path == null)
+                return;
+
+            var Source = File.ReadAllBytes(Path);
+            var Payload = new byte[0x100];
+            for (var I = 0; I < Payload.Length; I++)
+                Payload[I] = (byte)(I ^ 0x5A);
+
+            var Root = new ImageBuildNode { Name = "root", Format = "linksys-vxworks", Raw = Source, Dirty = true };
+            Root.Children.Add(new ImageBuildNode { Name = "bootrom.bin", Raw = Payload, Dirty = true });
+            var Blob = new BaseImageBlob { BuildPlan = new ImageBuildPlan(Root) };
+
+            var Result = new LinksysVxWorksWriter().Build(Blob, out var Error);
+            Assert.Null(Error);
+
+            var Image = LinksysVxWorksImage.TryParse(new ImageData(Result));
+            Assert.NotNull(Image);
+            Assert.True(Image.ChecksumValid);
+            Assert.Equal("WRT54G", Image.Model);
+            Assert.Equal("LINKSYS", Image.Vendor);
+            Assert.Single(Image.Files);
+            Assert.Equal(0x100, Image.Files[0].Size);
+            var Written = new byte[0x100];
+            Buffer.BlockCopy(Result, (int)Image.Files[0].Offset, Written, 0, Written.Length);
+            Assert.Equal(Payload, Written);
+        }
+
+        [Fact]
+        public void Linksys_Writer_Drops_File()
+        {
+            var Source = BuildLinksysImage(new byte[0x10], new byte[0x20]);
+            var Root = new ImageBuildNode { Name = "root", Format = "linksys-vxworks", Raw = Source, Dirty = true };
+            Root.Children.Add(new ImageBuildNode { Name = "bootrom.bin", Removed = true });
+            var Blob = new BaseImageBlob { BuildPlan = new ImageBuildPlan(Root) };
+
+            var Result = new LinksysVxWorksWriter().Build(Blob, out var Error);
+            Assert.Null(Error);
+
+            var Image = LinksysVxWorksImage.TryParse(new ImageData(Result));
+            Assert.NotNull(Image);
+            Assert.True(Image.ChecksumValid);
+            Assert.Single(Image.Files);
+            Assert.Equal("vxworks.bin", Image.Files[0].Name);
+        }
+
+        private static byte[] BuildLinksysImage(params byte[][] Files)
+        {
+            long Total = 0x200;
+            foreach (var File in Files)
+                Total += File.Length;
+
+            var Data = new byte[(Total + 3) / 4 * 4];
+            Encoding.ASCII.GetBytes("5VGW").CopyTo(Data, 0x00);
+            Encoding.ASCII.GetBytes("U2ND").CopyTo(Data, 0x0E);
+            Encoding.ASCII.GetBytes("WRT54G").CopyTo(Data, 0x140);
+            Encoding.ASCII.GetBytes("LINKSYS").CopyTo(Data, 0x160);
+            WriteBe16(Data, 0x106, 0x200);
+
+            var Offset = 0x200;
+            for (var I = 0; I < Files.Length; I++)
+            {
+                WriteBe32(Data, 0x1C0 + I * 8, (uint)(I + 1));
+                WriteBe32(Data, 0x1C4 + I * 8, (uint)Files[I].Length);
+                Buffer.BlockCopy(Files[I], 0, Data, Offset, Files[I].Length);
+                Offset += Files[I].Length;
+            }
+
+            uint Sum = 0;
+            for (var I = 0; I < Data.Length; I += 4)
+                Sum += ReadBe32(Data, I);
+            WriteBe32(Data, 0x108, ~(Sum - 1));
+            return Data;
+        }
+
+        [Fact]
         public void Rejects_Random()
         {
             var Random = new byte[0x20000];

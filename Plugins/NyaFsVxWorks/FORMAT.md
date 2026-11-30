@@ -57,6 +57,22 @@ Known file ids: 1 `bootrom.bin`, 2 `vxworks.bin`, 3 `igwhtm.dat`,
 6 `langpak_en.dat`. Real sample: `vxworks_killer_g_v06.bin` (WRT54G, one
 `bootrom.bin` of 326 656 bytes, checksum valid).
 
+## Writing
+
+`store out.bin all linksys-vxworks` rebuilds the image from the loaded plan:
+
+- the original 0x200 header is preserved (code pattern, model, vendor, date,
+  versions and unknown bytes);
+- primary and trailing descriptors are rewritten in packing order; dropped
+  children (`drop bootrom.bin`) are omitted;
+- file data is re-packed after the header and the whole image is aligned to 4
+  bytes;
+- the checksum at `0x108` is recalculated (`~(sum(BE u32) - 1)` with the field
+  zeroed), so `inspect` reports `checksum-ok=yes`.
+
+An unchanged image is returned byte-for-byte. `import` can replace a file from
+another Linksys image before storing.
+
 
 - The firmware header is not decoded: the size field and zlib/MemFS validation
   are enough to identify the format.

@@ -18,8 +18,9 @@ VxWorks **MemFS** web-resource filesystem.
   endian-neutral checksum. Primary files are exposed as `bootrom.bin`,
   `vxworks.bin`, `igwhtm.dat`, `langpak_en.dat` (unknown ids as `file_N.bin`).
 
-Both are read-only. The writer is not implemented: the vendor header contains
-checksums and the VxWorks application is a single binary blob.
+Both are read-only. The Linksys image supports writing: an unchanged image is
+passed through byte-for-byte, while modified/dropped files and the checksum are
+rebuilt (`store out.bin all linksys-vxworks`).
 
 ## Usage
 
