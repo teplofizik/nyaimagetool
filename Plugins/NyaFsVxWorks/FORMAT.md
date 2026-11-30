@@ -41,7 +41,22 @@ Some devices put an extra flag DWORD before the entries (`version`, `count`,
 `flags`, then entries); the parser accepts both layouts and validates names and
 file ranges.
 
-## Notes
+## Linksys VxWorks image (WRT54G/GS v5-v6)
+
+Reference: Jeremy Collake's `wrt_vx_imgtool` (`imghdr.h`). Header is 0x200 bytes,
+`nCodePattern` at `0x00` (e.g. `5VGW` = WGV5 reversed), image format `U2ND` at
+`0x0E`, header size at `0x106` (BE, 0x200), checksum at `0x108` (BE), model at
+`0x140`, vendor at `0x160`, trailing descriptors at `0x180`, primary
+descriptors at `0x1C0` (8 × `{u32 id, u32 size}`). File data follows the header
+in descriptor order; trailing files follow primaries.
+
+Checksum: sum of big-endian u32 words over the whole image with the checksum
+field zeroed, then `~(sum - 1)`.
+
+Known file ids: 1 `bootrom.bin`, 2 `vxworks.bin`, 3 `igwhtm.dat`,
+6 `langpak_en.dat`. Real sample: `vxworks_killer_g_v06.bin` (WRT54G, one
+`bootrom.bin` of 326 656 bytes, checksum valid).
+
 
 - The firmware header is not decoded: the size field and zlib/MemFS validation
   are enough to identify the format.

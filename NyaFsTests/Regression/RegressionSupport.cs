@@ -101,6 +101,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsTpLinkFw.NyaFsTpLinkFwPlugin());
                 proc.Plugins.Load(new NyaFsTpLinkEn75xx.NyaFsTpLinkEn75xxPlugin());
                 proc.Plugins.Load(new NyaFsVxWorks.NyaFsVxWorksFirmwarePlugin());
+                proc.Plugins.Load(new NyaFsVxWorks.NyaFsLinksysVxWorksPlugin());
                 proc.Plugins.Load(new NyaFsVxWorks.MemFsFilesystemPlugin());
 
                 try

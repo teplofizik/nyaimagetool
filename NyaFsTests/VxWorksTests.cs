@@ -114,6 +114,56 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Real_Linksys_Killer_If_Available()
+        {
+            var Path = Sample("vxworks_killer_g_v06.bin");
+            if (Path == null)
+                return;
+
+            var Data = File.ReadAllBytes(Path);
+            var Fw = LinksysVxWorksImage.TryParse(new ImageData(Data));
+            Assert.NotNull(Fw);
+            Assert.Equal("5VGW", Fw.CodePattern);
+            Assert.Equal("WRT54G", Fw.Model);
+            Assert.Equal("LINKSYS", Fw.Vendor);
+            Assert.Equal(0x200, Fw.HeaderLength);
+            Assert.True(Fw.ChecksumValid);
+            Assert.Single(Fw.Files);
+            Assert.Equal("bootrom.bin", Fw.Files[0].Name);
+            Assert.Equal(326656, Fw.Files[0].Size);
+
+            var Proc = new ImageProcessor(new ScriptParser(new ScriptBaseAll()), new string[0]);
+            Proc.Plugins.Load(new NyaFsLinksysVxWorksPlugin());
+            var Root = new ImageInspector(Proc.Plugins).Inspect("killer.bin", Data, "killer.bin");
+            Assert.Equal("linksys-vxworks", Root.Format);
+            Assert.Contains(Root.Children, C => C.Name == "bootrom.bin");
+        }
+
+        [Fact]
+        public void Parses_Synthetic_Linksys_Image()
+        {
+            var Data = new byte[0x300];
+            Encoding.ASCII.GetBytes("5VGW").CopyTo(Data, 0x00);
+            Encoding.ASCII.GetBytes("U2ND").CopyTo(Data, 0x0E);
+            Encoding.ASCII.GetBytes("WRT54G").CopyTo(Data, 0x140);
+            Encoding.ASCII.GetBytes("LINKSYS").CopyTo(Data, 0x160);
+            WriteBe16(Data, 0x106, 0x200);
+            WriteBe32(Data, 0x1C0, 2);
+            WriteBe32(Data, 0x1C4, 0x100);
+
+            uint Sum = 0;
+            for (var I = 0; I < Data.Length; I += 4)
+                Sum += ReadBe32(Data, I);
+            WriteBe32(Data, 0x108, ~(Sum - 1));
+
+            var Fw = LinksysVxWorksImage.TryParse(new ImageData(Data));
+            Assert.NotNull(Fw);
+            Assert.True(Fw.ChecksumValid);
+            Assert.Equal("vxworks.bin", Fw.Files.Single().Name);
+            Assert.Equal(0x200, Fw.Files.Single().Offset);
+        }
+
+        [Fact]
         public void Rejects_Random()
         {
             var Random = new byte[0x20000];
@@ -170,5 +220,14 @@ namespace NyaFsTests
             Data[Offset + 2] = (byte)(Value >> 8);
             Data[Offset + 3] = (byte)Value;
         }
+
+        private static void WriteBe16(byte[] Data, int Offset, ushort Value)
+        {
+            Data[Offset] = (byte)(Value >> 8);
+            Data[Offset + 1] = (byte)Value;
+        }
+
+        private static uint ReadBe32(byte[] Data, int Offset) =>
+            (uint)((Data[Offset] << 24) | (Data[Offset + 1] << 16) | (Data[Offset + 2] << 8) | Data[Offset + 3]);
     }
 }

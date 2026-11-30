@@ -53,6 +53,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 14. Vendor: raw SPI-NOR flash dumps (`image.flash`: `mtdparts` or a heuristic partition map; IPC cameras and Broadcom/Realtek router dumps, read/write slot-preserving).
 15. Vendor: TP-Link/EcoNet EN75xx DSL/GPON firmware (`image.tplink-en75xx`: `03 00 00 03`, two LZMA streams + SquashFS rootfs).
 16. Vendor: old TP-Link VxWorks firmware (`image.tplink-vxworks`: header + zlib application + MemFS) and the read-only VxWorks MemFS filesystem (`fs.memfs`, `OWOW...`).
+17. Vendor: Linksys WRT54G/GS v5-v6 VxWorks images (`image.linksys-vxworks`: 0x200 header, file descriptors, endian-neutral checksum; "VxWorks Killer"/prep images).
 
 ## Supported filesystems
 Supported at now:

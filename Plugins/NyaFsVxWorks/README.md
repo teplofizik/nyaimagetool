@@ -12,6 +12,11 @@ VxWorks **MemFS** web-resource filesystem.
 - `fs.memfs` (aliases `owfs`, `ow2fs`, `vxworks-memfs`) — read-only MemFS:
   `OWOW...` magic (32 bytes), version, file count, 0x4C-byte entries
   (`name[0x40]`, size, offset, reserved), files at header-relative offsets.
+- `image.linksys-vxworks` (aliases `wrt54g-vxworks`, `vxworks-linksys`,
+  Priority 100) — Linksys WRT54G/GS v5-v6 "VxWorks Killer"/prep images: 0x200
+  header, 8 primary + 8 trailing file descriptors, big-endian fields and an
+  endian-neutral checksum. Primary files are exposed as `bootrom.bin`,
+  `vxworks.bin`, `igwhtm.dat`, `langpak_en.dat` (unknown ids as `file_N.bin`).
 
 Both are read-only. The writer is not implemented: the vendor header contains
 checksums and the VxWorks application is a single binary blob.
