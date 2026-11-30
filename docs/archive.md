@@ -39,12 +39,30 @@ archive loadall fw.tar
 
 Archive formats are registered as plugins (`NyaFs.Archives.ArchivePlugin`) and
 are listed by `help` under **Archive formats** as well as by
-`help <archive-format>`.
+`help <archive-format>`. Detection runs before the extension fallback, so a
+higher-priority plugin can override `archive.zip` for a matching layout.
 
 | Format | Plugin | Extensions |
 |---|---|---|
 | `zip` | `archive.zip` | `.zip` |
 | `tar` | `archive.tar` | `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tbz`, `.tar.xz`, `.txz`, `.tar.zst`, `.tzst`, `.tar.lzma`, `.tlz` |
+| `google-factory` | `archive.google-factory` | — |
+
+`google-factory` detects Google Nexus/Pixel factory bundles by their layout
+(`flash-all.*` and a nested `image-*.zip`) and exposes the nested ZIP entries as
+`image-....zip/boot.img`, etc. It is an external plugin in `NyaFsAndroid`.
+
+## Specialized archives and priority
+
+Archive plugins are ordered by `ArchivePlugin.Priority` (highest first). The
+`archive` command runs content detection first and only falls back to the file
+extension, so a specialized plugin can claim a `.zip` without every ordinary ZIP
+being routed to it. A plugin that wraps a ZIP should:
+
+- report a priority above `archive.zip` (100), e.g. 130;
+- detect the vendor layout in `DetectArchive` (names, nested ZIP, scripts);
+- keep the nested archive visible and optionally add virtual entries;
+- fall back to normal ZIP behaviour by simply not claiming unrelated files.
 
 TAR compression is handled by the compressor plugins (gzip, bzip2, xz, zstd,
 lzma, lzo). ZIP is read with `System.IO.Compression`.

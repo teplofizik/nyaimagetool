@@ -26,6 +26,12 @@ payloads (`CrAU`).
   splash container (Nexus 5, some LG devices). Lists each image's name,
   dimensions, screen position and RLE size, and exposes them as PNG children
   (`boot.png`, `charger.png`, ...). Read-only.
+- `archive.google-factory` (aliases `google-factory`, `factory`, `google`,
+  `nexus`, `pixel`, `fastboot`) — Google Nexus/Pixel factory-image ZIP.
+  Detects the `flash-all`/`image-*.zip` bundle layout and flattens the nested
+  `image-*.zip` into virtual entries (`image-....zip/boot.img`, ...), so the
+  normal `archive list/load/extract` commands can address partitions directly.
+  Read-only; the generic `archive.zip` still handles ordinary ZIPs.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.
