@@ -204,6 +204,27 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Real_WR840N_Sysupgrade_If_Available()
+        {
+            var Path = Sample("wr840n-v62-sysupgrade.bin");
+            if (Path == null)
+                return;
+
+            var Data = File.ReadAllBytes(Path);
+            var Fw = TpLinkFirmwareImage.TryParse(new ImageData(Data));
+            Assert.NotNull(Fw);
+            Assert.Equal(3, Fw.Version);
+            Assert.Equal(0x200L, Fw.Partitions.Single(P => P.Name == "kernel").Offset);
+            Assert.Equal(0x1474E0L, Fw.Partitions.Single(P => P.Name == "rootfs").Offset);
+
+            var Proc = new ImageProcessor(new ScriptParser(new ScriptBaseAll()), new string[0]);
+            Proc.Plugins.Load(new NyaFsTpLinkFwPlugin());
+            var Root = new ImageInspector(Proc.Plugins).Inspect("wr840n.bin", Data, "wr840n.bin");
+            Assert.Equal("tplink-fw", Root.Format);
+            Assert.Equal("squashfs", Root.Children.Single(C => C.Name == "rootfs").Format);
+        }
+
+        [Fact]
         public void Rejects_Random()
         {
             var Random = new byte[0x1000];
