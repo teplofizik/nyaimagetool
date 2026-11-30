@@ -38,6 +38,30 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Writes_BigEndian_4_0()
+        {
+            var Data = File.ReadAllBytes(Fixture("min4be.sqfs"));
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            new NyaFs.ImageFormat.Elements.Fs.Reader.SquashFsReader(Data).ReadToFs(Fs);
+            Assert.True(Fs.SquashFsBigEndian);
+
+            var Writer = new NyaFs.ImageFormat.Elements.Fs.Writer.SquashFsWriter(
+                Fs.SquashFsCompression, Fs.SquashFsBlockSize, Fs.SquashFsBigEndian);
+            Writer.WriteFs(Fs);
+
+            var Out = Writer.RawStream;
+            Assert.NotNull(Out);
+            Assert.Equal(new byte[] { (byte)'s', (byte)'q', (byte)'s', (byte)'h' }, Out.Take(4).ToArray());
+            Assert.True(SquashFsReader.DetectBigEndian(Out));
+
+            var Reader = new SquashFsReader(Out);
+            Assert.Equal("hello squashfs\n", Encoding.ASCII.GetString(Reader.Read("a.txt")));
+            Assert.Equal(4096, Reader.Read("b.bin").Length);
+            Assert.Equal("a.txt", Reader.ReadLink("link"));
+            Assert.Equal("sub!\n", Encoding.ASCII.GetString(Reader.Read("sub/c.txt")));
+        }
+
+        [Fact]
         public void Reads_BigEndian_4_0_Fixture()
         {
             var Data = File.ReadAllBytes(Fixture("min4be.sqfs"));
