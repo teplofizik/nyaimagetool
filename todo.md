@@ -295,6 +295,7 @@ Open source/spec exists, read-only feasible (high effort unless noted):
 - Atari DOS 2.x (`.atr`): done (dev, external `NyaFsAncientFs` plugin) - ATR header, sector 360 directory, contiguous files; real DOS 2.5 images validated; fresh 720x128 repack writer.
 - Apple ProDOS 8 (`.po`): done (dev, external `NyaFsAncientFs` plugin) - volume/directory blocks, seedling/sapling/tree, subdirs; real AppleWorks images validated; fresh 140K flat-root repack writer.
 - AXFS: compressed XIP read-only; project is dead; low priority.
+- SquashFS 1.x/2.x/3.x and the LZMA `qshs`/`shsq` variants (DD-WRT/BCM47xx), plus big-endian 4.0 (`sqsh`): only 4.0 little-endian is read today. Real DD-WRT WR1043ND sample (3.1 BE, magic `qshs`) is available; a separate read-only 3.x reader is feasible but sizeable. Deferred.
 - MnemoFS (NuttX): NAND log FS, paper/source; no samples.
 - STORfs: MCU log FS, open source; no samples.
 - Reliance Edge: commercial, source under license, no public on-disk spec.
