@@ -356,6 +356,23 @@ expected payoff.
   magic `IMGDATA!`; header + 40-byte entries, RLE splash images exposed as
   PNG children; read-only. Validated on the Nexus 5 hhz20h imgdata partition.
 
+### Image metadata (new plugin, read-only)
+
+- [ ] `image.image-info` (aliases `imageinfo`, `img-info`, `photo`, `exif`):
+  identify image files and report metadata only, without decoding pixels,
+  rendering thumbnails or converting formats. Planned formats: JPEG (SOF
+  dimensions/components, sampling, APP1 EXIF, APP2 ICC, COM, progressive),
+  PNG (IHDR bit depth/color type/interlace, pHYs, tEXt/zTXt/iTXt, eXIf,
+  acTL/fcTL animation), GIF (logical screen, frames, transparency), BMP
+  (header/compression), TIFF (IFD/EXIF), WebP (VP8/VP8L/VP8X, canvas,
+  animation), HEIF/AVIF (ISO-BMFF boxes, `Exif` item). Expose
+  `format`, `mime`, `width`, `height`, `pixel-format`, `compression`,
+  `frames`, EXIF orientation/camera/lens/exposure/timestamp/GPS, ICC
+  presence and selected EXIF tags via `ReadOptions`; no child images.
+  Detect by magic, keep the parser defensive against truncated/malformed
+  files. Test with real JPEG/PNG/GIF/WebP/HEIF samples plus synthetic
+  headers.
+
 ### Priority B - common vendor/SoC containers (sample needed)
 
 - [ ] Spreadtrum PAC (`.pac`): signature `FA FF FA FF` @2116; UTF-16
