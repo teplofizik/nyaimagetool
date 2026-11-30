@@ -115,3 +115,36 @@ Supported operations for reconstruction: `REPLACE` (0), `REPLACE_BZ` (1),
 the old partition (`SOURCE_COPY`, `SOURCE_BSDIFF`, `BROTLI_BSDIFF`, `PUFFDIFF`,
 `ZUCCHINI`, `LZ4DIFF_*`) are parsed but not applied; such partitions are not
 exposed as children.
+
+## Android imgdata (IMGDATA!)
+
+Qualcomm/LG bootloader splash container (`IMGDATA!`), found inside
+`bootloader-*.img` (Nexus 5 `imgdata` image, some LG devices).
+
+Header (little-endian):
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | magic `IMGDATA!` (8 bytes) |
+| `0x08` | version/unknown (u32, usually 1) |
+| `0x0C` | file count (u32) |
+| `0x10` | padding A (u32) |
+| `0x14` | padding B (u32) |
+
+Then `file_count` entries of 40 bytes:
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | name[16], NUL padded |
+| `0x10` | width (u32) |
+| `0x14` | height (u32) |
+| `0x18` | screen X (u32) |
+| `0x1C` | screen Y (u32) |
+| `0x20` | data offset (u32, relative to the file) |
+| `0x24` | RLE size (u32, multiple of 4) |
+
+Image data is a byte RLE stream of 4-byte runs: `count`, `red`, `green`,
+`blue`; a run repeats the RGB colour `count` times. The sum of all run counts
+must equal `width * height` (an image may have `width = height = 0`, in which
+case it is disabled/empty). Data offsets are usually 512-byte aligned and the
+first payload starts at 0x400.

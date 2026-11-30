@@ -352,7 +352,9 @@ expected payoff.
   `NyaFsAndroid` as `image.android-ota`; magic `CrAU`; protobuf manifest,
   full-payload extraction and SHA-256 verification; delta operations needing
   the source are reported only. Validated on official AOSP sample payloads.
-- [ ] Android imgdata (`image.android-imgdata`): magic `IMGDATA!`.
+- [x] Android imgdata (`image.android-imgdata`): DONE in public `NyaFsAndroid`;
+  magic `IMGDATA!`; header + 40-byte entries, RLE splash images exposed as
+  PNG children; read-only. Validated on the Nexus 5 hhz20h imgdata partition.
 
 ### Priority B - common vendor/SoC containers (sample needed)
 

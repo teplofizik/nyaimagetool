@@ -21,6 +21,11 @@ payloads (`CrAU`).
   Partition SHA-256 hashes are verified. Delta payloads that need the source
   partition (`SOURCE_COPY`, `SOURCE_BSDIFF`, `BROTLI_BSDIFF`, `PUFFDIFF`, ...)
   are reported but not reconstructed.
+- `image.android-imgdata` (aliases `android-imgdata`, `imgdata`,
+  `lg-imgdata`, `qualcomm-imgdata`) — Qualcomm/LG bootloader `IMGDATA!`
+  splash container (Nexus 5, some LG devices). Lists each image's name,
+  dimensions, screen position and RLE size, and exposes them as PNG children
+  (`boot.png`, `charger.png`, ...). Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.
@@ -39,6 +44,8 @@ export system
 inspect payload.bin
 load payload.bin
 ls /
+
+inspect imgdata.img
 ```
 
 The HY300 (RK3326) and most Android 10+ devices use exactly this pair:
@@ -57,5 +64,7 @@ expands it and then shows the logical partitions.
   OTA partition SHA-256.
 - OTA partitions are materialized in memory; partitions above 1 GiB are
   reported but not exposed as children.
+- IMGData PNGs are generated in `GetImages`; PNG children are metadata-level
+  (the current `load` pipeline has no PNG reader).
 
 See `FORMAT.md`.
