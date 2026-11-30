@@ -51,6 +51,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 12. Vendor: SJCAM/Allwinner eGON `full_img.fex` (`image.egon`: boot0 + Android boot + SquashFS/JFFS2/JPEG) and Novatek BCL1 camera firmware (`image.bcl1`: Mona LZ decompression).
 13. Vendor: TP-Link classic v1/v2/v3 firmware header (`image.tplink-fw`: bootloader + kernel + rootfs; stock and OpenWrt factory images).
 14. Vendor: raw SPI-NOR flash dumps (`image.flash`: `mtdparts` or a heuristic partition map; IPC cameras and Broadcom/Realtek router dumps, read/write slot-preserving).
+15. Vendor: TP-Link/EcoNet EN75xx DSL/GPON firmware (`image.tplink-en75xx`: `03 00 00 03`, two LZMA streams + SquashFS rootfs).
 
 ## Supported filesystems
 Supported at now:

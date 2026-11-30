@@ -50,6 +50,7 @@
     <ProjectReference Include="..\Plugins\NyaFsNovatek\NyaFsNovatek.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTpLinkFw\NyaFsTpLinkFw.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsFlashLayout\NyaFsFlashLayout.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTpLinkEn75xx\NyaFsTpLinkEn75xx.csproj" />
   </ItemGroup>
 
 </Project>

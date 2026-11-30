@@ -99,6 +99,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsAllwinner.NyaFsEgonPlugin());
                 proc.Plugins.Load(new NyaFsNovatek.NyaFsBcl1Plugin());
                 proc.Plugins.Load(new NyaFsTpLinkFw.NyaFsTpLinkFwPlugin());
+                proc.Plugins.Load(new NyaFsTpLinkEn75xx.NyaFsTpLinkEn75xxPlugin());
 
                 try
                 {
