@@ -54,6 +54,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 15. Vendor: TP-Link/EcoNet EN75xx DSL/GPON firmware (`image.tplink-en75xx`: `03 00 00 03`, two LZMA streams + SquashFS rootfs).
 16. Vendor: old TP-Link VxWorks firmware (`image.tplink-vxworks`: header + zlib application + MemFS) and the read-only VxWorks MemFS filesystem (`fs.memfs`, `OWOW...`).
 17. Vendor: Linksys WRT54G/GS v5-v6 VxWorks images (`image.linksys-vxworks`: 0x200 header, file descriptors, endian-neutral checksum; "VxWorks Killer"/prep images).
+18. Vendor: TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`: v1/v2/v3, LZMA blobs; Archer C6 v4, RE450, TL-WA850RE).
 
 ## Supported filesystems
 Supported at now:

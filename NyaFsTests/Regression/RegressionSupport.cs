@@ -103,6 +103,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsVxWorks.NyaFsVxWorksFirmwarePlugin());
                 proc.Plugins.Load(new NyaFsVxWorks.NyaFsLinksysVxWorksPlugin());
                 proc.Plugins.Load(new NyaFsVxWorks.MemFsFilesystemPlugin());
+                proc.Plugins.Load(new NyaFsTpLinkMinifs.MinifsFilesystemPlugin());
 
                 try
                 {
