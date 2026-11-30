@@ -15,7 +15,7 @@ namespace NyaFsTests
     {
         private static string Sample(string Name)
         {
-            var File = Path.Combine(@"F:\TEMP\sjcam", Name);
+            var File = Path.Combine(TestCorpus.Sample("sjcam"), Name);
             return System.IO.File.Exists(File) ? File : null;
         }
 

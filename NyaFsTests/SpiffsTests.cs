@@ -11,9 +11,7 @@ namespace NyaFsTests
     {
         private static string Corpus(string Rel)
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\Images";
-            var Path = System.IO.Path.Combine(Root, Rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
+            var Path = TestCorpus.Resolve(Rel);
             return File.Exists(Path) ? Path : null;
         }
 

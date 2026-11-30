@@ -21,9 +21,7 @@ namespace NyaFsTests
                 return File.Exists(Fixture) ? Fixture : null;
             }
 
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return null;
+            var Root = TestCorpus.Root;
 
             var Path = System.IO.Path.Combine(Root, Relative.Replace('/', System.IO.Path.DirectorySeparatorChar));
             return File.Exists(Path) ? Path : null;

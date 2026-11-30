@@ -18,7 +18,7 @@ namespace NyaFsTests.Regression
     /// part of the signature.
     ///
     /// Environment variables:
-    ///   NYAIMAGETOOL_IMAGES  - corpus root (default: F:\TEMP\Images)
+    ///   NYAIMAGETOOL_TEST_ROOT / NYAIMAGETOOL_IMAGES - corpus root (default: F:\TEMP\Images)
     ///   NYAIMAGETOOL_GOLDEN  - golden file path (default: &lt;this dir&gt;\golden.json)
     ///   NYAIMAGETOOL_REGEN   - set to "1" to (re)write the golden file instead of asserting
     /// </summary>
@@ -45,12 +45,7 @@ namespace NyaFsTests.Regression
 
         private static string ThisDir([CallerFilePath] string path = null) => Path.GetDirectoryName(path);
 
-        private static string ImagesRoot()
-        {
-            var env = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (!string.IsNullOrEmpty(env)) return env;
-            return @"F:\TEMP\Images";
-        }
+        private static string ImagesRoot() => TestCorpus.Root;
 
         private static string GoldenPath()
         {
@@ -69,10 +64,13 @@ namespace NyaFsTests.Regression
                 var dir = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
 
                 if (dir.Equals("scripts", StringComparison.OrdinalIgnoreCase)) continue;
+                if (dir.Equals("test", StringComparison.OrdinalIgnoreCase)) continue;
 
                 var name = Path.GetFileName(file);
                 if (name.Equals("README.md", StringComparison.OrdinalIgnoreCase)) continue;
                 if (name.Equals("manifest.csv", StringComparison.OrdinalIgnoreCase)) continue;
+                if (name.Equals("corpus.json", StringComparison.OrdinalIgnoreCase)) continue;
+                if (name.StartsWith("golden", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
 
                 var key = rel.Replace('\\', '/');
                 res[key] = RegressionSupport.Build(file);
@@ -122,11 +120,9 @@ namespace NyaFsTests.Regression
                     continue;
                 }
 
-                var a = JsonSerializer.Serialize(golden[kv.Key], Compact);
-                var b = JsonSerializer.Serialize(kv.Value, Compact);
-
-                if (a != b)
-                    failures.Add($"[changed] {kv.Key}\n  golden:   {a}\n  current:  {b}");
+                var Difference = DescribeDifference(golden[kv.Key], kv.Value);
+                if (Difference != null)
+                    failures.Add($"[changed] {kv.Key}\n{Difference}");
             }
 
             foreach (var key in golden.Keys)
@@ -140,5 +136,85 @@ namespace NyaFsTests.Regression
                 Assert.Fail($"{failures.Count} image signature(s) differ from golden. See test output.");
             }
         }
+
+        private static string DescribeDifference(ImageSignature Golden, ImageSignature Current)
+        {
+            var Parts = new List<string>();
+            void Add(string Name, object A, object B)
+            {
+                if (!Equals(A, B))
+                    Parts.Add($"  {Name}: {Short(A)} -> {Short(B)}");
+            }
+
+            Add("Status", Golden.Status, Current.Status);
+            Add("Detected", Golden.Detected, Current.Detected);
+            Add("Size", Golden.Size, Current.Size);
+            Add("Sha256", Golden.Sha256, Current.Sha256);
+            Add("Error", Golden.Error, Current.Error);
+            Add("Kernel", KernelText(Golden.Kernel), KernelText(Current.Kernel));
+            Add("Dtb", DtbText(Golden.Dtb), DtbText(Current.Dtb));
+
+            var GoldenFs = Golden.Fs ?? new List<FsEntry>();
+            var CurrentFs = Current.Fs ?? new List<FsEntry>();
+            if (GoldenFs.Count != CurrentFs.Count)
+                Parts.Add($"  Fs count: {GoldenFs.Count} -> {CurrentFs.Count}");
+
+            var GoldenMap = new Dictionary<string, FsEntry>(StringComparer.Ordinal);
+            var CurrentMap = new Dictionary<string, FsEntry>(StringComparer.Ordinal);
+            foreach (var Entry in GoldenFs) GoldenMap[Entry.Path] = Entry;
+            foreach (var Entry in CurrentFs) CurrentMap[Entry.Path] = Entry;
+
+            var Missing = 0;
+            var Extra = 0;
+            var Changed = 0;
+            var Examples = new List<string>();
+
+            foreach (var Entry in GoldenMap.Values)
+            {
+                if (!CurrentMap.TryGetValue(Entry.Path, out var Other))
+                {
+                    Missing++;
+                    if (Examples.Count < 8) Examples.Add($"  - {Entry.Path}");
+                }
+                else if (!SameFs(Entry, Other))
+                {
+                    Changed++;
+                    if (Examples.Count < 8) Examples.Add($"  * {Entry.Path}");
+                }
+            }
+
+            foreach (var Path in CurrentMap.Keys)
+            {
+                if (!GoldenMap.ContainsKey(Path))
+                {
+                    Extra++;
+                    if (Examples.Count < 8) Examples.Add($"  + {Path}");
+                }
+            }
+
+            if (Missing > 0) Parts.Add($"  Fs missing: {Missing}");
+            if (Extra > 0) Parts.Add($"  Fs extra: {Extra}");
+            if (Changed > 0) Parts.Add($"  Fs changed: {Changed}");
+            if (Examples.Count > 0) Parts.AddRange(Examples);
+
+            return Parts.Count == 0 ? null : String.Join("\n", Parts);
+        }
+
+        private static string KernelText(KernelSig Kernel) =>
+            (Kernel == null) ? "null" : $"{Kernel.Size}/{Kernel.Sha}";
+
+        private static string DtbText(DtbSig Dtb) =>
+            (Dtb == null) ? "null" : $"{Dtb.Nodes}/{Dtb.Properties}/{Dtb.Sha}";
+
+        private static string Short(object Value)
+        {
+            var Text = (Value == null) ? "null" : Value.ToString();
+            return (Text.Length <= 200) ? Text : Text.Substring(0, 200) + "...";
+        }
+
+        private static bool SameFs(FsEntry A, FsEntry B) =>
+            (A.Path == B.Path) && (A.Type == B.Type) && (A.Uid == B.Uid) && (A.Gid == B.Gid) &&
+            (A.Mode == B.Mode) && (A.Size == B.Size) && (A.Sha == B.Sha) &&
+            (A.DevMajor == B.DevMajor) && (A.DevMinor == B.DevMinor) && (A.Link == B.Link);
     }
 }

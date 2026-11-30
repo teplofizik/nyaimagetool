@@ -86,7 +86,7 @@ namespace NyaFsTests
         [Fact]
         public void Real_Fs0_SquashFs_If_Available()
         {
-            var Path = @"F:\TEMP\philips\fs0.sqsh";
+            var Path = TestCorpus.Sample("philips", "fs0.sqsh");
             if (!File.Exists(Path))
                 return;
 

@@ -13,10 +13,8 @@ namespace NyaFsTests
     {
         private static string CorpusFile()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                Root = @"F:\TEMP\Images";
-            var Path = System.IO.Path.Combine(Root, "vendor-raw", "tvip_firmware.bin");
+            var Root = TestCorpus.Root;
+            var Path = System.IO.Path.Combine(Root, "private", "vendor-raw", "tvip_firmware.bin");
             return File.Exists(Path) ? Path : null;
         }
 
@@ -41,10 +39,8 @@ namespace NyaFsTests
             Assert.True(Wide.WideInodes);
             Assert.Contains(Wide.ReadDir("/"), E => E.Path == "bin");
 
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                Root = @"F:\TEMP\Images";
-            var StandardPath = Path.Combine(Root, "ramfs", "cramfs", "test.cramfs");
+            var Root = TestCorpus.Root;
+            var StandardPath = Path.Combine(Root, "public", "ramfs", "cramfs", "test.cramfs");
             if (File.Exists(StandardPath))
             {
                 var Standard = new NyaFs.Filesystem.CramFs.CramFsReader(File.ReadAllBytes(StandardPath));

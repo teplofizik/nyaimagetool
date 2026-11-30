@@ -141,7 +141,7 @@ namespace NyaFsTests
         [Fact]
         public void Real_Sparse_If_Available()
         {
-            var Path = @"F:\TEMP\Images\vendor-raw\t113_i_linux_ok113i_uart0.img.fs.bin";
+            var Path = TestCorpus.Corpus("private", "vendor-raw", "t113_i_linux_ok113i_uart0.img.fs.bin");
             if (!File.Exists(Path))
                 return;
 

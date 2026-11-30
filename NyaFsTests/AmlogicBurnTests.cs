@@ -69,7 +69,7 @@ namespace NyaFsTests
         [Fact]
         public void Burn_Real_Onecloud_If_Available()
         {
-            var Path = @"F:\TEMP\onecloud\onecloud.burn.img";
+            var Path = TestCorpus.Sample("onecloud", "onecloud.burn.img");
             if (!File.Exists(Path))
                 return;
 

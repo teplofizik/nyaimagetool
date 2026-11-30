@@ -13,7 +13,7 @@ namespace NyaFsTests
         private static string Sample(string Name)
         {
             var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_DMK_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\dmk";
+            if (string.IsNullOrEmpty(Root)) Root = TestCorpus.Sample("dmk");
             var Path = System.IO.Path.Combine(Root, Name);
             return File.Exists(Path) ? Path : null;
         }

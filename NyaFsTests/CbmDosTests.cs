@@ -13,7 +13,7 @@ namespace NyaFsTests
         private static string Sample(string Name)
         {
             var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_D64_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\d64_samples";
+            if (string.IsNullOrEmpty(Root)) Root = TestCorpus.Sample("d64_samples");
             var Path = System.IO.Path.Combine(Root, Name);
             return File.Exists(Path) ? Path : null;
         }

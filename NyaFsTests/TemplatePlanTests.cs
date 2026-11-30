@@ -100,9 +100,8 @@ namespace NyaFsTests
         [Fact]
         public void Plan_Rkfw_Template_Replaces_Partition()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\Images";
-            var Template = Path.Combine(Root, "vendor-raw", "update.img");
+            var Root = TestCorpus.Root;
+            var Template = Path.Combine(Root, "private", "vendor-raw", "update.img");
             if (!File.Exists(Template))
                 return;
 

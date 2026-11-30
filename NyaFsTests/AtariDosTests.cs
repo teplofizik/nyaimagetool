@@ -14,7 +14,7 @@ namespace NyaFsTests
         private static string Sample(string Name)
         {
             var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_ATR_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\atr_samples";
+            if (string.IsNullOrEmpty(Root)) Root = TestCorpus.Sample("atr_samples");
             var Path = System.IO.Path.Combine(Root, Name);
             return File.Exists(Path) ? Path : null;
         }

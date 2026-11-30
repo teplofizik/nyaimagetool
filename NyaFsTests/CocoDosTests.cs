@@ -13,7 +13,7 @@ namespace NyaFsTests
         private static string Sample(string Name)
         {
             var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_COCO_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\coco";
+            if (string.IsNullOrEmpty(Root)) Root = TestCorpus.Sample("coco");
             var Path = System.IO.Path.Combine(Root, Name);
             return File.Exists(Path) ? Path : null;
         }

@@ -18,8 +18,8 @@ namespace NyaFsTests
 
             foreach (var Candidate in new[]
             {
-                @"F:\TEMP\v6_samples\ra1boot.rx50",
-                @"F:\TEMP\v6\ra1boot.rx50"
+                TestCorpus.Sample("v6_samples", "ra1boot.rx50"),
+                TestCorpus.Sample("v6", "ra1boot.rx50")
             })
                 if (File.Exists(Candidate))
                     return Candidate;

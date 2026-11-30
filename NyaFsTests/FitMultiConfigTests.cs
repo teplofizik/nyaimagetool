@@ -58,11 +58,9 @@ namespace NyaFsTests
         [Fact]
         public void Fit_Signature_Nodes_Are_Detected()
         {
-            var RootDir = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(RootDir))
-                return;
+            var RootDir = TestCorpus.Root;
 
-            var Source = System.IO.Path.Combine(RootDir, "fit", "ramboot.itb");
+            var Source = System.IO.Path.Combine(RootDir, "public", "fit", "ramboot.itb");
             if (!File.Exists(Source))
                 return;
 
@@ -85,11 +83,9 @@ namespace NyaFsTests
         [Fact]
         public void Fit_External_Data_Is_Read()
         {
-            var RootDir = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(RootDir))
-                return;
+            var RootDir = TestCorpus.Root;
 
-            var Source = System.IO.Path.Combine(RootDir, "fit", "ramboot.itb");
+            var Source = System.IO.Path.Combine(RootDir, "public", "fit", "ramboot.itb");
             if (!File.Exists(Source))
                 return;
 
@@ -124,11 +120,9 @@ namespace NyaFsTests
         [Fact]
         public void Fit_Hash_Algorithm_Option()
         {
-            var RootDir = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(RootDir))
-                return;
+            var RootDir = TestCorpus.Root;
 
-            var Source = System.IO.Path.Combine(RootDir, "fit", "ramboot.itb");
+            var Source = System.IO.Path.Combine(RootDir, "public", "fit", "ramboot.itb");
             if (!File.Exists(Source))
                 return;
 
@@ -154,11 +148,9 @@ namespace NyaFsTests
         [Fact]
         public void Fit_Source_Export_Uses_Incbin_Blobs()
         {
-            var RootDir = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(RootDir))
-                return;
+            var RootDir = TestCorpus.Root;
 
-            var Source = System.IO.Path.Combine(RootDir, "fit", "ramboot.itb");
+            var Source = System.IO.Path.Combine(RootDir, "public", "fit", "ramboot.itb");
             if (!File.Exists(Source))
                 return;
 
@@ -183,14 +175,12 @@ namespace NyaFsTests
         [Fact]
         public void Fit_MultiConfig_Builds_From_Different_Images()
         {
-            var RootDir = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(RootDir))
-                return;
+            var RootDir = TestCorpus.Root;
 
-            var BootPath = System.IO.Path.Combine(RootDir, "vendor-raw", "boot.emmc");
-            var MinerPath = System.IO.Path.Combine(RootDir, "ramfs", "cimg", "minerfs.gz");
-            var OverlayPath = System.IO.Path.Combine(RootDir, "ramfs", "cpio", "overlay.gz");
-            var RamBootPath = System.IO.Path.Combine(RootDir, "fit", "ramboot.itb");
+            var BootPath = System.IO.Path.Combine(RootDir, "private", "vendor-raw", "boot.emmc");
+            var MinerPath = System.IO.Path.Combine(RootDir, "public", "ramfs", "cimg", "minerfs.gz");
+            var OverlayPath = System.IO.Path.Combine(RootDir, "public", "ramfs", "cpio", "overlay.gz");
+            var RamBootPath = System.IO.Path.Combine(RootDir, "public", "fit", "ramboot.itb");
             if (!File.Exists(BootPath) || !File.Exists(MinerPath) || !File.Exists(OverlayPath) || !File.Exists(RamBootPath))
                 return;
 

@@ -10,11 +10,9 @@ namespace NyaFsTests
         [Fact]
         public void Bmu_Public_Key_Is_Normalized()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Path = System.IO.Path.Combine(Root, "bmu", "update.bmu");
+            var Path = System.IO.Path.Combine(Root, "private", "bmu", "update.bmu");
             if (!File.Exists(Path))
                 return;
 

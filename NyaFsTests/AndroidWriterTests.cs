@@ -11,11 +11,9 @@ namespace NyaFsTests
         [Fact]
         public void Android_Boot_V3_Can_Be_Stored_And_Loaded()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                Root = @"F:\TEMP\Images";
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "android", "boot.fex");
+            var Source = Path.Combine(Root, "private", "android", "boot.fex");
             if (!File.Exists(Source))
                 return;
 
@@ -42,11 +40,9 @@ namespace NyaFsTests
         [Fact]
         public void Android_Boot_V4_Can_Be_Stored_And_Loaded()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                Root = @"F:\TEMP\Images";
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "android", "boot.fex");
+            var Source = Path.Combine(Root, "private", "android", "boot.fex");
             if (!File.Exists(Source))
                 return;
 
@@ -75,11 +71,9 @@ namespace NyaFsTests
         [Fact]
         public void Android_Boot_V4_Signature_RoundTrips()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                Root = @"F:\TEMP\Images";
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "android", "boot.fex");
+            var Source = Path.Combine(Root, "private", "android", "boot.fex");
             if (!File.Exists(Source))
                 return;
 
@@ -144,11 +138,9 @@ namespace NyaFsTests
         [Fact]
         public void Android_Boot_Image_Can_Be_Stored_And_Loaded()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                Root = @"F:\TEMP\Images";
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "android", "boot.fex");
+            var Source = Path.Combine(Root, "private", "android", "boot.fex");
             if (!File.Exists(Source))
                 return;
 

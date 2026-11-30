@@ -15,7 +15,7 @@ namespace NyaFsTests
         private static string Sample(string Name)
         {
             var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_ADF_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\adf_samples";
+            if (string.IsNullOrEmpty(Root)) Root = TestCorpus.Sample("adf_samples");
             var Path = System.IO.Path.Combine(Root, Name);
             return File.Exists(Path) ? Path : null;
         }
