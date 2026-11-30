@@ -98,6 +98,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsAmlogic.NyaFsAmlogicResourcePlugin());
                 proc.Plugins.Load(new NyaFsAllwinner.NyaFsEgonPlugin());
                 proc.Plugins.Load(new NyaFsNovatek.NyaFsBcl1Plugin());
+                proc.Plugins.Load(new NyaFsTpLinkFw.NyaFsTpLinkFwPlugin());
 
                 try
                 {

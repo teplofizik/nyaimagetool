@@ -48,6 +48,7 @@
     <ProjectReference Include="..\Plugins\NyaFsAndroid\NyaFsAndroid.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsAmlogic\NyaFsAmlogic.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNovatek\NyaFsNovatek.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTpLinkFw\NyaFsTpLinkFw.csproj" />
   </ItemGroup>
 
 </Project>
