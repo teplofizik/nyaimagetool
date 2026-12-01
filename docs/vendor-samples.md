@@ -46,6 +46,13 @@ search.
   `firmware-speedport-w920v`): the Smart 2 image starts with random-looking
   bytes, Smart 4 with `MODEL:SMART4,SW_`, W920V with `./var/`, none contain
   `sErCoMm` in the first KiB. They are not Sercomm upload images.
+- The `jte/sercomm_fwutils_new` README lists **tested** Sercomm images by name:
+  `firmware-speedport-w724v-typc-v09011603-06-010.img`,
+  `firmware-speedport-entry2-v090126-2-6-009-0.img`,
+  `firmware-speedport-neo-v090128-2-6-008-0.img`. Those are the best targets:
+  they are Speedport builds that go through the 0xA0 Sercomm container. Not on
+  archive.org and no stable Telekom URL is known yet; `nikolas-n/Speedport-Plus-Cosmote-Router`
+  is the related repo to check for mirrors.
 
 ### Rockchip RKBoot (`BOOT`)
 
