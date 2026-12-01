@@ -67,6 +67,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 28. D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`: `DIR600M` header + 28 LZMA streams, `stream00.bin`…; read-only).
 29. D-Link DWR-953/DWR-956/DIR-400 release image (`image.dlink-rtl`: LZMA kernel + raw SquashFS rootfs, `kernel.bin`/`rootfs`; read-only).
 30. D-Link DWR-921 release image (`image.dlink-dwr921`: uImage kernel + raw SquashFS rootfs, `kernel`/`rootfs`; read-only).
+31. D-Link DLK6 section container (`image.dlink-dlk`: DIR-140L/506L/510L/640L, early DWR-921; `rootfs`/`kernel`/`squashfs` sections, kernel stays opaque; read-only).
 
 ## Supported filesystems
 Supported at now:

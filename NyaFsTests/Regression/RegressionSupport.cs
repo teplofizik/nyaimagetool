@@ -104,6 +104,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsVxWorks.NyaFsLinksysVxWorksPlugin());
                 proc.Plugins.Load(new NyaFsVxWorks.MemFsFilesystemPlugin());
                 proc.Plugins.Load(new NyaFsDLink.NyaFsDLinkPlugin());
+                proc.Plugins.Load(new NyaFsDLink.NyaFsDlkPlugin());
                 proc.Plugins.Load(new NyaFsDLink.NyaFsSeamaPlugin());
                 proc.Plugins.Load(new NyaFsDLink.NyaFsFpkgPlugin());
                 proc.Plugins.Load(new NyaFsBflt.NyaFsBfltPlugin());

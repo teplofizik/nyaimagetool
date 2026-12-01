@@ -27,6 +27,12 @@ WRGG and little-endian on WRGN).
 
 Two additional D-Link containers are provided by the same assembly:
 
+- `image.dlink-dlk` (aliases `dlink-dlk`, `dlk6`, `dlk`) — `DLK6` section
+  container (DIR-140L/506L/510L/640L, early DWR-921): `0x50`-byte records with
+  the payload after them, sections tile the file, nothing is encrypted. Exposes
+  `rootfs`, `kernel` (opaque vendor blob) and `squashfs`/`squashfs2` for the
+  web/app partitions. Read-only.
+
 - `image.seama` (aliases `seama`, `dlink-seama`) — SEAMA records
   (`5E A3 A4 17`): metadata + MD5 + image; a file may contain a
   signature-only record followed by the real image. Each image is exposed as
@@ -44,7 +50,8 @@ Two additional D-Link containers are provided by the same assembly:
 - Writing is not supported (signed/encrypted updates).
 
 Validated on real ftp.dlink.ru images: DIR-300A1, DIR-320, DIR-620C1,
-DIR-685, DIR-825R, DIR-842E, DIR-878, DIR-X1860.
+DIR-685, DIR-825R, DIR-842E, DIR-878, DIR-X1860, DIR-140L, DIR-506L,
+DIR-510L, DIR-640L, DWR-921 v2.01.
 
 ## Survey
 

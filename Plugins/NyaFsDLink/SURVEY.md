@@ -9,7 +9,7 @@ larger range is fetched to locate the trailing SquashFS). Politeness baseline:
 one request per second, no parallelism, listings cached. The script lives in
 `tools/dlink_survey.py`.
 
-Scope: **224 model folders, 372 firmware files**. 320 of them (86%) are handled
+Scope: **224 model folders, 372 firmware files**. 327 of them (88%) are handled
 by existing plugins.
 
 ## Coverage
@@ -25,8 +25,11 @@ by existing plugins.
 | `wrgg` | 5 | DIR-300, DIR-320, DIR-457U | `image.dlink` (rootfs when present) |
 | LZMA kernel + raw SquashFS | 5 | DWR-953, DWR-956, DIR-400 | `image.dlink-rtl` |
 | `wrgns01_` | 1 | DIR-685 | `image.dlink` (new) |
+| `DLK6` sections | 7 | DIR-140L, DIR-506L, DIR-510L, DIR-640L, DWR-921 v2.01 | `image.dlink-dlk` (new) |
 | `BDCO` | 13 | DI-1750, DI-2630, DI-3660 | not supported |
-| `DLK6` | 7 | DIR-140L, DIR-640L, DIR-506L, DIR-510L, DWR-921 ≤ 2.01 | not supported (encrypted body) |
+| `encimg` (AES, image_sign key) | — | DIR-822/842/850L, DAP-1665/2610, DIR-2610 | algorithm public (delink), no sample |
+| `encrpted_img` (AES, DIR-X) | — | DIR-X1560/X1870/X4860/X5460 | algorithm + key public (delink), no sample |
+| `MH01` (AES, cameras) | — | E15/E30/R12/R15/R18/M18/M30/M32/M60 | algorithm + keys public (delink), no sample |
 | `fa32 0080` | 8 | DGL-4100, DGL-4300, DIR-855, DIR-628, DIR-635 | not supported |
 | `D-Link_W` / `D-Link_D` / `D-Link_T` | 8 | DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV | not supported |
 | legacy blobs | 19 | DI-514, DI-604/704/707, DI-614+, DI-774, DI-784, DI-LB604, DLB-1200, MTS_DIR-320, DIR-879 alpha | not supported |
@@ -40,6 +43,15 @@ Notes on the covered variants:
   @`0x80080`, 1,819,244 bytes) or an encrypted OEM payload (DIR-320).
 - `wrgns01_` (DIR-685) is `0xA0` header + boot code + little-endian SquashFS
   2.0 @`0x1400C0` (11,423,890 bytes).
+- `DLK6` is a chain of sections, each a `0x50`-byte record followed by its
+  payload; the sections tile the file exactly and nothing is encrypted:
+  type `8` is the rootfs, type `4` the (vendor-compressed) kernel, type `5` a
+  web/app SquashFS. Some payloads are wrapped in a further 16-byte record
+  (`FF 04/05 24 2B`, timestamp, inner size, CRC32). Signature layout:
+  `DLK6` + model/board code (e.g. `E3213001`), the section record carries the
+  build timestamp at `0x1C`, payload size at `0x2C`, type at `0x46` and a
+  `BH` + CRC32 block at `0x40`. DIR-506L/DWR-921 rootfs images are big-endian
+  SquashFS 3.x with LZMA blocks.
 - `.bin` TAR images (DIR-825GF, DIR-X1530, DSA-2108S) are ordinary tar archives
   whose first member is a `uImage`; `DSA-2108S` is the largest at ~32 MB.
 
@@ -60,6 +72,8 @@ Kept in `F:\TEMP\Images` (regression signatures in `golden.json`), all
 | `vendor-raw/dwr921-4.0.2.bin` | `image.dlink-dwr921` |
 | `router-quirks/dlink-dir685-wrgn/dir685.bin` | `wrgns01_` + SquashFS 2.0 |
 | `router-quirks/dlink-dir300a1-wrgg/dir300a1.bin` | `wrgg19` + big-endian SquashFS 2.0 |
+| `vendor-raw/dlk6-dir640l.bin`, `dlk6-dir140l.bin` | `DLK6`, 4 sections, gzip SquashFS 2.x |
+| `vendor-raw/dlk6-dir506l.bin`, `dlk6-dir510l.bin`, `dlk6-dwr921-v201.bin` | `DLK6`, 3–4 sections, LZMA SquashFS 3.x |
 
 ## Not supported
 
@@ -86,23 +100,12 @@ zstd/ZIP/CPIO/SquashFS/CramFS/ROMFS magic anywhere, no 16-byte repeating blocks
 applied to part of the image; decoding it needs either the vendor tool or a much
 deeper RE pass. Sample: `di1750_2630_1.3.1S.bin` (6,195,201 bytes).
 
-### `DLK6` — DIR-140L / DIR-640L / DIR-506L / DIR-510L, DWR-921 ≤ 2.01 (7 files)
+### `DLK6` — now supported
 
-```
-0x00  "DLK6" + 8-char code   // "E3213001" (DIR-640L), "E2114001" (DIR-506L)
-0x0C  u16, u16               // 0x118D style build id
-0x1A  u16 0x0001
-0x1C  u32 unix time          // 0x07F6BE41 = 2012-05-04
-0x20  size fields
-0x40  "BH" record            // type + CRC32 + lengths + the same timestamp
-0x60  hsqs SquashFS          // readable web UI (DIR-640L)
-```
-
-The web-UI SquashFS at `0x60` is a normal 4.0 image (DIR-640L: 227 inodes,
-128 KiB blocks, gzip, `bytes_used` 474,717) and lists `/htdocs`, `/web`, … The
-kernel/rootfs area after it is entropy 8.0 with no magic — encrypted. DIR-506L
-has no plaintext SquashFS at all. A partial plugin could expose `webui`, but it
-does not open the firmware.
+Was listed as unsupported before the `image.dlink-dlk` plugin; see the layout
+notes above. The old analysis ("encrypted body") was wrong: the entropy ~8.0
+came from LZMA-compressed SquashFS 3.x blocks in the rootfs, and the type-4
+kernel section is an opaque vendor blob, not the whole image.
 
 ### `D-Link_W` / `D-Link_D` / `D-Link_T` — DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV
 
@@ -126,15 +129,37 @@ decoder (LZSS + Huffman); the models are from 2003–2004.
 ### `encrpted_img`
 
 A D-Link container not present in this server tree but documented publicly:
-16-byte magic, then AES-256-CBC applied to a 256-byte prefix of every 128 KiB
-block; the published reference script ships with the key replaced by `XXX`
-(https://github.com/puzhuoliu/D-Link-firmware-unpack). Not implementable from
-public sources; left unimplemented on purpose.
+12-byte magic, cipher text from `0x10`, AES-256-CBC without padding over
+128 KiB blocks, decrypted result is a UBI image. Key and IV are published in
+`devttys0/delink` (MIT). Not implemented here yet because there is no sample in
+the corpus to verify against; the earlier reference
+(https://github.com/puzhuoliu/D-Link-firmware-unpack) ships without its key.
+
+## Public decryptors not implemented yet
+
+`devttys0/delink` (MIT, Rust) documents several more D-Link crypto containers
+with their keys. None of them appear on the RU server, so they are unimplemented
+until a sample shows up:
+
+| Format | Models | Scheme |
+|---|---|---|
+| `encrpted_img` | DIR-X1560/X1870/X4860/X5460 | fixed AES-256-CBC key/IV, 128 KiB blocks → UBI |
+| `encimg` | DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610 | key/IV = `image_sign` XOR seed from `prog_board_fw` strings |
+| `MH01` | E15/E30/R12/R15/R18/M18/M30/M32/M60 cameras | AES-128-CBC, OpenSSL `Salted__`, 16 fixed passphrases; IV is ASCII hex in the header |
+| `R95`/`M95`/`R36`/`M36` | cameras | OpenSSL `Salted__` (offset 0 or 512) + fixed passphrase → DTB |
+| TLV `64 80 19 40` | unknown models | key = HMAC-SHA1(board id, model), OpenSSL MD5 KDF |
+| `DAP-1610 B1` | access point | OpenSSL `Salted__` + fixed passphrase → tar |
+| `DLK` (older) | DIR-850L B1 and friends | per-block AES-256-CBC, keys shared with MH01 |
+
+Camera-side formats (D-Link DCS/Trendnet TV-IP) are catalogued at
+https://dose.0wnz.at/ipcams/ — Vernam cipher (`decode_fw.c`, DCS-2130 family),
+byte-inverted images, Appro `B2X` XOR, UBIFS/JFFS2/ROMFS wrappers. Those are a
+separate plugin family; none of them are in the router tree.
 
 ## References
 
 - support.d-link.ru/pub/Router — all samples above.
+- https://github.com/devttys0/delink — `encrpted_img`/`encimg`/`MH01`/`R95`/TLV/DAP-1610 decryptors with keys (MIT).
 - https://github.com/0xricksanchez/dlink-decrypt — WRGG/HDR0/SHRS AES details.
-- https://github.com/puzhuoliu/D-Link-firmware-unpack — `encrpted_img`, `shrs`.
-- OpenWrt `zyimage.c` / `mktplinkfw` were used earlier for other vendors; D-Link
-  RU signatures (`00 c0 ff ee` + `DATAM<ver>DATAM`) stay unverified.
+- https://github.com/puzhuoliu/D-Link-firmware-unpack — `encrpted_img`, `shrs` scripts.
+- https://dose.0wnz.at/ipcams/ — D-Link/Trendnet camera firmware formats and unpackers.
