@@ -44,6 +44,10 @@ payloads (`CrAU`).
 - `image.mtk` (aliases `mtk`, `mediatek`, `lk-image`, `mtk-lk`) — MediaTek LK
   partition image (`0x58881688`): 512-byte header with name/load address/mode
   and payload; exposes `lk.bin`. Read-only.
+- `image.dlink-dir600m` (aliases `dir600m`, `dir-600m`, `dlink-dir600m`) —
+  D-Link DIR-600M C1 web-UI firmware: `DIR600M` header (date, `router.img`)
+  followed by 28 LZMA-alone streams; each decompressed page is exposed as
+  `stream00.bin` ... `stream27.bin`. Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.

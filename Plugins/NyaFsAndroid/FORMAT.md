@@ -210,3 +210,13 @@ Little-endian 512-byte header (`union lk_hdr` from MediaTek/u-boot):
 
 The payload follows immediately; the partition image may be padded after it.
 The magic is the `LK_PART_MAGIC` value from `tools/mtk_image.h`.
+
+## D-Link DIR-600M C1 firmware
+
+Header starts with `DIR600M`; the useful fields are a build date string at
+`0x1A` and the file name `router.img`. The first LZMA-alone stream starts at
+`0x47`; the payload contains 28 consecutive streams, each a standard 13-byte
+LZMA-alone header (`5D 00 00 80 00`, u64 uncompressed size) and compressed data.
+The streams are the GoAhead/VWS web UI pages (HTML/JS/CSS), ~893 KB total after
+decompression. Stream boundaries can be found by the next `5D 00 00 80 00`
+marker; the last stream runs to EOF.

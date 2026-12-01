@@ -378,6 +378,9 @@ expected payoff.
   platform/variant/subtype/SOC revision/PMIC metadata; read-only. Validated
   on a v1 synthetic sample built from a real DTB.
 - [ ] Rockchip RKBoot: magic `BOOT`; separate from RKFW/RKAF.
+- [x] D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`): DONE in
+  public `NyaFsAndroid`; `DIR600M` header + 28 LZMA-alone streams exposed as
+  `stream00.bin`…`stream27.bin`; read-only. Real v3.08 image validated.
 - [x] Android/Qualcomm/LG bootloader (`BOOTLDR!`): DONE in public
   `NyaFsAndroid` as `image.bootldr`; header + 68-byte image table, exposes
   `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; nested `imgdata` and `tz`/`rpm`
