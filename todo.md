@@ -386,6 +386,9 @@ expected payoff.
   `kernel.bin` and `rootfs`; `DetectBeforeCompression` keeps the trailing
   rootfs. Real DWR-956 4.0.1/3.0.3 and DWR-953 4.0.1 samples validated;
   read-only.
+- [x] D-Link DWR-921 release image (`image.dlink-dwr921`): DONE in public
+  `NyaFsAndroid`; uImage kernel + raw SquashFS rootfs, exposes `kernel` and
+  `rootfs`; read-only. Real 4.0.2 sample validated.
 - [x] Android/Qualcomm/LG bootloader (`BOOTLDR!`): DONE in public
   `NyaFsAndroid` as `image.bootldr`; header + 68-byte image table, exposes
   `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; nested `imgdata` and `tz`/`rpm`

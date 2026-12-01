@@ -242,3 +242,21 @@ unpacking via `DetectBeforeCompression`, so the trailing SquashFS is not lost.
 DWR-953 4.0.1 uses the same container as DWR-956: LZMA kernel at 0 and raw
 SquashFS at `0x300000` (6,364,101 bytes in the sample). The plugin reports the
 shared format as `image.dlink-rtl` with aliases for both model numbers.
+
+## D-Link DWR-921 release image
+
+The 4.0.2 release is a legacy uImage at 0 followed by a raw SquashFS rootfs:
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | uImage magic `27 05 19 56` |
+| `0x0C` | payload size (BE) |
+| `0x10` | load address |
+| `0x14` | entry point |
+| `0x1F` | compression (3 = LZMA) |
+| `0x20` | name `DWR_921` |
+| `0x40` | compressed kernel payload |
+| `0x1B0000` | raw SquashFS rootfs (`hsqs`) |
+
+The plugin exposes the whole uImage as `kernel` and the trailing SquashFS as
+`rootfs`; core legacy/squashfs detection handles both children.

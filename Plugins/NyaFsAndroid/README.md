@@ -52,6 +52,9 @@ payloads (`CrAU`).
   `dwr-956`, `dwr953`, `dwr-953`) — D-Link DWR-953/DWR-956 release image:
   LZMA-alone kernel payload + raw SquashFS rootfs at a fixed offset; exposes
   `kernel.bin` and `rootfs`. Read-only.
+- `image.dlink-dwr921` (aliases `dwr921`, `dwr-921`, `dlink-dwr921`) — D-Link
+  DWR-921 release image: legacy uImage kernel + raw SquashFS rootfs; exposes
+  `kernel` and `rootfs`. Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.
