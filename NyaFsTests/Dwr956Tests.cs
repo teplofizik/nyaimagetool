@@ -84,6 +84,27 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Real_Dir400_If_Available()
+        {
+            var Path = Sample("dir400.bin");
+            if (Path == null)
+                return;
+            var Data = File.ReadAllBytes(Path);
+            var Dwr = Dwr956Image.TryParse(Data);
+            Assert.NotNull(Dwr);
+            Assert.Equal(1777664, Dwr.Kernel.Length);
+            Assert.Equal(0x90000L, Dwr.RootfsOffset);
+            Assert.Equal(2371608, Dwr.Rootfs.Length);
+            Assert.Equal("sqsh", System.Text.Encoding.ASCII.GetString(Dwr.Rootfs, 0, 4));
+
+            var Proc = new ImageProcessor(new ScriptParser(new ScriptBaseAll()), new string[0]);
+            Proc.Plugins.Load(new NyaFsDwr956Plugin());
+            var Root = new ImageInspector(Proc.Plugins).Inspect("dir400.bin", Data, "dir400.bin");
+            Assert.Equal("dlink-rtl", Root.Format);
+            Assert.Equal(2, Root.Children.Count);
+        }
+
+        [Fact]
         public void Rejects_Random_And_Truncated()
         {
             var Random = new byte[0x1000];

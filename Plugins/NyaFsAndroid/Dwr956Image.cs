@@ -10,7 +10,11 @@ namespace NyaFsAndroid
     public sealed class Dwr956Image
     {
         private static readonly byte[] LzmaMagic = { 0x5D, 0x00, 0x00, 0x80, 0x00 };
-        private static readonly byte[] SquashFsMagic = { (byte)'h', (byte)'s', (byte)'q', (byte)'s' };
+        private static readonly byte[][] SquashFsMagics =
+        {
+            new byte[] { (byte)'h', (byte)'s', (byte)'q', (byte)'s' },
+            new byte[] { (byte)'s', (byte)'q', (byte)'s', (byte)'h' }
+        };
 
         public readonly bool Correct;
         public readonly byte[] Kernel;
@@ -58,17 +62,20 @@ namespace NyaFsAndroid
 
         private static int FindSquashFs(byte[] Data, int Start)
         {
-            for (var I = Start; I + SquashFsMagic.Length + 64 <= Data.Length; I++)
+            for (var I = Start; I + 68 <= Data.Length; I++)
             {
-                var Match = true;
-                for (var K = 0; K < SquashFsMagic.Length; K++)
-                    if (Data[I + K] != SquashFsMagic[K])
-                    {
-                        Match = false;
-                        break;
-                    }
-                if (Match)
-                    return I;
+                foreach (var Magic in SquashFsMagics)
+                {
+                    var Match = true;
+                    for (var K = 0; K < Magic.Length; K++)
+                        if (Data[I + K] != Magic[K])
+                        {
+                            Match = false;
+                            break;
+                        }
+                    if (Match)
+                        return I;
+                }
             }
             return -1;
         }

@@ -13,7 +13,7 @@ namespace NyaFsAndroid
         {
         }
 
-        public override string DisplayName => "D-Link DWR-953/956 release";
+        public override string DisplayName => "D-Link RTL LZMA release";
         public override string[] Aliases => new[] { "dlink-rtl", "dlink-lzma", "dwr956", "dwr-956", "dwr953", "dwr-953" };
         public override DetectionCapabilities DetectCapabilities => DetectionCapabilities.Magic;
         public override int Priority => 100;
@@ -75,11 +75,11 @@ namespace NyaFsAndroid
             if (Dwr.Kernel != null && Dwr.Kernel.Length > 0)
                 Result.Add(new ContainedImage("kernel.bin", ImageKind.Unknown, null,
                     -1, Dwr.Kernel.Length, Dwr.Kernel, CompressionType.IH_COMP_NONE, null,
-                    "DWR-956 LZMA kernel payload"));
+                    "D-Link LZMA kernel payload"));
             if (Dwr.Rootfs != null && Dwr.Rootfs.Length > 0)
                 Result.Add(new ContainedImage("rootfs", ImageKind.Unknown, null,
                     -1, Dwr.Rootfs.Length, Dwr.Rootfs, CompressionType.IH_COMP_NONE, null,
-                    "DWR-956 raw SquashFS rootfs"));
+                    "D-Link raw SquashFS rootfs"));
             return Result.ToArray();
         }
 
@@ -100,7 +100,7 @@ namespace NyaFsAndroid
             if (Dwr == null)
                 return null;
 
-            return "D-Link DWR-953/956 (kernel " + Dwr.Kernel.Length + ", rootfs " + Dwr.Rootfs.Length + " bytes)";
+            return "D-Link RTL LZMA release (kernel " + Dwr.Kernel.Length + ", rootfs " + Dwr.Rootfs.Length + " bytes)";
         }
     }
 }

@@ -260,3 +260,7 @@ The 4.0.2 release is a legacy uImage at 0 followed by a raw SquashFS rootfs:
 
 The plugin exposes the whole uImage as `kernel` and the trailing SquashFS as
 `rootfs`; core legacy/squashfs detection handles both children.
+
+DIR-400 (`DIR400A1_FW103B09beta06.bin`) follows the same LZMA-at-0 layout with
+a big-endian SquashFS (`sqsh`) at `0x90000`. The scanner also found DWR-953
+3.0.2 and 4.0.1 and DWR-956 3.0.3/4.0.1 with this layout.
