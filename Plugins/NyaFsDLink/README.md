@@ -6,9 +6,10 @@ The ftp.dlink.ru firmware family uses several containers:
 
 | Variant | Start | Payload |
 |---|---|---|
-| `wrgg` | `wrgg..` signature + magic `0x20040220`/`0x20080321` | encrypted/opaque (OEM WRGG) |
+| `wrgg` | `wrgg..` signature + magic `0x20040220`/`0x20080321` | SquashFS 2.x rootfs or encrypted/opaque (OEM WRGG) |
+| `wrgn` | `wrgns01_...` signature (DIR-685) | boot code + SquashFS 2.x rootfs |
 | `HDR0` | `HDR0` + length | encrypted/opaque |
-| `cr6b` | `cr6b` header | SquashFS rootfs (xz) |
+| `cr6b` | `cr6b` header + rootfs offset (`0x05000000`/`0x06000000`/`0x0a000000`/`0x0c000000`) | SquashFS rootfs (xz) |
 | `uimage` | uImage named `DIR_...` | uImage kernel + SquashFS rootfs (xz) |
 
 Modern images end with a D-Link RU signature: 16-byte MD5, `00 c0 ff ee`,
@@ -17,7 +18,12 @@ and usually a `DATAM<version>DATAM` marker.
 The plugin exposes:
 - `uimage`: `kernel` + `rootfs`;
 - `cr6b`: `header` + `rootfs`;
-- `wrgg`/`HDR0`: `header` + opaque `payload` (no rootfs without decryption).
+- `wrgg`/`wrgn`: `rootfs` when the embedded SquashFS is present;
+- `HDR0` and rootfs-less `wrgg`: `header` + opaque `payload` (no rootfs without decryption).
+
+SquashFS detection accepts 4.0 superblocks and the packed legacy 1.x/2.x
+layout (DIR-300A1, DIR-685 carry 2.0 rootfs images, usually big-endian on
+WRGG and little-endian on WRGN).
 
 Two additional D-Link containers are provided by the same assembly:
 
@@ -33,9 +39,9 @@ Two additional D-Link containers are provided by the same assembly:
 
 ## Limitations
 
-- WRGG and HDR0 OEM payloads are encrypted; no decryption keys/algorithm here.
+- HDR0 OEM payloads are encrypted; no decryption keys/algorithm here.
 - D-Link RU signatures are detected/described but not verified or regenerated.
 - Writing is not supported (signed/encrypted updates).
 
 Validated on real ftp.dlink.ru images: DIR-300A1, DIR-320, DIR-620C1,
-DIR-825R, DIR-842E, DIR-878, DIR-X1860.
+DIR-685, DIR-825R, DIR-842E, DIR-878, DIR-X1860.

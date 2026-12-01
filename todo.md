@@ -98,7 +98,7 @@ implemented; no current need.
 ### Composite / vendor images
 OpenWRT.
 D-Link SHRS (DIR-3040): private decryptor done (`NyaFsDLinkEncrypted`, SHRS/AES-128-CBC, SHA-512 checks; key not public). Remaining: signature verification, safe re-encrypt/re-sign (dlink-decrypt has an encrypt mode but signatures are fake), and corpus samples.
-D-Link: reader for WRGG/HDR0/cr6b/uImage done. Remaining: WRGG/HDR0 payload decryption (keys), RU signature verification/regeneration (MD5 + salts), and write support for uImage+rootfs images.
+D-Link: reader for WRGG/WRGN/HDR0/cr6b/uImage done (WRGG + WRGN expose their embedded squashfs 2.x rootfs; cr6b rootfs offsets 0x05000000/0x06000000/0x0a000000/0x0c000000 covered). Remaining: HDR0 payload decryption (keys), the `BDCO` container (DI-1750/DI-2630/DI-3660, vendor-compressed body) and `DLK6` (DIR-140L/640L/506L/510L, encrypted body with a readable web-UI squashfs at 0x60), RU signature verification/regeneration (MD5 + salts), and write support for uImage+rootfs images.
 Keenetic: legacy ZNBG reader/writer done; `TLV.NDM` reader (marker, 0x20000 block,
 tags 1/0x12/17, kernel/tlv/rootfs) implemented from the SDK `unpack.sh` and
 validated on real KN-1010 3.09/4.03/5.02, KN-1811 5.02, KN-3710/KN-2310/KN-2110 5.02. Signature (`ndmfw`)

@@ -28,14 +28,16 @@ namespace NyaFsTests
 
             Assert.Equal(DLinkVariant.Wrgg, Firmware.Variant);
             Assert.StartsWith("wrgg19", Firmware.WrggSignature);
-            Assert.False(Firmware.HasRootFs);
+            Assert.True(Firmware.HasRootFs);
+            Assert.Equal(0x80080, Firmware.RootFsOffset);
+            Assert.Equal(0x1BC26C, Firmware.RootFsSize);
             Assert.False(Firmware.Signed);
 
             var Images = new NyaFsDLinkPlugin().GetImages(new ImageData(File.ReadAllBytes(Corpus(
                 "router-quirks/dlink-dir300a1-wrgg/dir300a1.bin"))));
-            Assert.Equal(2, Images.Length);
-            Assert.Equal("header", Images[0].Name);
-            Assert.Equal("payload", Images[1].Name);
+            Assert.Single(Images);
+            Assert.Equal("rootfs", Images[0].Name);
+            Assert.Equal("sqsh", System.Text.Encoding.ASCII.GetString(Images[0].Content, 0, 4));
         }
 
         [Fact]
@@ -63,6 +65,27 @@ namespace NyaFsTests
             Assert.Equal(131072, Firmware.RootFsBlockSize);
             Assert.Equal(4, Firmware.RootFsCompression);
             Assert.True(Firmware.Signed);
+        }
+
+        [Fact]
+        public void DLink_Wrgn_Dir685()
+        {
+            const string Rel = "router-quirks/dlink-dir685-wrgn/dir685.bin";
+            var Firmware = Open(Rel);
+            if (Firmware == null) return;
+
+            Assert.Equal(DLinkVariant.Wrgn, Firmware.Variant);
+            Assert.StartsWith("wrgns01_dlwbr_dir685", Firmware.WrgnSignature);
+            Assert.True(Firmware.HasRootFs);
+            Assert.Equal(0x1400C0, Firmware.RootFsOffset);
+            Assert.Equal(0xAE5092, Firmware.RootFsSize);
+            Assert.False(Firmware.Signed);
+
+            var Raw = File.ReadAllBytes(Corpus(Rel));
+            var Images = new NyaFsDLinkPlugin().GetImages(new ImageData(Raw));
+            Assert.Single(Images);
+            Assert.Equal("rootfs", Images[0].Name);
+            Assert.Equal("hsqs", System.Text.Encoding.ASCII.GetString(Images[0].Content, 0, 4));
         }
 
         [Fact]

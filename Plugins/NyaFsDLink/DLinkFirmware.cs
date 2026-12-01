@@ -8,6 +8,7 @@ namespace NyaFsDLink
     {
         Unknown,
         Wrgg,
+        Wrgn,
         Hdr0,
         Cr6b,
         UImage
@@ -16,6 +17,7 @@ namespace NyaFsDLink
     /// <summary>
     /// D-Link router firmware containers from ftp.dlink.ru:
     ///  - WRGG (`wrgg..` header, encrypted OEM payload);
+    ///  - WRGN (`wrgns01_` header, boot code + SquashFS rootfs);
     ///  - HDR0 (encrypted payload);
     ///  - CR6B (header + SquashFS rootfs);
     ///  - plain uImage + SquashFS (modern DIR-xxx).
@@ -33,6 +35,7 @@ namespace NyaFsDLink
         public readonly DLinkVariant Variant;
         public readonly string UImageName;
         public readonly string WrggSignature;
+        public readonly string WrgnSignature;
         public readonly int RootFsOffset;
         public readonly int RootFsSize;
         public readonly int RootFsBlockSize;
@@ -45,6 +48,7 @@ namespace NyaFsDLink
         public readonly uint HdrLength;
 
         private DLinkFirmware(byte[] Raw, DLinkVariant Variant, string UImageName, string WrggSignature,
+            string WrgnSignature,
             int RootFsOffset, int RootFsSize, int RootFsBlockSize, int RootFsCompression,
             int HeaderSize, int PayloadOffset, int PayloadSize,
             bool Signed, string RuVersion, uint HdrLength)
@@ -53,6 +57,7 @@ namespace NyaFsDLink
             this.Variant = Variant;
             this.UImageName = UImageName;
             this.WrggSignature = WrggSignature;
+            this.WrgnSignature = WrgnSignature;
             this.RootFsOffset = RootFsOffset;
             this.RootFsSize = RootFsSize;
             this.RootFsBlockSize = RootFsBlockSize;
@@ -76,6 +81,7 @@ namespace NyaFsDLink
             DLinkVariant Variant;
             string UImageName = null;
             string WrggSignature = null;
+            string WrgnSignature = null;
             uint HdrLength = 0;
             int HeaderSize;
             int ScanStart;
@@ -86,6 +92,13 @@ namespace NyaFsDLink
                 WrggSignature = ReadString(Data, 0, 32);
                 HeaderSize = 0x50;
                 ScanStart = 0x100;
+            }
+            else if (MatchAt(Data, 0, Encoding.ASCII.GetBytes("wrgn")))
+            {
+                Variant = DLinkVariant.Wrgn;
+                WrgnSignature = ReadString(Data, 0, 32);
+                HeaderSize = 0xA0;
+                ScanStart = 0xA0;
             }
             else if (MatchAt(Data, 0, Encoding.ASCII.GetBytes("HDR0")))
             {
@@ -117,7 +130,8 @@ namespace NyaFsDLink
             }
 
             var RootFs = FindRootFs(Data, ScanStart);
-            if ((Variant == DLinkVariant.UImage || Variant == DLinkVariant.Cr6b) && (RootFs.Offset <= 0))
+            if ((Variant == DLinkVariant.UImage || Variant == DLinkVariant.Cr6b ||
+                Variant == DLinkVariant.Wrgn) && (RootFs.Offset <= 0))
                 return null;
 
             var Signed = false;
@@ -134,11 +148,12 @@ namespace NyaFsDLink
                     RuVersion = Match.Groups[1].Value;
             }
 
-            var PayloadOffset = (Variant == DLinkVariant.Wrgg || Variant == DLinkVariant.Hdr0)
+            var PayloadOffset = (Variant == DLinkVariant.Wrgg || Variant == DLinkVariant.Wrgn ||
+                Variant == DLinkVariant.Hdr0)
                 ? HeaderSize : 0;
             var PayloadSize = (PayloadOffset > 0) ? Data.Length - PayloadOffset : 0;
 
-            return new DLinkFirmware(Data, Variant, UImageName, WrggSignature,
+            return new DLinkFirmware(Data, Variant, UImageName, WrggSignature, WrgnSignature,
                 RootFs.Offset, RootFs.Size, RootFs.BlockSize, RootFs.Compression,
                 HeaderSize, PayloadOffset, PayloadSize, Signed, RuVersion, HdrLength);
         }
@@ -204,7 +219,34 @@ namespace NyaFsDLink
             var Comp = BigEndian ? ReadBe16(Data, Offset + 20) : ReadLe16(Data, Offset + 20);
             var BlockLog = BigEndian ? ReadBe16(Data, Offset + 22) : ReadLe16(Data, Offset + 22);
             var Major = BigEndian ? ReadBe16(Data, Offset + 28) : ReadLe16(Data, Offset + 28);
+            var Minor = BigEndian ? ReadBe16(Data, Offset + 30) : ReadLe16(Data, Offset + 30);
             var Used = BigEndian ? ReadBe32(Data, Offset + 40) : ReadLe32(Data, Offset + 40);
+
+            // Older D-Link releases (DIR-685) carry a SquashFS 1.x/2.x image where
+            // the superblock uses the packed legacy layout; only bytes_used_2 at
+            // 0x08 is a plain u32 there.
+            if ((Major >= 1) && (Major <= 3) && (Minor == 0))
+            {
+                var OldInodes = BigEndian ? ReadBe32(Data, Offset + 4) : ReadLe32(Data, Offset + 4);
+                var OldUsed = BigEndian ? ReadBe32(Data, Offset + 8) : ReadLe32(Data, Offset + 8);
+                var OldUidStart = BigEndian ? ReadBe32(Data, Offset + 12) : ReadLe32(Data, Offset + 12);
+                var OldGuidStart = BigEndian ? ReadBe32(Data, Offset + 16) : ReadLe32(Data, Offset + 16);
+                var OldInodeTable = BigEndian ? ReadBe32(Data, Offset + 20) : ReadLe32(Data, Offset + 20);
+                var OldDirTable = BigEndian ? ReadBe32(Data, Offset + 24) : ReadLe32(Data, Offset + 24);
+
+                if ((OldInodes == 0) || (OldUsed < 0x1000) ||
+                    ((long)Offset + OldUsed > Data.Length))
+                    return false;
+                if ((OldUidStart > OldUsed) || (OldGuidStart > OldUsed))
+                    return false;
+                if ((OldInodeTable < 0x40) || (OldInodeTable >= OldUsed))
+                    return false;
+                if ((OldDirTable <= OldInodeTable) || (OldDirTable >= OldUsed))
+                    return false;
+
+                Size = (int)OldUsed;
+                return true;
+            }
 
             if (Major != 4)
                 return false;

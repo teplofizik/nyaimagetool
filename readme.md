@@ -55,7 +55,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 16. Vendor: old TP-Link VxWorks firmware (`image.tplink-vxworks`: header + zlib application + MemFS) and the read-only VxWorks MemFS filesystem (`fs.memfs`, `OWOW...`).
 17. Vendor: Linksys WRT54G/GS v5-v6 VxWorks images (`image.linksys-vxworks`: 0x200 header, file descriptors, endian-neutral checksum; "VxWorks Killer"/prep images).
 18. Vendor: TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`: v1/v2/v3, LZMA blobs; Archer C6 v4, RE450, TL-WA850RE).
-19. Vendor: D-Link firmware (`image.dlink`: wrgg/HDR0/cr6b/uImage, `image.seama`: multi-record SEAMA, `image.dlink-fpkg`: FPKG archives; read-only).
+19. Vendor: D-Link firmware (`image.dlink`: wrgg/wrgn/HDR0/cr6b/uImage, `image.seama`: multi-record SEAMA, `image.dlink-fpkg`: FPKG archives; read-only).
 20. Executable/ROM: uClinux bFLT (`image.bflt`: plain and gzip, text/data/relocations; read-only) and coreboot CBFS (`fs.cbfs`: `LARCHIVE` components and `ORBC` master header; read-only).
 21. Android Verified Boot 2.0 vbmeta (`image.avb`: header, hash/signature/public key, property/hash/hashtree/cmdline/chain descriptors; read-only).
 22. Android A/B OTA payload (`image.android-ota`: `CrAU` manifest, full-payload `REPLACE`/`REPLACE_BZ`/`REPLACE_XZ`/`ZERO`/`MOVE` extraction with SHA-256 checks; delta partitions requiring the source are reported only).

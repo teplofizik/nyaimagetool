@@ -63,9 +63,11 @@ namespace NyaFsDLink
 
             if (Firmware.HasRootFs && (Firmware.RootFsOffset > 0))
             {
+                // WRGG/WRGN prefixes start with the same magic and carry no nested
+                // image, so only the SquashFS child is exposed there.
                 if (Firmware.Variant == DLinkVariant.UImage)
                     Add(Result, Firmware.Raw, "kernel", 0, Firmware.RootFsOffset);
-                else
+                else if (Firmware.Variant == DLinkVariant.Cr6b)
                     Add(Result, Firmware.Raw, "header", 0, Firmware.RootFsOffset);
 
                 Add(Result, Firmware.Raw, "rootfs", Firmware.RootFsOffset, Firmware.RootFsSize);
@@ -102,6 +104,8 @@ namespace NyaFsDLink
                 yield return new KeyValuePair<string, string>("uimage", Firmware.UImageName);
             if (!String.IsNullOrEmpty(Firmware.WrggSignature))
                 yield return new KeyValuePair<string, string>("wrgg", Firmware.WrggSignature);
+            if (!String.IsNullOrEmpty(Firmware.WrgnSignature))
+                yield return new KeyValuePair<string, string>("wrgn", Firmware.WrgnSignature);
             if (Firmware.HdrLength > 0)
                 yield return new KeyValuePair<string, string>("hdr-length", $"0x{Firmware.HdrLength:x}");
 
@@ -129,6 +133,8 @@ namespace NyaFsDLink
                 Variant += " " + Firmware.UImageName;
             else if (Firmware.Variant == DLinkVariant.Wrgg)
                 Variant = "WRGG " + Firmware.WrggSignature;
+            else if (Firmware.Variant == DLinkVariant.Wrgn)
+                Variant = "WRGN " + Firmware.WrgnSignature;
 
             if (Firmware.HasRootFs)
             {
@@ -145,6 +151,7 @@ namespace NyaFsDLink
             switch (Variant)
             {
                 case DLinkVariant.Wrgg: return "WRGG";
+                case DLinkVariant.Wrgn: return "WRGN";
                 case DLinkVariant.Hdr0: return "HDR0";
                 case DLinkVariant.Cr6b: return "CR6B";
                 case DLinkVariant.UImage: return "uImage";
