@@ -43,6 +43,24 @@ Notes on the covered variants:
 - `.bin` TAR images (DIR-825GF, DIR-X1530, DSA-2108S) are ordinary tar archives
   whose first member is a `uImage`; `DSA-2108S` is the largest at ~32 MB.
 
+## Corpus samples
+
+Kept in `F:\TEMP\Images` (regression signatures in `golden.json`), all
+`private/...` because they come from the vendor server:
+
+| Sample | Format |
+|---|---|
+| `vendor-raw/cr6b_615s.bin` (DIR-615S 3.0.6) | `cr6b`, rootfs @`0x140000`, gzip |
+| `vendor-raw/cr6b_620s.bin` (DIR-620S 3.0.5) | `cr6b`, rootfs @`0x1a0000`, xz |
+| `vendor-raw/cr6b_830m.bin` (DIR-830M 4.0.3) | `cr6b`, rootfs @`0x260000`, xz |
+| `vendor-raw/dir879-3.0.1.bin` | `cr6b` `0x0c000000`, rootfs @`0x1b0000` |
+| `vendor-raw/dir1260-4.0.7.bin`, `dir2150-4.0.0.bin` | uImage + rootfs |
+| `vendor-raw/dir825gf-4.0.2.bin` | `.bin` TAR (`uImage` + `rootfs`) |
+| `vendor-raw/dwr956-4.0.1.bin`, `dwr953-4.0.1.bin`, `dir400.bin` | `image.dlink-rtl` |
+| `vendor-raw/dwr921-4.0.2.bin` | `image.dlink-dwr921` |
+| `router-quirks/dlink-dir685-wrgn/dir685.bin` | `wrgns01_` + SquashFS 2.0 |
+| `router-quirks/dlink-dir300a1-wrgg/dir300a1.bin` | `wrgg19` + big-endian SquashFS 2.0 |
+
 ## Not supported
 
 ### `BDCO` — DI-1750 / DI-2630 / DI-3660 (13 files)
