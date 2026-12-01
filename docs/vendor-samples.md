@@ -1,0 +1,82 @@
+# Vendor sample sources
+
+Where to get real firmware images for the formats still on the backlog. Each
+entry records what was actually tried, so the next session does not repeat the
+search.
+
+## Verified samples
+
+### Spreadtrum/Unisoc PAC
+
+- `archive.org/details/flyiq436files` — `IQ436_SW_20140315_SW10_FLY.pac`
+  (262,330,888 bytes). Real Spreadtrum package, 21 entries (`FDL`, `FDL2`,
+  `NV`, `SPLLoader`, `DSP`, `Modem`, `BootImg`, `Recovery`, `System`,
+  `UserData`, `UBOOTLoader`, `SC7710G.xml`, ...). Header and table fit in the
+  first 64 KiB, so the header can be fetched with a `Range` request; the corpus
+  sample `private/vendor-raw/spd-pac-head.bin` is exactly that prefix.
+- `archive.org/details/irbis-tz-185-full-service-pack-twrp-root-stock` —
+  another PAC inside a 1.3 GB RAR (not downloaded).
+- Reference implementations: `iscle/unpac` (`main.c`, struct layout),
+  `divinebird/pacextractor`, `NasdaqGodzilla/UNISOC_SPRD_PAC_UNPAC`.
+
+## Sources checked, sample not extracted yet
+
+### Samsung DHTB
+
+- `archive.org/details/fwatlas-samsung-sm-t280-t280xxu0aql1` and friends —
+  full SM-T280 firmware ZIPs (~1.1 GB). Inside there are Odin
+  `*.tar.md5` members; the AP tar is 1.9 GB uncompressed, so `boot.img` needs a
+  streaming tar extraction over a range download.
+- Header spec/工具: `osm0sis/dhtbsign`, `19atlas/appendheader`.
+- Two random `boot.img` files from archive.org were checked and are **not**
+  DHTB (one is `ANDROID!`, the other a bare ARM image), so the magic is not
+  universal across Samsung devices.
+
+### Sercomm (`sErCoMm`)
+
+- Format is fully documented (and MIT) in `Psychotropos/sercomm_fwutils`:
+  0xA0 header, `Type1`/`Type2` keys derived from the firmware version/IV/size
+  with MD5, AES-256-CBC body, then a gzip stream of 32-byte-fixed records
+  (`name`, `size`, `version`, payload). `jte/sercomm_fwutils_new` has a newer
+  Python 3 decryptor.
+- `archive.org/details/backup.-7z` — Sercomm H300S flash backup (mtd0..mtd12:
+  boot, part_map, u-boot-env, kfs1/kfs2, xml_config, app_data). These are raw
+  partitions, not an upload image, so they do not exercise the 0xA0 container.
+- Telekom Speedport images were checked (`telekom-speedport-smart-firmware`,
+  `firmware-speedport-w920v`): the Smart 2 image starts with random-looking
+  bytes, Smart 4 with `MODEL:SMART4,SW_`, W920V with `./var/`, none contain
+  `sErCoMm` in the first KiB. They are not Sercomm upload images.
+
+### Rockchip RKBoot (`BOOT`)
+
+- `apxii/rkboottools` — `rk-splitboot.c`, `rk-makebootable.c`, `rk-rc4.c`:
+  documents the `BOOT` container and its RC4 stage.
+- No standalone RKBoot file in the corpus yet; it normally appears inside
+  Rockchip upgrade images or as `boot.img` from `rkdeveloptool` flows.
+
+### HP BDL (`ibdl`)
+
+- HP printer firmware from `archive.org/details/lj4700fw-46.035.3`
+  (`*.rfu`) was checked: it is a PJL wrapper (`ESC%-12345X@PJL JOB`), not
+  `ibdl`. The `ibdl` magic is still unidentified in public samples.
+
+### LXL (`LXL#`), NXP/Android NB0, Samsung TZAR, PX4
+
+- No public sample located yet. Search hints: LXL is an OpenWrt-based router
+  container, NB0 has no magic (extension/context only), TZAR needs the
+  `7F A5 54 41` signature confirmed, PX4 images are `.px4` files from the PX4
+  bootloader builds (`PX4/PX4-Bootloader`).
+
+## Search tools that worked
+
+- `archive.org/advancedsearch.php` (JSON) and the metadata API — best source of
+  real vendor images, no bot checks. Range requests work.
+- `api.github.com/search/repositories` — finds unpacker projects and specs.
+- `grep.app` API (`https://grep.app/api/search?q=...`) — code search without a
+  token (DuckDuckGo/Bing/Mojeek were blocked or returned spam during this
+  session).
+- `support.d-link.ru/pub/Router` with a 1 req/s scanner (`tools/dlink_survey.py`).
+
+Range access is the key trick for big images: read the ZIP central directory
+from the tail, then fetch only the member of interest (used for PAC and for the
+HP/Samsung probes above).
