@@ -366,8 +366,10 @@ expected payoff.
 
 ### Priority B - common vendor/SoC containers (sample needed)
 
-- [ ] Spreadtrum PAC (`.pac`): signature `FA FF FA FF` @2116; UTF-16
-  product/firmware names; partition entries.
+- [x] Spreadtrum PAC (`.pac`) - DONE in public `NyaFsAndroid` (`image.spd-pac`): 0x84C header (packer/product/firmware
+  versions, `FA FF FA FF` @0x844, entry count/offset), 0xA14 entries with UTF-16 id/name/version, size, flags, absolute
+  data offset, load addresses; entries exposed as lazy children, truncated PACs still parse. Validated on a real
+  `IQ436_SW_20140315_SW10_FLY.pac` (SC7710G, 21 entries) and a synthetic two-entry fixture; read-only.
 - [x] MediaTek LK image (`image.mtk`): DONE in public `NyaFsAndroid`; magic
   `0x58881688`; 512-byte LK header (name/load address/mode) + payload,
   exposed as `lk.bin`; read-only. Synthetic header/payload tests.

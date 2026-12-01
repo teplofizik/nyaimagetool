@@ -56,6 +56,12 @@ payloads (`CrAU`).
 - `image.dlink-dwr921` (aliases `dwr921`, `dwr-921`, `dlink-dwr921`) — D-Link
   DWR-921 release image: legacy uImage kernel + raw SquashFS rootfs; exposes
   `kernel` and `rootfs`. Read-only.
+- `image.spd-pac` (aliases `spd-pac`, `pac`, `unisoc-pac`, `spreadtrum-pac`) -
+  Spreadtrum/Unisoc PAC download-mode package: 0x84C header with product and
+  firmware version, `FA FF FA FF` signature, then 0xA14-byte entries (id, name,
+  version, size, flags, absolute data offset, load addresses). Entries are
+  exposed as lazy children, so a 250 MB PAC opens instantly. Truncated PACs
+  (header downloaded on its own) still parse and are flagged. Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.

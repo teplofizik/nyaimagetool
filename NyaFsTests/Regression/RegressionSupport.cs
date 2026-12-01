@@ -118,6 +118,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsAndroid.NyaFsDir600mPlugin());
                 proc.Plugins.Load(new NyaFsAndroid.NyaFsDwr956Plugin());
                 proc.Plugins.Load(new NyaFsAndroid.NyaFsDwr921Plugin());
+                proc.Plugins.Load(new NyaFsAndroid.NyaFsPacPlugin());
                 proc.Plugins.Load(new NyaFsImageInfo.NyaFsImageInfoPlugin());
                 proc.Plugins.Load(new NyaFsTpLinkMinifs.MinifsFilesystemPlugin());
 
