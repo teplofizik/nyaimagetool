@@ -26,6 +26,7 @@ namespace NyaFsNand.Types
         private const int MinBlockSize = 0x4000;
         private const int MaxBlockSize = 0x200000;
         private const int MaxSamplePages = 4096;
+        private const int MaxEccVerifyPages = 64;
         private const double MinSpareFraction = 0.45;
 
         private static readonly int[] PageSizes = { 512, 1024, 2048, 4096, 8192 };
@@ -371,10 +372,40 @@ namespace NyaFsNand.Types
             public long SpareZero;
             public long SpareTotal;
             public long EcStep;
+            public long OobEccOnly;
+            public long OobTagged;
+            public long OobSmall;
+            public int EccChecked;
+            public int EccValid;
 
             public double SpareFraction => (SpareTotal > 0) ? (double)SpareZero / SpareTotal : 0;
 
-            public NandGeometry ToGeometry(int PagesPerBlock) => new NandGeometry(Page, Oob, PagesPerBlock);
+            /// <summary>
+            /// Weighted spare-area evidence.  Exact Hamming matches are the strongest
+            /// signal, YAFFS2 tags and small-page layouts follow, and an ECC-only
+            /// layout is a weaker positive.
+            /// </summary>
+            public long OobSignal => (EccValid * 100L) + (OobTagged * 5L) + (OobSmall * 2L) + (OobEccOnly * 2L);
+
+            public string OobClass
+            {
+                get
+                {
+                    if ((EccValid > 0) || (OobEccOnly > 0))
+                        return "ecc-only";
+                    if (OobTagged > 0)
+                        return "yaffs2";
+                    if (OobSmall > 0)
+                        return "small-page";
+                    if (SpareTotal > 0)
+                        return "mixed";
+
+                    return "all-ff";
+                }
+            }
+
+            public NandGeometry ToGeometry(int PagesPerBlock) =>
+                new NandGeometry(Page, Oob, PagesPerBlock, OobClass, EccChecked, EccValid);
         }
 
         private static Candidate FindGeometry(byte[] Raw, long Base, long Length, string SourceName, bool AllowWithoutSpare)
@@ -488,6 +519,8 @@ namespace NyaFsNand.Types
 
             if (C.EcGeometry != Best.EcGeometry)
                 return C.EcGeometry > Best.EcGeometry;
+            if (C.OobSignal != Best.OobSignal)
+                return C.OobSignal > Best.OobSignal;
             if (C.SpareFraction != Best.SpareFraction)
                 return C.SpareFraction > Best.SpareFraction;
 
@@ -504,6 +537,8 @@ namespace NyaFsNand.Types
 
             if (Rate != BestRate)
                 return Rate > BestRate;
+            if (C.OobSignal != Best.OobSignal)
+                return C.OobSignal > Best.OobSignal;
             if (C.SpareFraction != Best.SpareFraction)
                 return C.SpareFraction > Best.SpareFraction;
             if (C.Page != Best.Page)
@@ -700,8 +735,36 @@ namespace NyaFsNand.Types
                 {
                     if (!IsAllFF(Raw, Off, Page))
                     {
-                        C.SpareZero += CountZeroFF(Raw, Off + Page, Oob);
+                        var OobOff = Off + Page;
+
+                        C.SpareZero += CountZeroFF(Raw, OobOff, Oob);
                         C.SpareTotal += Oob;
+
+                        var Category = NandOob.Classify(Raw, OobOff, Oob);
+                        if (Category == OobPageCategory.EccOnly)
+                            C.OobEccOnly++;
+                        else if (Category == OobPageCategory.Tagged)
+                        {
+                            if (NandOob.Yaffs2PackedTagsOk(Raw, OobOff, Oob, Page))
+                                C.OobTagged++;
+                        }
+                        else if ((Category == OobPageCategory.Mixed) &&
+                            NandOob.SmallPageLooksLikeOob(Raw, OobOff, Oob))
+                            C.OobSmall++;
+
+                        // Exact Linux MTD soft-Hamming verification is expensive, so it
+                        // runs on a small sample of non-erased pages.  A single match is
+                        // already a very strong geometry signal.
+                        if ((Oob >= NandOob.LinuxMtdLargePageOobSize) &&
+                            ((Page % NandOob.LinuxMtdHammingSectorSize) == 0) &&
+                            (C.EccChecked < MaxEccVerifyPages) &&
+                            NandOob.LinuxMtdEccRegionIsProgrammed(Raw, OobOff, Oob))
+                        {
+                            if (NandOob.LinuxMtdHammingMatches(Raw, Off, Page, OobOff, Oob))
+                                C.EccValid++;
+
+                            C.EccChecked++;
+                        }
                     }
                 }
             }

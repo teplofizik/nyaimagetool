@@ -263,6 +263,143 @@ namespace NyaFsTests
                 Assert.Equal(0xFF, Written[Region.Offset + I]);
         }
 
+        private static void PutLe32(byte[] Data, int Offset, uint Value)
+        {
+            Data[Offset] = (byte)Value;
+            Data[Offset + 1] = (byte)(Value >> 8);
+            Data[Offset + 2] = (byte)(Value >> 16);
+            Data[Offset + 3] = (byte)(Value >> 24);
+        }
+
+        private static byte[] WrapWithHamming(byte[] Logical, int PageSize, int OobSize)
+        {
+            var Raw = Wrap(Logical, PageSize, OobSize);
+            var Stride = PageSize + OobSize;
+
+            for (int P = 0; P < Raw.Length / Stride; P++)
+            {
+                var Off = P * Stride;
+                for (int S = 0; S < PageSize / NandOob.LinuxMtdHammingSectorSize; S++)
+                {
+                    var Ecc = NandOob.LinuxMtdHammingEcc256(Raw, Off + S * NandOob.LinuxMtdHammingSectorSize);
+                    Array.Copy(Ecc, 0, Raw, Off + PageSize + NandOob.LinuxMtdOobEccOffset + S * 3, 3);
+                }
+            }
+
+            return Raw;
+        }
+
+        [Fact]
+        public void Nand_Oob_Classifies_Linux_Mtd_Hamming()
+        {
+            var Raw = new byte[Page + Oob];
+            var State = 0x12345678u;
+            for (int I = 0; I < Page; I++)
+            {
+                State = State * 1664525u + 1013904223u;
+                Raw[I] = (byte)(State >> 24);
+            }
+
+            for (int I = 0; I < NandOob.LinuxMtdOobEccOffset; I++)
+                Raw[Page + I] = 0xFF;
+
+            for (int S = 0; S < 8; S++)
+            {
+                var Ecc = NandOob.LinuxMtdHammingEcc256(Raw, S * 256);
+                Array.Copy(Ecc, 0, Raw, Page + NandOob.LinuxMtdOobEccOffset + S * 3, 3);
+            }
+
+            Assert.Equal(OobPageCategory.EccOnly, NandOob.Classify(Raw, Page, Oob));
+            Assert.True(NandOob.LinuxMtdHammingMatches(Raw, 0, Page, Page, Oob));
+
+            Raw[Page + NandOob.LinuxMtdOobEccOffset] ^= 0xFF;
+            Assert.False(NandOob.LinuxMtdHammingMatches(Raw, 0, Page, Page, Oob));
+        }
+
+        [Fact]
+        public void Nand_Oob_Classifies_Yaffs2_Packed_Tags()
+        {
+            var Raw = new byte[Page + Oob];
+            for (int I = 0; I < Page; I++)
+                Raw[I] = (byte)(I * 13 + 5);
+
+            Raw[Page] = 0xFF;
+            Raw[Page + 1] = 0x55;
+            PutLe32(Raw, Page + 2, 1);         // seq
+            PutLe32(Raw, Page + 6, 2);         // object id
+            PutLe32(Raw, Page + 10, 3);        // chunk
+            PutLe32(Raw, Page + 14, 0x800);    // n_bytes
+
+            for (int I = Page + 18; I < Page + Oob; I++)
+                Raw[I] = 0xFF;
+
+            Assert.Equal(OobPageCategory.Tagged, NandOob.Classify(Raw, Page, Oob));
+            Assert.True(NandOob.Yaffs2PackedTagsOk(Raw, Page, Oob, Page));
+        }
+
+        [Fact]
+        public void Nand_Oob_Classifies_Small_Page()
+        {
+            var Raw = new byte[512 + 16];
+            for (int I = 0; I < 16; I++)
+                Raw[512 + I] = 0x00;
+            Raw[512 + NandOob.SmallPageBbmOffset] = 0xFF;
+
+            Assert.True(NandOob.SmallPageLooksLikeOob(Raw, 512, 16));
+        }
+
+        [Fact]
+        public void Nand_Detects_Geometry_With_Hamming_Ecc()
+        {
+            var Ubi = Fixture("ubifs_sample.ubi");
+            Assert.Equal(0, Ubi.Length % BlockSize);
+
+            var Raw = WrapWithHamming(Ubi, Page, Oob);
+            var Image = NandImage.TryParse(Raw, 0, Raw.Length, "dump.nand", true);
+
+            Assert.NotNull(Image);
+            Assert.Equal(Page, Image.Geometry.PageSize);
+            Assert.Equal(Oob, Image.Geometry.OobSize);
+            Assert.Equal("ecc-only", Image.Geometry.OobClass);
+            Assert.True(Image.Geometry.EccChecked > 0);
+            Assert.Equal(Image.Geometry.EccChecked, Image.Geometry.EccValid);
+        }
+
+        [Fact]
+        public void Nand_Detects_Geometry_From_Yaffs2_Tags()
+        {
+            const int Pages = 64;
+            var Raw = new byte[Pages * (Page + Oob)];
+            var State = 0x2468ACE0u;
+
+            for (int P = 0; P < Pages; P++)
+            {
+                var Off = P * (Page + Oob);
+                for (int I = 0; I < Page; I++)
+                {
+                    State = State * 1664525u + 1013904223u;
+                    Raw[Off + I] = (byte)(State >> 24);
+                }
+
+                Raw[Off + Page] = 0xFF;
+                Raw[Off + Page + 1] = 0x55;
+                PutLe32(Raw, Off + Page + 2, (uint)P + 1);
+                PutLe32(Raw, Off + Page + 6, 0x100);
+                PutLe32(Raw, Off + Page + 10, (uint)P);
+                PutLe32(Raw, Off + Page + 14, Page);
+
+                for (int I = Page + 18; I < Page + Oob; I++)
+                    Raw[Off + I] = 0xFF;
+            }
+
+            var Image = NandImage.TryParse(Raw, 0, Raw.Length, "yaffs.nand", true);
+
+            Assert.NotNull(Image);
+            Assert.Equal(Page, Image.Geometry.PageSize);
+            Assert.Equal(Oob, Image.Geometry.OobSize);
+            Assert.Equal("yaffs2", Image.Geometry.OobClass);
+        }
+
         [Fact]
         public void Nand_Writer_Rejects_Oversized_Region()
         {
