@@ -163,6 +163,9 @@ Samples: `private/vendor-raw/bdco-di2630.bin` (`di1750_2630_1.3.1S.bin`,
 6,195,201 bytes) and `private/vendor-raw/bdco-di1750.bin`
 (`bd3700-1.3.1L-full.bin`, 5,937,631 bytes).
 
+Detailed codec notes, all rejected decoders and the next-step plan live in
+[BDCO.md](BDCO.md).
+
 ### `D-Link_W` / `D-Link_D` / `D-Link_T` — DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV
 
 ASCII signature (`D-Link_W101`, `D-Link_D…`, `D-Link_T…`) + vendor header, then

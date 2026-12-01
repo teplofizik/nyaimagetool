@@ -44,6 +44,7 @@ Two additional D-Link containers are provided by the same assembly:
   DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
   version tag, the vendor-compressed body is exposed as `payload`. The codec is
   not reversed yet; `tools/bdco_strings.py` recovers readable strings from it.
+  Codec notes and dead ends: [BDCO.md](BDCO.md).
 - `image.seama` (aliases `seama`, `dlink-seama`) — SEAMA records
   (`5E A3 A4 17`): metadata + MD5 + image; a file may contain a
   signature-only record followed by the real image. Each image is exposed as
