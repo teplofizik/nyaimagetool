@@ -194,3 +194,19 @@ Entries follow the header; their size depends on the version:
 (`D0 0D FE ED`); `size` is the DTB length. Entries may share the same DTB.
 Old MSM boot images store this table as a separate `dt.img` (or append it to
 `boot.img`); the plugin handles standalone QCDT images.
+
+## MediaTek LK image
+
+Little-endian 512-byte header (`union lk_hdr` from MediaTek/u-boot):
+
+| Offset | Field |
+| --- | --- |
+| `0x000` | magic `0x58881688` |
+| `0x004` | payload size (u32, excludes the 512-byte header) |
+| `0x008` | name[32] |
+| `0x028` | load address (u32) |
+| `0x02C` | mode (u32) |
+| `0x200` | payload |
+
+The payload follows immediately; the partition image may be padded after it.
+The magic is the `LK_PART_MAGIC` value from `tools/mtk_image.h`.

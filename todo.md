@@ -368,8 +368,9 @@ expected payoff.
 
 - [ ] Spreadtrum PAC (`.pac`): signature `FA FF FA FF` @2116; UTF-16
   product/firmware names; partition entries.
-- [ ] MediaTek image (`image.mtk`): magic `88 16 88 58`; also MTK bootrom and
-  secrom stages. Do not confuse with the existing `image.mtkpkg` TV packages.
+- [x] MediaTek LK image (`image.mtk`): DONE in public `NyaFsAndroid`; magic
+  `0x58881688`; 512-byte LK header (name/load address/mode) + payload,
+  exposed as `lk.bin`; read-only. Synthetic header/payload tests.
 - [ ] NXP/Android NB0 (`.nb0`): partition table, no magic (extension/context).
 - [ ] Samsung/Android DHTB: magic `DHTB\1\0\0\0`, SHA-256 payload.
 - [x] Qualcomm QCDT (`image.qcdt`): DONE in public `NyaFsAndroid`; magic

@@ -41,6 +41,9 @@ payloads (`CrAU`).
   QCDT device-tree table (v1/v2/v3, old MSM boot/dt images). Exposes each
   referenced FDT as `dtb0`, `dtb1`, ... and reports platform/variant/subtype/
   SOC revision/PMICs. Read-only.
+- `image.mtk` (aliases `mtk`, `mediatek`, `lk-image`, `mtk-lk`) — MediaTek LK
+  partition image (`0x58881688`): 512-byte header with name/load address/mode
+  and payload; exposes `lk.bin`. Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.
