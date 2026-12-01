@@ -178,15 +178,15 @@ dotnet test NyaImageTool.sln -c Release --no-build
 
 The regression tests use the image corpus from `NYAIMAGETOOL_IMAGES`
 (default `F:\TEMP\Images`) and `NyaFsTests/Regression/golden.json`. If the corpus
-is absent, the corpus-based tests skip; on Linux set:
+or the golden file is absent, the regression test skips; on Linux set:
 
 ```bash
 export NYAIMAGETOOL_IMAGES=/path/to/Images
 ```
 
-The expected result for the public repository is **256/256**. The golden file is
-ignored by Git; update it only intentionally and keep a backup before
-regenerating (`NYAIMAGETOOL_REGEN=1`).
+The full public suite must pass (the regression is skipped when no golden is
+present). The golden file is ignored by Git; update it only intentionally and
+keep a backup before regenerating (`NYAIMAGETOOL_REGEN=1`).
 
 ## 7. Publish / distribute
 

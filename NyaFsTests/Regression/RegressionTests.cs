@@ -19,7 +19,8 @@ namespace NyaFsTests.Regression
     ///
     /// Environment variables:
     ///   NYAIMAGETOOL_TEST_ROOT / NYAIMAGETOOL_IMAGES - corpus root (default: F:\TEMP\Images)
-    ///   NYAIMAGETOOL_GOLDEN  - golden file path (default: &lt;this dir&gt;\golden.json)
+    ///   NYAIMAGETOOL_GOLDEN  - golden file path (default: &lt;this dir&gt;\golden.json);
+    ///                          a missing file skips the regression
     ///   NYAIMAGETOOL_REGEN   - set to "1" to (re)write the golden file instead of asserting
     /// </summary>
     public class RegressionTests
@@ -103,7 +104,9 @@ namespace NyaFsTests.Regression
 
             if (!File.Exists(goldenPath))
             {
-                Assert.Fail($"Golden file not found: {goldenPath}. Run with NYAIMAGETOOL_REGEN=1 to create it.");
+                // The golden file is a local, git-ignored artefact, so a clean
+                // checkout has none.  Skip instead of failing the suite.
+                Output.WriteLine($"Golden file not found: {goldenPath}, skipping regression. Run with NYAIMAGETOOL_REGEN=1 to create it.");
                 return;
             }
 
