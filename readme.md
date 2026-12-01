@@ -72,6 +72,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 33. D-Link `encimg` (DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610; key from image signature + seed, `firmware`; read-only).
 34. D-Link/BDCOM `BDCO` (DI-1750/2630/3660; big-endian header with `1.3.1S` version tag, payload exposed as `payload`, codec still unknown; read-only).
 35. Spreadtrum/Unisoc PAC (`.pac`, `image.spd-pac`: product/firmware version, 0xA14 entries exposed as lazy children; read-only).
+36. Samsung DHTB boot container (`image.dhtb`: SHA-256 header + `ANDROID!` payload as `boot`; read-only).
 
 ## Supported filesystems
 Supported at now:

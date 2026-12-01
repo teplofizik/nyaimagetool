@@ -374,7 +374,10 @@ expected payoff.
   `0x58881688`; 512-byte LK header (name/load address/mode) + payload,
   exposed as `lk.bin`; read-only. Synthetic header/payload tests.
 - [ ] NXP/Android NB0 (`.nb0`): partition table, no magic (extension/context).
-- [ ] Samsung/Android DHTB: magic `DHTB\1\0\0\0`, SHA-256 payload.
+- [x] Samsung/Android DHTB - DONE in public `NyaFsAndroid` (`image.dhtb`): 512-byte header (`DHTB`+v1, SHA-256 @8,
+  payload size LE @0x30) + `ANDROID!` boot image at 0x200; SHA-256 verified, vendor trailer preserved/reported,
+  payload exposed as `boot`. Validated on a real SM-T280 boot.img (14,065,684-byte payload, 660-byte trailer) and a
+  synthetic fixture; read-only.
 - [x] Qualcomm QCDT (`image.qcdt`): DONE in public `NyaFsAndroid`; magic
   `QCDT`; v1/v2/v3 tables, each entry exposes its FDT as `dtb0`/`dtb1`/...;
   platform/variant/subtype/SOC revision/PMIC metadata; read-only. Validated
