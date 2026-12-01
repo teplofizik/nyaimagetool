@@ -220,3 +220,19 @@ LZMA-alone header (`5D 00 00 80 00`, u64 uncompressed size) and compressed data.
 The streams are the GoAhead/VWS web UI pages (HTML/JS/CSS), ~893 KB total after
 decompression. Stream boundaries can be found by the next `5D 00 00 80 00`
 marker; the last stream runs to EOF.
+
+## D-Link DWR-956 release image
+
+The `support.d-link.ru` DWR-956 `.bin` starts with an LZMA-alone stream and
+contains a raw SquashFS rootfs later in the file:
+
+| Offset | Field |
+| --- | --- |
+| `0x00` | LZMA-alone header (`5D 00 00 80 00`, u64 uncompressed kernel size) |
+| `0x0D` | LZMA-compressed kernel payload |
+| variable | padding, then raw SquashFS (`hsqs`) rootfs |
+
+For 4.0.1 the rootfs is at `0x320000` (7,231,275 bytes); for 3.0.3 at
+`0x2d0000`. The decompressed kernel begins with a 4-byte header and a MIPS
+payload; it is exposed as `kernel.bin`. The plugin opts out of generic LZMA
+unpacking via `DetectBeforeCompression`, so the trailing SquashFS is not lost.
