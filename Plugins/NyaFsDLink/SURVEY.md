@@ -9,8 +9,9 @@ larger range is fetched to locate the trailing SquashFS). Politeness baseline:
 one request per second, no parallelism, listings cached. The script lives in
 `tools/dlink_survey.py`.
 
-Scope: **224 model folders, 372 firmware files**. 327 of them (88%) are handled
-by existing plugins.
+Scope: **224 model folders, 372 firmware files**. 340 of them (91%) are handled
+by existing plugins; the 13 `BDCO` files are identified and their header is parsed,
+but the body codec is still unknown.
 
 ## Coverage
 
@@ -26,7 +27,7 @@ by existing plugins.
 | LZMA kernel + raw SquashFS | 5 | DWR-953, DWR-956, DIR-400 | `image.dlink-rtl` |
 | `wrgns01_` | 1 | DIR-685 | `image.dlink` (new) |
 | `DLK6` sections | 7 | DIR-140L, DIR-506L, DIR-510L, DIR-640L, DWR-921 v2.01 | `image.dlink-dlk` (new) |
-| `BDCO` | 13 | DI-1750, DI-2630, DI-3660 | not supported |
+| `BDCO` | 13 | DI-1750, DI-2630, DI-3660 | `image.bdco` (container parsed, payload codec unknown) |
 | `encrpted_img` | — | DIR-X1560/X1870/X4860/X5460 | `image.dlink-encrpted` (new, round-trip tested) |
 | `encimg` | — | DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610 | `image.dlink-encimg` (new, round-trip tested) |
 | `MH01` (AES, cameras) | — | E15/E30/R12/R15/R18/M18/M30/M32/M60 | algorithm + keys public (delink), no sample |
@@ -109,26 +110,58 @@ Kept in `F:\TEMP\Images` (regression signatures in `golden.json`), all
 
 ### `BDCO` — DI-1750 / DI-2630 / DI-3660 (13 files)
 
+`image.bdco` (aliases `bdco`, `dlink-bdco`, `bdcom`) parses the container and
+exposes the compressed body verbatim as `payload`. The codec itself is still
+unreversed.
+
 ```
 0x000  "BDCO"
-0x004  u32  version (1)
-0x008  u32  0x00006004   // block size + 4?
-0x00C  u32  0x00006000   // block size
-0x010  u32  payload size // 0x5E7FC1 in the DI-2630 sample
-0x014  u32  header size  // 0x840, payload always starts here
-0x018  16 bytes          // digest of the unpacked image (not the payload MD5)
+0x004  u32 BE version (1)
+0x008  u32 BE 0x00006004   // compressed block size + 4
+0x00C  u32 BE 0x00006000   // block size
+0x010  u32 BE payload size // 0x5E7FC1 in the DI-2630 sample
+0x014  u32 BE header size  // 0x840, payload always starts here
+0x018  version tag, not a hash:
+        F1 <minor> <patch> <release> <build...>
+        F1 03 01 53 = "1.3.1S" (DI-2630), F1 03 01 4C = "1.3.1L" (DI-1750)
 0x028  8 bytes zero
-0x030  2064-byte block   // entropy ~7.1
-0x840  payload           // entropy ~7.5
+0x030  2064-byte block    // entropy ~7.1
+0x840  payload            // entropy ~7.5
 ```
 
 `headerSize + payloadSize` equals the file size exactly, so the framing is
-understood, but the payload is compressed by a vendor tool: no gzip/xz/LZMA/LZO/
-zstd/ZIP/CPIO/SquashFS/CramFS/ROMFS magic anywhere, no 16-byte repeating blocks
-(not ECB), while the tail still contains plaintext BDROS strings (`ISDN`, `DTMF`,
-`ROUTER_TYPE_3700`) mixed with code. That looks like an LZSS/Huffman-style codec
-applied to part of the image; decoding it needs either the vendor tool or a much
-deeper RE pass. Sample: `di1750_2630_1.3.1S.bin` (6,195,201 bytes).
+fully understood and validated by the plugin.
+
+What is known about the payload (DI-2630, 6,193,089 bytes):
+
+- No gzip/xz/LZMA/lzo/LZ4/zstd/bzip2/ZIP/CPIO/TAR/SquashFS/CramFS/ROMFS/JFFS2/
+  UBI magic anywhere, and no 16-byte repeating blocks (so not ECB/AES).
+- Text is stored with raw literals: readable BDROS strings survive, but they are
+  interrupted by short binary values, e.g. `Proce 00 00 ssor : MPC860T(R`,
+  `System I 00 00 nitialization Fa 00 00 iled: insufficie 00 10 nt`. Some
+  inserts replace characters (`memory av 10 E8 abl`) and some replace nothing,
+  and the split points differ between DI-2630 and DI-1750 builds, so this is a
+  compressor artefact rather than a fragmented string table.
+- Standard decoders were tried and rejected at every plausible start offset
+  (`0x30`, `0x40`, `0x840`, `0x841..0x850`): LZSS (all flag-bit orders, 8/16-bit
+  flags, 8-16 bit offsets, 3-8 bit lengths, thresholds 0-3, ring and
+  output-window variants), LZJB, LZNT1, LZ4 block, LZF, FastLZ 1/2, LZO1X,
+  raw deflate, raw LZMA (all lc/lp/pb and 64 KiB-64 MiB dictionaries), bzip2.
+  None produces a valid stream for more than a few hundred bytes.
+- Entropy is ~7.4 overall but with clear structure: byte values that are
+  multiples of 0x10 are ~35% more frequent than chance (pointers/offsets), the
+  window around 0x580000 has an excess of 0x79, and some regions are dense
+  bitmap/table data. That is consistent with a literal-preserving LZ77 variant
+  with 1-3 byte match codes, but the bit-level grammar is still unknown.
+
+`tools/bdco_strings.py` extracts the readable text (tolerating 1-3 byte gaps)
+together with payload offsets, which is enough to recover version banners,
+error messages and `Welcome to BDCOM!`-style strings from any BDCO image while
+the codec work continues.
+
+Samples: `private/vendor-raw/bdco-di2630.bin` (`di1750_2630_1.3.1S.bin`,
+6,195,201 bytes) and `private/vendor-raw/bdco-di1750.bin`
+(`bd3700-1.3.1L-full.bin`, 5,937,631 bytes).
 
 ### `D-Link_W` / `D-Link_D` / `D-Link_T` — DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV
 

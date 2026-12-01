@@ -70,6 +70,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 31. D-Link DLK6 section container (`image.dlink-dlk`: DIR-140L/506L/510L/640L, early DWR-921; `rootfs`/`kernel`/`squashfs` sections, kernel stays opaque; read-only).
 32. D-Link `encrpted_img` (DIR-X series, fixed AES-256-CBC, decrypted UBI as `ubi`; read-only).
 33. D-Link `encimg` (DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610; key from image signature + seed, `firmware`; read-only).
+34. D-Link/BDCOM `BDCO` (DI-1750/2630/3660; big-endian header with `1.3.1S` version tag, payload exposed as `payload`, codec still unknown; read-only).
 
 ## Supported filesystems
 Supported at now:

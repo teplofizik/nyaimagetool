@@ -40,6 +40,10 @@ Two additional D-Link containers are provided by the same assembly:
 - `image.dlink-encimg` (aliases `dlink-encimg`, `encimg`) — DIR-822/842,
   DIR-850L A1/B1, DAP-1665/2610, DIR-2610: AES-256-CBC with a key derived from
   the image signature and a vendor seed, exposes `firmware`. Round-trip tested.
+- `image.bdco` (aliases `bdco`, `bdcom`) — BDCOM build for DI-1750/DI-2630/
+  DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
+  version tag, the vendor-compressed body is exposed as `payload`. The codec is
+  not reversed yet; `tools/bdco_strings.py` recovers readable strings from it.
 - `image.seama` (aliases `seama`, `dlink-seama`) — SEAMA records
   (`5E A3 A4 17`): metadata + MD5 + image; a file may contain a
   signature-only record followed by the real image. Each image is exposed as
