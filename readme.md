@@ -68,6 +68,8 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 29. D-Link DWR-953/DWR-956/DIR-400 release image (`image.dlink-rtl`: LZMA kernel + raw SquashFS rootfs, `kernel.bin`/`rootfs`; read-only).
 30. D-Link DWR-921 release image (`image.dlink-dwr921`: uImage kernel + raw SquashFS rootfs, `kernel`/`rootfs`; read-only).
 31. D-Link DLK6 section container (`image.dlink-dlk`: DIR-140L/506L/510L/640L, early DWR-921; `rootfs`/`kernel`/`squashfs` sections, kernel stays opaque; read-only).
+32. D-Link `encrpted_img` (DIR-X series, fixed AES-256-CBC, decrypted UBI as `ubi`; read-only).
+33. D-Link `encimg` (DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610; key from image signature + seed, `firmware`; read-only).
 
 ## Supported filesystems
 Supported at now:

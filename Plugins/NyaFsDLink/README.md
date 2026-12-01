@@ -33,6 +33,13 @@ Two additional D-Link containers are provided by the same assembly:
   `rootfs`, `kernel` (opaque vendor blob) and `squashfs`/`squashfs2` for the
   web/app partitions. Read-only.
 
+- `image.dlink-encrpted` (aliases `dlink-encrpted`, `encrpted_img`) — DIR-X
+  series `encrpted_img` container: fixed AES-256-CBC over 128 KiB blocks,
+  decrypted payload is a UBI volume (`ubi`). Key/IV from `devttys0/delink`
+  (MIT); validated by round-trip because no vendor sample is available.
+- `image.dlink-encimg` (aliases `dlink-encimg`, `encimg`) — DIR-822/842,
+  DIR-850L A1/B1, DAP-1665/2610, DIR-2610: AES-256-CBC with a key derived from
+  the image signature and a vendor seed, exposes `firmware`. Round-trip tested.
 - `image.seama` (aliases `seama`, `dlink-seama`) — SEAMA records
   (`5E A3 A4 17`): metadata + MD5 + image; a file may contain a
   signature-only record followed by the real image. Each image is exposed as

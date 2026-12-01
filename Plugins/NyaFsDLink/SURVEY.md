@@ -27,8 +27,8 @@ by existing plugins.
 | `wrgns01_` | 1 | DIR-685 | `image.dlink` (new) |
 | `DLK6` sections | 7 | DIR-140L, DIR-506L, DIR-510L, DIR-640L, DWR-921 v2.01 | `image.dlink-dlk` (new) |
 | `BDCO` | 13 | DI-1750, DI-2630, DI-3660 | not supported |
-| `encimg` (AES, image_sign key) | — | DIR-822/842/850L, DAP-1665/2610, DIR-2610 | algorithm public (delink), no sample |
-| `encrpted_img` (AES, DIR-X) | — | DIR-X1560/X1870/X4860/X5460 | algorithm + key public (delink), no sample |
+| `encrpted_img` | — | DIR-X1560/X1870/X4860/X5460 | `image.dlink-encrpted` (new, round-trip tested) |
+| `encimg` | — | DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610 | `image.dlink-encimg` (new, round-trip tested) |
 | `MH01` (AES, cameras) | — | E15/E30/R12/R15/R18/M18/M30/M32/M60 | algorithm + keys public (delink), no sample |
 | `fa32 0080` | 8 | DGL-4100, DGL-4300, DIR-855, DIR-628, DIR-635 | not supported |
 | `D-Link_W` / `D-Link_D` / `D-Link_T` | 8 | DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV | not supported |
@@ -54,6 +54,36 @@ Notes on the covered variants:
   SquashFS 3.x with LZMA blocks.
 - `.bin` TAR images (DIR-825GF, DIR-X1530, DSA-2108S) are ordinary tar archives
   whose first member is a `uImage`; `DSA-2108S` is the largest at ~32 MB.
+
+## Newly supported containers
+
+### `encrpted_img` — now supported
+
+`image.dlink-encrpted` (aliases `dlink-encrpted`, `encrpted_img`, `encrpted-img`):
+12-byte marker `encrpted_img` (vendor typo), ciphertext from `0x10`, payload split
+into 128 KiB blocks, each AES-256-CBC with the same fixed key/IV, no padding; the
+plaintext is a UBI volume and is exposed as `ubi`. Key/IV come from
+`devttys0/delink` (MIT); the older `puzhuoliu` script ships without them. There is
+no vendor sample in the corpus, so the plugin is validated by a round-trip test
+(encrypt a UBI-shaped payload with the published key, then parse it back).
+
+### `encimg` — now supported
+
+`image.dlink-encimg` (aliases `dlink-encimg`, `encimg`): AES-256-CBC without
+padding over the whole payload. Key and IV are derived from the image signature
+and one of six `prog_board_fw` seeds (`encimg`'s `encrypt_xor`: seed byte ^
+rolling counter ^ signature byte). Known signatures: DAP-1665, DIR-822, DIR-842,
+DIR-850L A1/B1; DIR-2610 carries its signature as a C string at offset 0 and the
+ciphertext starts at `0xA0`. Detection decrypts the first block and accepts the
+result only if it starts with SEAMA, FDT or LZMA magic; the decrypted payload is
+exposed as `firmware`. Validated by round-trip tests for DIR-842 and DIR-2610.
+
+### `DLK6` — now supported
+
+Was listed as unsupported before the `image.dlink-dlk` plugin; see the layout
+notes above. The old analysis ("encrypted body") was wrong: the entropy ~8.0
+came from LZMA-compressed SquashFS 3.x blocks in the rootfs, and the type-4
+kernel section is an opaque vendor blob, not the whole image.
 
 ## Corpus samples
 
@@ -100,13 +130,6 @@ zstd/ZIP/CPIO/SquashFS/CramFS/ROMFS magic anywhere, no 16-byte repeating blocks
 applied to part of the image; decoding it needs either the vendor tool or a much
 deeper RE pass. Sample: `di1750_2630_1.3.1S.bin` (6,195,201 bytes).
 
-### `DLK6` — now supported
-
-Was listed as unsupported before the `image.dlink-dlk` plugin; see the layout
-notes above. The old analysis ("encrypted body") was wrong: the entropy ~8.0
-came from LZMA-compressed SquashFS 3.x blocks in the rootfs, and the type-4
-kernel section is an opaque vendor blob, not the whole image.
-
 ### `D-Link_W` / `D-Link_D` / `D-Link_T` — DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV
 
 ASCII signature (`D-Link_W101`, `D-Link_D…`, `D-Link_T…`) + vendor header, then
@@ -126,25 +149,14 @@ obfuscated), `MTS0` (MTS_DIR-320 operator build), `28 d3 c0 72` (DIR-879 alpha),
 DI-774, DI-784: members `NML.ARJ`, `NML.MEM`). ARJ would need a real archive
 decoder (LZSS + Huffman); the models are from 2003–2004.
 
-### `encrpted_img`
-
-A D-Link container not present in this server tree but documented publicly:
-12-byte magic, cipher text from `0x10`, AES-256-CBC without padding over
-128 KiB blocks, decrypted result is a UBI image. Key and IV are published in
-`devttys0/delink` (MIT). Not implemented here yet because there is no sample in
-the corpus to verify against; the earlier reference
-(https://github.com/puzhuoliu/D-Link-firmware-unpack) ships without its key.
-
 ## Public decryptors not implemented yet
 
 `devttys0/delink` (MIT, Rust) documents several more D-Link crypto containers
-with their keys. None of them appear on the RU server, so they are unimplemented
-until a sample shows up:
+with their keys. `encrpted_img` and `encimg` are implemented (above); the rest
+are unimplemented until a real sample shows up:
 
 | Format | Models | Scheme |
 |---|---|---|
-| `encrpted_img` | DIR-X1560/X1870/X4860/X5460 | fixed AES-256-CBC key/IV, 128 KiB blocks → UBI |
-| `encimg` | DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610 | key/IV = `image_sign` XOR seed from `prog_board_fw` strings |
 | `MH01` | E15/E30/R12/R15/R18/M18/M30/M32/M60 cameras | AES-128-CBC, OpenSSL `Salted__`, 16 fixed passphrases; IV is ASCII hex in the header |
 | `R95`/`M95`/`R36`/`M36` | cameras | OpenSSL `Salted__` (offset 0 or 512) + fixed passphrase → DTB |
 | TLV `64 80 19 40` | unknown models | key = HMAC-SHA1(board id, model), OpenSSL MD5 KDF |
