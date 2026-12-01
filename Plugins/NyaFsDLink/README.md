@@ -45,3 +45,15 @@ Two additional D-Link containers are provided by the same assembly:
 
 Validated on real ftp.dlink.ru images: DIR-300A1, DIR-320, DIR-620C1,
 DIR-685, DIR-825R, DIR-842E, DIR-878, DIR-X1860.
+
+## Survey
+
+[SURVEY.md](SURVEY.md) holds the full format inventory of
+`support.d-link.ru/pub/Router` (224 model folders, 372 files, 86% covered), the
+exact layouts of the still-unsupported containers (`BDCO` for
+DI-1750/DI-2630/DI-3660, `DLK6` for DIR-140L/640L/506L/510L, the old
+`D-Link_W/D/T` and `fa32` blobs) and the reference links, including the
+`encrpted_img` container whose public decryptor ships without its AES key.
+
+The inventory is reproducible with `tools/dlink_survey.py` (listings plus 64 KiB
+`Range` requests, one request per second).
