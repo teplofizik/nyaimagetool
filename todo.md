@@ -403,7 +403,9 @@ expected payoff.
 - [ ] HP BDL: magic `ibdl`.
 - [ ] Sercomm firmware: magic `sErCoMm`.
 - [ ] LXL OpenWrt container: magic `LXL#`.
-- [ ] PX4 firmware: extension `.px4`.
+- [x] PX4 firmware - DONE in public `NyaFsPx4` (`image.px4`): `.px4` is a JSON manifest (`magic` `PX4FWv2`, board/version/git
+  fields, `image`/`parameter_xml`/`airframe_xml` as base64+zlib), decoded fields exposed as `image`, `parameters.xml`,
+  `airframe.xml`. Validated on `modalai_voxl2-io_default.px4` (PX4-Autopilot v1.18.0); read-only.
 
 ### Priority C - camera/IoT vendor formats (sample needed)
 

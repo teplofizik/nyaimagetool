@@ -73,6 +73,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 34. D-Link/BDCOM `BDCO` (DI-1750/2630/3660; big-endian header with `1.3.1S` version tag, payload exposed as `payload`, codec still unknown; read-only).
 35. Spreadtrum/Unisoc PAC (`.pac`, `image.spd-pac`: product/firmware version, 0xA14 entries exposed as lazy children; read-only).
 36. Samsung DHTB boot container (`image.dhtb`: SHA-256 header + `ANDROID!` payload as `boot`; read-only).
+37. PX4 firmware manifest (`image.px4`: JSON with base64+zlib `image`/`parameters.xml`/`airframe.xml`; read-only).
 
 ## Supported filesystems
 Supported at now:
