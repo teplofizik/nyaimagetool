@@ -65,7 +65,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 26. Qualcomm QCDT device-tree tables (`image.qcdt`: v1/v2/v3 entries, FDT children, platform/variant/PMIC metadata; read-only).
 27. MediaTek LK image (`image.mtk`: 0x58881688 header, name/load address/mode, `lk.bin` payload; read-only).
 28. D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`: `DIR600M` header + 28 LZMA streams, `stream00.bin`…; read-only).
-29. D-Link DWR-956 release image (`image.dwr956`: LZMA kernel + raw SquashFS rootfs, `kernel.bin`/`rootfs`; read-only).
+29. D-Link DWR-953/DWR-956 release image (`image.dlink-rtl`: LZMA kernel + raw SquashFS rootfs, `kernel.bin`/`rootfs`; read-only).
 
 ## Supported filesystems
 Supported at now:

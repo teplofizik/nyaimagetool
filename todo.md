@@ -381,10 +381,11 @@ expected payoff.
 - [x] D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`): DONE in
   public `NyaFsAndroid`; `DIR600M` header + 28 LZMA-alone streams exposed as
   `stream00.bin`…`stream27.bin`; read-only. Real v3.08 image validated.
-- [x] D-Link DWR-956 release image (`image.dwr956`): DONE in public
-  `NyaFsAndroid`; LZMA kernel + raw SquashFS rootfs, exposes `kernel.bin` and
-  `rootfs`; `DetectBeforeCompression` keeps the trailing rootfs. Real 4.0.1
-  and 3.0.3 samples inspected; read-only.
+- [x] D-Link DWR-953/DWR-956 release image (`image.dlink-rtl`): DONE in
+  public `NyaFsAndroid`; LZMA kernel + raw SquashFS rootfs, exposes
+  `kernel.bin` and `rootfs`; `DetectBeforeCompression` keeps the trailing
+  rootfs. Real DWR-956 4.0.1/3.0.3 and DWR-953 4.0.1 samples validated;
+  read-only.
 - [x] Android/Qualcomm/LG bootloader (`BOOTLDR!`): DONE in public
   `NyaFsAndroid` as `image.bootldr`; header + 68-byte image table, exposes
   `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; nested `imgdata` and `tz`/`rpm`

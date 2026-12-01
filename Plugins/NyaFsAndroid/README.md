@@ -48,9 +48,10 @@ payloads (`CrAU`).
   D-Link DIR-600M C1 web-UI firmware: `DIR600M` header (date, `router.img`)
   followed by 28 LZMA-alone streams; each decompressed page is exposed as
   `stream00.bin` ... `stream27.bin`. Read-only.
-- `image.dwr956` (aliases `dwr956`, `dwr-956`, `dlink-dwr956`) — D-Link
-  DWR-956 release image: LZMA-alone kernel payload + raw SquashFS rootfs at a
-  fixed offset; exposes `kernel.bin` and `rootfs`. Read-only.
+- `image.dlink-rtl` (aliases `dlink-rtl`, `dlink-lzma`, `dwr956`,
+  `dwr-956`, `dwr953`, `dwr-953`) — D-Link DWR-953/DWR-956 release image:
+  LZMA-alone kernel payload + raw SquashFS rootfs at a fixed offset; exposes
+  `kernel.bin` and `rootfs`. Read-only.
 
 Read-only. Sparse re-packing and `lpmake`-style super rebuilding are not
 implemented.

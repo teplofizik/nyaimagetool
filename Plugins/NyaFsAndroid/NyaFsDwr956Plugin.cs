@@ -9,12 +9,12 @@ namespace NyaFsAndroid
     /// <summary>D-Link DWR-956 release image (LZMA kernel + raw SquashFS). Read-only.</summary>
     public sealed class NyaFsDwr956Plugin : CompositeImagePlugin
     {
-        public NyaFsDwr956Plugin() : base("image.dwr956", "dwr956")
+        public NyaFsDwr956Plugin() : base("image.dlink-rtl", "dlink-rtl")
         {
         }
 
-        public override string DisplayName => "D-Link DWR-956 firmware";
-        public override string[] Aliases => new[] { "dwr956", "dwr-956", "dlink-dwr956" };
+        public override string DisplayName => "D-Link DWR-953/956 release";
+        public override string[] Aliases => new[] { "dlink-rtl", "dlink-lzma", "dwr956", "dwr-956", "dwr953", "dwr-953" };
         public override DetectionCapabilities DetectCapabilities => DetectionCapabilities.Magic;
         public override int Priority => 100;
 
@@ -100,7 +100,7 @@ namespace NyaFsAndroid
             if (Dwr == null)
                 return null;
 
-            return "D-Link DWR-956 (kernel " + Dwr.Kernel.Length + ", rootfs " + Dwr.Rootfs.Length + " bytes)";
+            return "D-Link DWR-953/956 (kernel " + Dwr.Kernel.Length + ", rootfs " + Dwr.Rootfs.Length + " bytes)";
         }
     }
 }

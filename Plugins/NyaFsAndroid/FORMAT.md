@@ -236,3 +236,9 @@ For 4.0.1 the rootfs is at `0x320000` (7,231,275 bytes); for 3.0.3 at
 `0x2d0000`. The decompressed kernel begins with a 4-byte header and a MIPS
 payload; it is exposed as `kernel.bin`. The plugin opts out of generic LZMA
 unpacking via `DetectBeforeCompression`, so the trailing SquashFS is not lost.
+
+### DWR-953 / DWR-956 variants
+
+DWR-953 4.0.1 uses the same container as DWR-956: LZMA kernel at 0 and raw
+SquashFS at `0x300000` (6,364,101 bytes in the sample). The plugin reports the
+shared format as `image.dlink-rtl` with aliases for both model numbers.
