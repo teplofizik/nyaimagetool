@@ -60,12 +60,23 @@ search.
   (`*.rfu`) was checked: it is a PJL wrapper (`ESC%-12345X@PJL JOB`), not
   `ibdl`. The `ibdl` magic is still unidentified in public samples.
 
-### LXL (`LXL#`), NXP/Android NB0, Samsung TZAR, PX4
+### PX4 (`.px4`)
+
+- **Samples found**: GitHub releases of `PX4/PX4-Autopilot` ship `.px4` assets
+  (e.g. `modalai_voxl2-io_default.px4`, 54,033 bytes in v1.18.0).
+- Format: the file is **plain JSON** (`{ ... }`), not a binary container:
+  `magic` = `PX4FWv2`, `board_id`, `board_revision`, `version`, `summary`,
+  `description`, `build_time`, `git_identity`, `git_hash`, `image` (base64 of
+  the firmware, `image_size`/`image_maxsize`), `parameter_xml` and
+  `airframe_xml` (base64 of zlib-compressed XML, `*_size` fields),
+  `mav_autopilot`. A `image.px4` plugin would decode `image`, inflate the two
+  XML blobs and expose them as children; straightforward to implement.
+
+### LXL (`LXL#`), NXP/Android NB0, Samsung TZAR
 
 - No public sample located yet. Search hints: LXL is an OpenWrt-based router
   container, NB0 has no magic (extension/context only), TZAR needs the
-  `7F A5 54 41` signature confirmed, PX4 images are `.px4` files from the PX4
-  bootloader builds (`PX4/PX4-Bootloader`).
+  `7F A5 54 41` signature confirmed.
 
 ## Search tools that worked
 
