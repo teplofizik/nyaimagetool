@@ -288,7 +288,10 @@ namespace NyaFsSercomm
                 using (var Engine = System.Security.Cryptography.Aes.Create())
                 {
                     Engine.Mode = CipherMode.CBC;
-                    Engine.Padding = PaddingMode.PKCS7;
+                    // Vendor images append a trailer after the padded stage 2, so
+                    // PKCS7 validation would reject valid images; the declared
+                    // payload size is authoritative.
+                    Engine.Padding = PaddingMode.None;
                     Engine.Key = Key;
                     Engine.IV = Iv;
                     using (var Decryptor = Engine.CreateDecryptor())

@@ -140,6 +140,55 @@ namespace NyaFsTests
             Assert.Equal("type1", Node.Options["container"]);
         }
 
+        private static string Sample()
+        {
+            foreach (var Root in new[]
+            {
+                Environment.GetEnvironmentVariable("NYAIMAGETOOL_TEST_ROOT"),
+                Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES"),
+                @"F:\TEMP\Images"
+            })
+            {
+                if (String.IsNullOrEmpty(Root))
+                    continue;
+                var Path = System.IO.Path.Combine(Root, "private", "vendor-raw", "sercomm-w724v-typec.img");
+                if (System.IO.File.Exists(Path))
+                    return Path;
+            }
+            return null;
+        }
+
+        [Fact]
+        public void Parses_Real_W724V_TypeCi()
+        {
+            var Path = Sample();
+            if (Path == null)
+                return;
+
+            var Data = System.IO.File.ReadAllBytes(Path);
+            var Firmware = SercommImage.TryParse(Data);
+            Assert.NotNull(Firmware);
+            Assert.Equal(SercommImage.Variant.Type1, Firmware.Type);
+            Assert.Equal("09071601.00.033A", Firmware.FirmwareVersion);
+            Assert.Equal(33046886L, Firmware.PayloadSize);
+            Assert.True(Firmware.DigestValid);
+            Assert.Equal(2, Firmware.Blocks.Length);
+            Assert.Equal("kernel_rootfs", Firmware.Blocks[0].Name);
+            Assert.Equal(33947648, Firmware.Blocks[0].Size);
+            Assert.Equal("bootloader", Firmware.Blocks[1].Name);
+            Assert.Equal(393216, Firmware.Blocks[1].Size);
+            Assert.Equal(33947648, Firmware.Blocks[0].Data.Length);
+            Assert.True((Firmware.Blocks[0].Data[0] == 0x85) && (Firmware.Blocks[0].Data[1] == 0x19) ||
+                (Firmware.Blocks[0].Data[0] == 0x19) && (Firmware.Blocks[0].Data[1] == 0x85));
+
+            var Node = Inspect(Data);
+            Assert.Equal("sercomm", Node.Format);
+            Assert.Equal(2, Node.Children.Count);
+            Assert.Equal("kernel_rootfs_09071601.00.033A", Node.Children[0].Name);
+            Assert.Equal("jffs2", Node.Children[0].Format);
+            Assert.Equal("bootloader_1.06.0", Node.Children[1].Name);
+        }
+
         [Fact]
         public void Rejects_Random_And_Broken()
         {

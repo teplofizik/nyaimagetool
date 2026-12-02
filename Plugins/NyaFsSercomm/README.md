@@ -57,7 +57,20 @@ Read-only.
 ## Validation
 
 Type 1 round-trip: a stage-2 image with two gzip records is encrypted with the
-derived key and parsed back (fields, blocks and payloads compared). No vendor
-image is in the corpus yet; the tested-image names listed by
-`jte/sercomm_fwutils_new` are the next samples to fetch
-(`firmware-speedport-w724v-typc-v09011603-06-010.img` and friends).
+derived key and parsed back (fields, blocks and payloads compared).
+
+Real image: Cosmote **Speedport W724V Type Ci** `09071601.00.033A.img`
+(33,047,424 bytes) from
+`k-marios/Gr_ISP_Router_Firmware/Cosmote/Sercomm/Speedport_W_724V_Type_Ci`.
+It decrypts to a 33,046,886-byte stage 2 with two records:
+
+- `kernel_rootfs` version `09071601.00.033A`, 33,947,648 bytes, a JFFS2 image
+  that lists `/bin`, `/config`, `/usr`, `/lib` with all the vendor libraries;
+- `bootloader` version `1.06.0`, 393,216 bytes.
+
+Note that the vendor image carries a trailer after the padded stage 2 (378 bytes
+here), so decryption uses `PaddingMode.None` and the declared payload size is
+authoritative.
+
+The same repository also holds `Speedport_Plus_1` (`09022001.*.img`, 18 images)
+and `Speedport_Plus_2` (`*.pkgtb`, a different, RDK-based format).

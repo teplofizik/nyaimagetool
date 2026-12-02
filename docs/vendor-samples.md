@@ -6,6 +6,13 @@ search.
 
 ## Verified samples
 
+### Sercomm
+
+- `github.com/k-marios/Gr_ISP_Router_Firmware` — `Cosmote/Sercomm/` holds real
+  Sercomm images: `Speedport_W_724V_Type_Ci/09071601.00.033A.img` (33 MB, type 1,
+  `kernel_rootfs` JFFS2 + `bootloader`), 18 images under `Speedport_Plus_1`
+  (`09022001.*.img`) and `Speedport_Plus_2` (`*.pkgtb`, RDK-based).
+
 ### Spreadtrum/Unisoc PAC
 
 - `archive.org/details/flyiq436files` — `IQ436_SW_20140315_SW10_FLY.pac`
@@ -52,7 +59,8 @@ search.
   `firmware-speedport-neo-v090128-2-6-008-0.img`. Those are the best targets:
   they are Speedport builds that go through the 0xA0 Sercomm container. Not on
   archive.org and no stable Telekom URL is known yet; `nikolas-n/Speedport-Plus-Cosmote-Router`
-  is the related repo to check for mirrors.
+  is the related repo to check for mirrors. **Found**: the images above are in
+  `k-marios/Gr_ISP_Router_Firmware`.
 - Implementation is already in place: `NyaFsSercomm` (`image.sercomm`) parses
   type1/type2 headers, derives the AES key, decrypts stage 2 and lists the gzip
   records (round-trip tested). The Speedport images above remain the
