@@ -89,6 +89,9 @@ search.
   version/manufacturer/name and a 276-byte entry table `(name[256], u64
   offset, u64 size, u32 crc32)`. Data offsets are relative to the package.
   A parser can be written and validated with a generated fixture.
+- Implementation: `NyaFsBdl` (`image.bdl`) parses the container, the `ipkg`
+  packages and the entry table, exposing files as lazy children (synthetic
+  fixtures). A real `.bdl` remains the field-validation target.
 
 ### PX4 (`.px4`)
 
