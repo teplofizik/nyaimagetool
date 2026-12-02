@@ -165,3 +165,15 @@ search.
 Range access is the key trick for big images: read the ZIP central directory
 from the tail, then fetch only the member of interest (used for PAC and for the
 HP/Samsung probes above).
+### Reolink / Swann PAK
+
+- Format (MIT): `pakler` 0.2.0 (`PAK_MAGIC = 0x32725913`) and `reolinkfw` 2.0.0.
+- Sample index: `AT0myks/reolink-fw-archive` `pak_info.json` (929 firmwares with
+  parsed metadata and Reolink CDN URLs).
+- Real sample used: `D400_136_20121001.zip` (4.9 MB) from
+  `reolink-storage.s3.amazonaws.com`; the single member is a 5 068 155-byte
+  `.pak` (32-bit, type 0x2902, 11 sections + 11 MTD parts, header 1552).
+  Sections: loader/ext/uitron(BCL1)/uboot/kernel(uImage, Linux 4.1.0)/fs(SquashFS);
+  stored CRC32 0x3463a318 matches the documented algorithm.
+- Implemented as `image.pak` in `NyaFsPak`; the 1552-byte header is a test
+  fixture, the full file lives in the corpus.

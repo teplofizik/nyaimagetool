@@ -427,7 +427,12 @@ expected payoff.
 
 ### Priority C - camera/IoT vendor formats (sample needed)
 
-- [ ] Reolink: magic `13 59 72 32`.
+- [x] Reolink/Swann PAK - DONE in public `NyaFsPak` (`image.pak`): magic `13 59 72 32`
+  (`0x32725913`), 32/64-bit header (magic, CRC32, type), then `name[32] version[24] start len`
+  sections and 76-byte MTD parts; section count derived from the first section start.
+  Sections exposed as lazy children (BCL1/uImage/SquashFS detected normally); CRC verified on
+  the full image. Validated on Reolink D400 136_20121001 (5 068 155 B, 11 sections, CRC ok,
+  rootfs 253 entries + Linux 4.1.0 kernel). Spec: `pakler` 0.2.0 (MIT). Read-only.
 - [ ] Anjvision: magic `ANJOY888`.
 - [ ] Instar BNEG: magic `BNEG`.
 - [ ] Milbeaut (Fujitsu): magic `MILBEAUT`.

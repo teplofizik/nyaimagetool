@@ -88,6 +88,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsRockchip.NyaFsRkbootPlugin());
                 proc.Plugins.Load(new NyaFsLuxul.NyaFsLxlPlugin());
                 proc.Plugins.Load(new NyaFsBdl.NyaFsBdlPlugin());
+                proc.Plugins.Load(new NyaFsPak.NyaFsPakPlugin());
                 proc.Plugins.Load(new NyaFsTeegris.TzarFilesystemPlugin());
                 proc.Plugins.Load(new NyaFsSwupdate.NyaFsSwupdateCompositeImagePlugin());
                 proc.Plugins.Load(new NyaFsAvalon.NyaFsAvalonCompositeImagePlugin());

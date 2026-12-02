@@ -79,6 +79,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 40. Luxul LXL firmware (`image.lxl`: LXL# header, payload as `image`, D# certificate/signature blobs; read-only).
 41. BDL firmware package (`image.bdl`: `ibdl` container, `ipkg` packages, files as lazy children; read-only).
 42. Nokia/FIH `.nb0` firmware (`image.nb0`: entry table, partitions as lazy children; read-only).
+43. Reolink/Swann `.pak` firmware (`image.pak`: 32/64-bit section table + MTD parts, sections as lazy children, CRC32; read-only).
 
 ## Supported filesystems
 Supported at now:
