@@ -110,6 +110,9 @@ search.
   image starts at `hdr_len`; `blobs_offset` points at `D#` records
   (`u16 type`, `u32 len`; type 1 = certificate, type 2 = signature). A parser
   and a synthetic fixture are straightforward.
+- Implementation: `NyaFsLuxul` (`image.lxl`) parses v0-v3 headers, exposes the
+  payload as `image` and the `D#` certificate/signature blobs (synthetic v1/v3
+  fixtures). A real Luxul download is still the field-validation target.
 - NB0 has no magic (extension/context only), TZAR needs the `7F A5 54 41`
   signature confirmed.
 
