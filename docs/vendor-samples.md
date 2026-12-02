@@ -136,6 +136,12 @@ search.
   known magic. The camera key for this family is not public.
 - `DCS-932L_REV_A/B` tarballs (38-50 MB) are the older uImage + LZMA
   ROMFS/CPIO family from dose.0wnz.at, not an encrypted container.
+- **DCS-8000LH flash dump** found: `5SeanSean/team-Sean-fw` `dcs-8000lh.bin`
+  (16 MiB). It is not MH01 but a raw SPI-NOR dump (`mtdparts=m25p80`: boot,
+  pib, userdata, db, log, dbbackup, logbackup, kernel, rootfs). `inspect`
+  already handles it: U-Boot, uImage kernel (linux_3.10) and a SquashFS
+  rootfs (`/ipca`, `/dcp`, `/signalc`). The regression harness does not load
+  `NyaFsFlashLayout` yet, so it was not added to the corpus.
 
 ## Search tools that worked
 
