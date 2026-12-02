@@ -74,6 +74,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 35. Spreadtrum/Unisoc PAC (`.pac`, `image.spd-pac`: product/firmware version, 0xA14 entries exposed as lazy children; read-only).
 36. Samsung DHTB boot container (`image.dhtb`: SHA-256 header + `ANDROID!` payload as `boot`; read-only).
 37. PX4 firmware manifest (`image.px4`: JSON with base64+zlib `image`/`parameters.xml`/`airframe.xml`; read-only).
+38. Sercomm router firmware (`image.sercomm`: 0xA0 header, derived AES-256-CBC stage 2, gzip record blocks; read-only).
 
 ## Supported filesystems
 Supported at now:

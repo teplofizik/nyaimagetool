@@ -401,7 +401,9 @@ expected payoff.
 - [ ] Huawei boot image: magic `3C D6 1A CE`.
 - [ ] Samsung TZAR (`7F A5 54 41`, signature needs confirmation) and `.fls`.
 - [ ] HP BDL: magic `ibdl`.
-- [ ] Sercomm firmware: magic `sErCoMm`.
+- [x] Sercomm router firmware - DONE in public `NyaFsSercomm` (`image.sercomm`): 0xA0 header (type1/type2), derived AES-256-CBC
+  key (MD5 chains + Sercomm hexdigest quirk + permutation table), gzip stage-2 records exposed as blocks. Validated by a
+  Type 1 round-trip test; vendor image (Speedport W724V Type C / Entry 2 / Neo) still to be fetched for field validation. Read-only.
 - [ ] LXL OpenWrt container: magic `LXL#`.
 - [x] PX4 firmware - DONE in public `NyaFsPx4` (`image.px4`): `.px4` is a JSON manifest (`magic` `PX4FWv2`, board/version/git
   fields, `image`/`parameter_xml`/`airframe_xml` as base64+zlib), decoded fields exposed as `image`, `parameters.xml`,
