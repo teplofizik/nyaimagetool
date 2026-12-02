@@ -408,7 +408,9 @@ expected payoff.
 - [x] Sercomm router firmware - DONE in public `NyaFsSercomm` (`image.sercomm`): 0xA0 header (type1/type2), derived AES-256-CBC
   key (MD5 chains + Sercomm hexdigest quirk + permutation table), gzip stage-2 records exposed as blocks. Validated by a
   Type 1 round-trip test; vendor image (Speedport W724V Type C / Entry 2 / Neo) still to be fetched for field validation. Read-only.
-- [ ] LXL OpenWrt container: magic `LXL#`.
+- [x] Luxul LXL firmware - DONE in public `NyaFsLuxul` (`image.lxl`): `LXL#` header v0-v3 (flags/board/release,
+  blobs offset+len), payload exposed as `image`, `D#` certificate/signature blobs as children. Spec: OpenWrt
+  `firmware-utils/src/lxlfw.c`; validated with synthetic v1/v3 fixtures. Read-only.
 - [x] PX4 firmware - DONE in public `NyaFsPx4` (`image.px4`): `.px4` is a JSON manifest (`magic` `PX4FWv2`, board/version/git
   fields, `image`/`parameter_xml`/`airframe_xml` as base64+zlib), decoded fields exposed as `image`, `parameters.xml`,
   `airframe.xml`. Validated on `modalai_voxl2-io_default.px4` (PX4-Autopilot v1.18.0); read-only.
