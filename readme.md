@@ -77,6 +77,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 38. Sercomm router firmware (`image.sercomm`: 0xA0 header, derived AES-256-CBC stage 2, gzip record blocks; read-only).
 39. Rockchip RKBoot/MiniLoaderAll (`image.rkboot`: BOOT/LDR header, entries as lazy children, rkdeveloptool CRC32; read-only).
 40. Luxul LXL firmware (`image.lxl`: LXL# header, payload as `image`, D# certificate/signature blobs; read-only).
+41. BDL firmware package (`image.bdl`: `ibdl` container, `ipkg` packages, files as lazy children; read-only).
 
 ## Supported filesystems
 Supported at now:

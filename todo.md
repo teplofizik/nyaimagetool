@@ -404,7 +404,9 @@ expected payoff.
   detection works. Validated on the Nexus 5 hhz20h bootloader.
 - [ ] Huawei boot image: magic `3C D6 1A CE`.
 - [ ] Samsung TZAR (`7F A5 54 41`, signature needs confirmation) and `.fls`.
-- [ ] HP BDL: magic `ibdl`.
+- [x] BDL firmware package (`ibdl`) - DONE in public `NyaFsBdl` (`image.bdl`): 2345-byte header, `ipkg` packages,
+  276-byte entries with package-relative offsets, files exposed as lazy children. Spec: `theubusu/unixtract`
+  `src/formats/bdl`; synthetic fixtures only. Read-only.
 - [x] Sercomm router firmware - DONE in public `NyaFsSercomm` (`image.sercomm`): 0xA0 header (type1/type2), derived AES-256-CBC
   key (MD5 chains + Sercomm hexdigest quirk + permutation table), gzip stage-2 records exposed as blocks. Validated by a
   Type 1 round-trip test; vendor image (Speedport W724V Type C / Entry 2 / Neo) still to be fetched for field validation. Read-only.
