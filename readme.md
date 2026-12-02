@@ -78,6 +78,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 39. Rockchip RKBoot/MiniLoaderAll (`image.rkboot`: BOOT/LDR header, entries as lazy children, rkdeveloptool CRC32; read-only).
 40. Luxul LXL firmware (`image.lxl`: LXL# header, payload as `image`, D# certificate/signature blobs; read-only).
 41. BDL firmware package (`image.bdl`: `ibdl` container, `ipkg` packages, files as lazy children; read-only).
+42. Nokia/FIH `.nb0` firmware (`image.nb0`: entry table, partitions as lazy children; read-only).
 
 ## Supported filesystems
 Supported at now:

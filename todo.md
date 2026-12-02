@@ -373,7 +373,10 @@ expected payoff.
 - [x] MediaTek LK image (`image.mtk`): DONE in public `NyaFsAndroid`; magic
   `0x58881688`; 512-byte LK header (name/load address/mode) + payload,
   exposed as `lk.bin`; read-only. Synthetic header/payload tests.
-- [ ] NXP/Android NB0 (`.nb0`): partition table, no magic (extension/context).
+- [x] Nokia/FIH NB0 (`.nb0`) - DONE in public `NyaFsAndroid` (`image.nb0`): u32 entry count + 64-byte entries
+  (lo/hi offset+size, name[48]); no magic, selected by `.nb0` extension and validated by the last-entry-ends-at-EOF rule.
+  Partitions exposed as lazy children. Spec: nb0-unpack `ksy/nb0.ksy` (CC0); synthetic fixtures only (the Nokia
+  PLE-3320 sample is a 2 GB ZIP). Read-only.
 - [x] Samsung/Android DHTB - DONE in public `NyaFsAndroid` (`image.dhtb`): 512-byte header (`DHTB`+v1, SHA-256 @8,
   payload size LE @0x30) + `ANDROID!` boot image at 0x200; SHA-256 verified, vendor trailer preserved/reported,
   payload exposed as `boot`. Validated on a real SM-T280 boot.img (14,065,684-byte payload, 660-byte trailer) and a

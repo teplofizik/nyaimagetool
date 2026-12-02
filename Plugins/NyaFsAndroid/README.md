@@ -62,6 +62,10 @@ payloads (`CrAU`).
   version, size, flags, absolute data offset, load addresses). Entries are
   exposed as lazy children, so a 250 MB PAC opens instantly. Truncated PACs
   (header downloaded on its own) still parse and are flagged. Read-only.
+- `image.nb0` (aliases `nb0`, `nokia-nb0`, `fih-nb0`) - Nokia/FIH `.nb0`
+  firmware: u32 entry count + 64-byte entries (lo/hi offset and size, name[48]);
+  entries exposed as lazy children. Header-less format: selected by the `.nb0`
+  extension and validated by the "last entry ends at EOF" rule. Read-only.
 - `image.dhtb` (aliases `dhtb`, `samsung-dhtb`) - Samsung DHTB boot
   container (SM-T280 class): 512-byte header with `DHTB`+version, SHA-256 and
   payload size, then an `ANDROID!` boot image; vendor trailer preserved and
