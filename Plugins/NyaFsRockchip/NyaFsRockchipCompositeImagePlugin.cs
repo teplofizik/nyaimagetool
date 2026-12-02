@@ -19,6 +19,9 @@ namespace NyaFsRockchip
         {
         }
 
+        // RKFW magic is definitive; keep it ahead of heuristic layout plugins.
+        public override int Priority => 120;
+
         public override bool SupportWrite => true;
 
         public override bool SupportLayout => true;

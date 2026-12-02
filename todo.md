@@ -382,7 +382,11 @@ expected payoff.
   `QCDT`; v1/v2/v3 tables, each entry exposes its FDT as `dtb0`/`dtb1`/...;
   platform/variant/subtype/SOC revision/PMIC metadata; read-only. Validated
   on a v1 synthetic sample built from a real DTB.
-- [ ] Rockchip RKBoot: magic `BOOT`; separate from RKFW/RKAF.
+- [x] Rockchip RKBoot (`MiniLoaderAll`) - DONE in public `NyaFsRockchip` (`image.rkboot`): packed 0x66 header (`BOOT`/`LDR `,
+  version/merge/date/chip, 471/472/loader entry groups, sign/rc4), 0x39 entries with UCS2 names, trailing rkdeveloptool
+  CRC32 (poly 0x04C10DB7). Entries exposed as lazy children. Validated on a real RK3188 loader from the yk976 firmware
+  (4 entries, CRC ok) and on the RKFW-embedded `MiniLoaderAll.bin`; RKFW plugin priority raised to 120 so the RKAF image is
+  not mistaken for a raw flash dump. Read-only.
 - [x] D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`): DONE in
   public `NyaFsAndroid`; `DIR600M` header + 28 LZMA-alone streams exposed as
   `stream00.bin`…`stream27.bin`; read-only. Real v3.08 image validated.

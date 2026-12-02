@@ -68,10 +68,14 @@ search.
 
 ### Rockchip RKBoot (`BOOT`)
 
-- `apxii/rkboottools` — `rk-splitboot.c`, `rk-makebootable.c`, `rk-rc4.c`:
-  documents the `BOOT` container and its RC4 stage.
-- No standalone RKBoot file in the corpus yet; it normally appears inside
-  Rockchip upgrade images or as `boot.img` from `rkdeveloptool` flows.
+- **Sample found**: `archive.org/details/yk976-rk3188-rk616-act8931-MCP-HB-8312-9.7_1024x768_gsl3680-f2035b2035-8188-4.4-20141128`
+  — the 25 MB `YK976_HB_PCBA测试小固件-20141129.img` is an RKFW image whose
+  `MiniLoaderAll.bin` starts at `0x66` (tag `BOOT`, 197,082 bytes, CRC ok).
+  Extracted as `private/vendor-raw/rkboot-rk3188-loader.bin`; entry names
+  `3188_LPDDR2_300MHz_`, `rk30usbplug`, `FlashData`, `FlashBoot`.
+- Spec: `rockchip-linux/rkdeveloptool` (`RKBoot.h`, `RKBoot.cpp`, `crc.cpp`).
+- `apxii/rkboottools` documents the older RK3188 SD-boot RC4 variant.
+- Note: `rkbin/RKBOOT` now ships only `.ini` configs, no loader binaries.
 
 ### HP BDL (`ibdl`)
 
