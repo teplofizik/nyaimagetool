@@ -21,6 +21,11 @@ Declarative builds:
 - [plugins.md](plugins.md) - plugin architecture and registration
 - [loading_examples.md](loading_examples.md) - `load`/`inspect` examples
 
+Verification:
+
+- [hash.md](hash.md) - `hash`/`hash verify` for images, files and rootfs contents
+- [remove.md](remove.md) - `remove` for host-side cleanup of test artefacts
+
 Formats:
 
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),

@@ -38,4 +38,10 @@ try
 finally
 {
     Pop-Location
+
+    # Leave the RAM disk clean even when tests failed or were interrupted.
+    if ($TempRoot -and (Test-Path $TempRoot))
+    {
+        Remove-Item (Join-Path $TempRoot "*") -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
