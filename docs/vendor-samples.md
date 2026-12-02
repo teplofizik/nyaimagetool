@@ -53,6 +53,10 @@ search.
   they are Speedport builds that go through the 0xA0 Sercomm container. Not on
   archive.org and no stable Telekom URL is known yet; `nikolas-n/Speedport-Plus-Cosmote-Router`
   is the related repo to check for mirrors.
+- Implementation is already in place: `NyaFsSercomm` (`image.sercomm`) parses
+  type1/type2 headers, derives the AES key, decrypts stage 2 and lists the gzip
+  records (round-trip tested). The Speedport images above remain the
+  field-validation target.
 
 ### Rockchip RKBoot (`BOOT`)
 
