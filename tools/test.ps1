@@ -14,6 +14,10 @@ $env:NYAIMAGETOOL_IMAGES = $TestRoot
 $RamDisk = "T:\"
 if (Test-Path $RamDisk) {
     $TempRoot = Join-Path $RamDisk "nyafs-temp"
+    # The RAM disk is small: start from an empty scratch directory every run.
+    if (Test-Path $TempRoot) {
+        Remove-Item (Join-Path $TempRoot "*") -Recurse -Force -ErrorAction SilentlyContinue
+    }
     New-Item -ItemType Directory -Path $TempRoot -Force | Out-Null
     $env:TEMP = $TempRoot
     $env:TMP = $TempRoot
