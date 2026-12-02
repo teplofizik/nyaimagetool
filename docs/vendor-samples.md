@@ -81,7 +81,14 @@ search.
 
 - HP printer firmware from `archive.org/details/lj4700fw-46.035.3`
   (`*.rfu`) was checked: it is a PJL wrapper (`ESC%-12345X@PJL JOB`), not
-  `ibdl`. The `ibdl` magic is still unidentified in public samples.
+  `ibdl`. No `ibdl` sample found yet.
+- **Format spec found**: `theubusu/unixtract` `src/formats/bdl/{mod.rs,include.rs}`
+  documents the container: 4-byte `ibdl` magic, versions, `pkg_count`,
+  256-byte date/manufacturer/model/version/info strings, a `pkg_count` table of
+  `(u64 offset, u64 size)`, then packages with `ipkg` magic, 256-byte
+  version/manufacturer/name and a 276-byte entry table `(name[256], u64
+  offset, u64 size, u32 crc32)`. Data offsets are relative to the package.
+  A parser can be written and validated with a generated fixture.
 
 ### PX4 (`.px4`)
 
@@ -97,9 +104,14 @@ search.
 
 ### LXL (`LXL#`), NXP/Android NB0, Samsung TZAR
 
-- No public sample located yet. Search hints: LXL is an OpenWrt-based router
-  container, NB0 has no magic (extension/context only), TZAR needs the
-  `7F A5 54 41` signature confirmed.
+- **LXL spec found**: `openwrt/firmware-utils` `src/lxlfw.c` (Luxul firmware):
+  packed header `LXL#`, u32 version (0..3), u32 header length, v1 `flags` +
+  `board[16]`, v2 `release[4]`, v3 `blobs_offset`/`blobs_len`. The firmware
+  image starts at `hdr_len`; `blobs_offset` points at `D#` records
+  (`u16 type`, `u32 len`; type 1 = certificate, type 2 = signature). A parser
+  and a synthetic fixture are straightforward.
+- NB0 has no magic (extension/context only), TZAR needs the `7F A5 54 41`
+  signature confirmed.
 
 ## Search tools that worked
 
