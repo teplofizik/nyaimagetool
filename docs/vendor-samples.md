@@ -119,6 +119,18 @@ search.
 - NB0 has no magic (extension/context only), TZAR needs the `7F A5 54 41`
   signature confirmed.
 
+### D-Link cameras (MH01 / R95 / Salted__)
+
+- Samples exist on archive.org (`dlink-dcs-932l`, `D-Link_DCS-8300LHV2_1.07.B02_6b2c6`,
+  `D-Link_DCS-6100LHV2_*`, Product CD for DCS-930L), but they are not MH01:
+  `DCS8300LHV2Ax_FW107B02.bin` starts with `Salted__` (OpenSSL, salt
+  `297b555294b23871`, 3,051,536 bytes of ciphertext).
+- Tried all public delink passphrases (16 MH01 + 4 R95 + DAP-1610) with the
+  SHA256 and MD5 `EVP_BytesToKey` KDF and AES-128/256: none decrypts to a
+  known magic. The camera key for this family is not public.
+- `DCS-932L_REV_A/B` tarballs (38-50 MB) are the older uImage + LZMA
+  ROMFS/CPIO family from dose.0wnz.at, not an encrypted container.
+
 ## Search tools that worked
 
 - `archive.org/advancedsearch.php` (JSON) and the metadata API — best source of
