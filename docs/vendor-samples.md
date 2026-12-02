@@ -116,8 +116,14 @@ search.
 - Implementation: `NyaFsLuxul` (`image.lxl`) parses v0-v3 headers, exposes the
   payload as `image` and the `D#` certificate/signature blobs (synthetic v1/v3
   fixtures). A real Luxul download is still the field-validation target.
-- NB0 has no magic (extension/context only), TZAR needs the `7F A5 54 41`
-  signature confirmed.
+- **NB0 sample found**: `archive.org/details/ta-1025-recovery-tools` contains a
+  2 GB `PLE-3320-0-00WW-A02.zip` whose only member is
+  `PLE-3320-0-00WW-A02.nb0` (2,071,509,885 compressed / 4 GiB uncompressed).
+  Downloading 2 GB just for the header is wasteful; the format is implemented
+  from the CC0 spec, so a smaller Nokia `.nb0` would be enough for field
+  validation.
+- TZAR needs the `7F A5 54 41` signature confirmed (the TEEGRIS gist is a
+  different Samsung Trusted-Application container: 8-byte prefix + ELF).
 
 ### D-Link cameras (MH01 / R95 / Salted__)
 
