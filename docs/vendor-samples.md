@@ -116,14 +116,23 @@ search.
 - Implementation: `NyaFsLuxul` (`image.lxl`) parses v0-v3 headers, exposes the
   payload as `image` and the `D#` certificate/signature blobs (synthetic v1/v3
   fixtures). A real Luxul download is still the field-validation target.
-- **NB0 sample found**: `archive.org/details/ta-1025-recovery-tools` contains a
-  2 GB `PLE-3320-0-00WW-A02.zip` whose only member is
-  `PLE-3320-0-00WW-A02.nb0` (2,071,509,885 compressed / 4 GiB uncompressed).
-  Downloading 2 GB just for the header is wasteful; the format is implemented
-  from the CC0 spec, so a smaller Nokia `.nb0` would be enough for field
-  validation.
-- TZAR needs the `7F A5 54 41` signature confirmed (the TEEGRIS gist is a
-  different Samsung Trusted-Application container: 8-byte prefix + ELF).
+- **NB0 validated with a real file (header range-read)**: 
+  `archive.org/details/ta-1025-recovery-tools` -> `PLE-3320-0-00WW-A02.zip`
+  (2,071,509,010 B) holds a single `PLE-3320-0-00WW-A02.nb0` (4,817,871,623 B
+  uncompressed). Fetching only the first ZIP member block and inflating it gives
+  the 47-entry table: `*.mlf`, Qualcomm firehose/GPT/program XML, `tz`/`sbl1`/
+  `rpm` (duplicated), `splash`, `boot`, `system` (4.5 GB), `recovery`, `NON-HLOS`,
+  `*.img.ext4`, `md5.dat`, `NvDefinition.xml`. The last entry ends exactly at
+  4,817,871,623 and every record is contiguous, so the parser's
+  "last-entry-ends-at-EOF" gate matches real data. The file is never downloaded
+  in full; the 3 KB header fixture is used by the tests.
+- **TZAR confirmed**: magic `7F A5 54 41` (u32 LE `0x4154A57F`), header
+  `magic, flags=0x01000000, total_size, file_count`, then
+  `i32 name_len, i32 data_len, name+NUL, data`. Real sample:
+  `drivers/misc/tzdev/startup.tzar` in Samsung kernel trees (Exynos9820,
+  `ravindu644/samsung_exynos9820_stock`, 5,044,890 B) with 27 files; implemented
+  as `fs.tzar` in `NyaFsTeegris`. The TEEGRIS gist's `convert_teegris_tas.py` is
+  a different container (8-byte prefix + ELF Trusted Application).
 
 ### D-Link cameras (MH01 / R95 / Salted__)
 

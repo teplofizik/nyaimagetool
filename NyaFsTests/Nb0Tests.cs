@@ -79,6 +79,37 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Real_Ple3320_Table()
+        {
+            // First 3012 bytes (header + 47-entry table) of the real Nokia
+            // PLE-3320-0-00WW-A02.nb0; the data itself is not needed because
+            // offsets/sizes are checked against the declared file length.
+            var Table = System.IO.File.ReadAllBytes(
+                System.IO.Path.Combine("Fixtures", "nb0", "ple3320-table.bin"));
+            Assert.Equal(3012, Table.Length);
+
+            const long Total = 4817871623L;
+            var Firmware = Nb0Image.TryParse(Table, Total);
+            Assert.NotNull(Firmware);
+            Assert.Equal(47u, Firmware.Count);
+
+            Assert.Equal("PLE-3320-0-00WW-A02.mlf", Firmware.Entries[0].Name);
+            Assert.Equal(3012L, Firmware.Entries[0].Offset);
+            Assert.Equal("D1C-0-3320-prog_emmc_firehose_8937_lite.mbn", Firmware.Entries[1].Name);
+
+            long PreviousEnd = 4 + 47 * Nb0Image.EntrySize;
+            foreach (var Entry in Firmware.Entries)
+            {
+                Assert.Equal(PreviousEnd, Entry.Offset);
+                PreviousEnd += Entry.Size;
+            }
+            Assert.Equal(Total, PreviousEnd);
+
+            Assert.Equal("PLE-3320-0-00WW-A02.v2.md5", Firmware.Entries[46].Name);
+            Assert.Null(Nb0Image.TryParse(Table, Total - 1));
+        }
+
+        [Fact]
         public void Rejects_Random_And_Broken()
         {
             var Random = new byte[0x2000];

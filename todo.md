@@ -375,8 +375,9 @@ expected payoff.
   exposed as `lk.bin`; read-only. Synthetic header/payload tests.
 - [x] Nokia/FIH NB0 (`.nb0`) - DONE in public `NyaFsAndroid` (`image.nb0`): u32 entry count + 64-byte entries
   (lo/hi offset+size, name[48]); no magic, selected by `.nb0` extension and validated by the last-entry-ends-at-EOF rule.
-  Partitions exposed as lazy children. Spec: nb0-unpack `ksy/nb0.ksy` (CC0); synthetic fixtures only (the Nokia
-  PLE-3320 sample is a 2 GB ZIP). Read-only.
+  Partitions exposed as lazy children. Spec: nb0-unpack `ksy/nb0.ksy` (CC0). Real header validated by range
+  reading the 2 GB Nokia PLE-3320 ZIP: 47 contiguous entries ending exactly at 4 817 871 623 bytes (3 KB table
+  kept as a fixture). Read-only.
 - [x] Samsung/Android DHTB - DONE in public `NyaFsAndroid` (`image.dhtb`): 512-byte header (`DHTB`+v1, SHA-256 @8,
   payload size LE @0x30) + `ANDROID!` boot image at 0x200; SHA-256 verified, vendor trailer preserved/reported,
   payload exposed as `boot`. Validated on a real SM-T280 boot.img (14,065,684-byte payload, 660-byte trailer) and a
@@ -406,7 +407,11 @@ expected payoff.
   `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; nested `imgdata` and `tz`/`rpm`
   detection works. Validated on the Nexus 5 hhz20h bootloader.
 - [ ] Huawei boot image: magic `3C D6 1A CE`.
-- [ ] Samsung TZAR (`7F A5 54 41`, signature needs confirmation) and `.fls`.
+- [x] Samsung TEEGRIS TZAR - DONE in public `NyaFsTeegris` (`fs.tzar`): 16-byte header (`7F A5 54 41` magic,
+  flags, total size, file count) + `i32 name_len, i32 data_len, name+NUL, data` records; paths split into
+  directories, files read-only. Header guess confirmed on a real `startup.tzar` from a Samsung Exynos9820 kernel
+  tree (27 TEE libs/TAs, 5 044 890 B); export verified by SHA-256. Tests `TzarTests.cs`; read-only.
+  Still open: `.fls` (Samsung legacy flash file) needs a sample.
 - [x] BDL firmware package (`ibdl`) - DONE in public `NyaFsBdl` (`image.bdl`): 2345-byte header, `ipkg` packages,
   276-byte entries with package-relative offsets, files exposed as lazy children. Spec: `theubusu/unixtract`
   `src/formats/bdl`; synthetic fixtures only. Read-only.
