@@ -1,0 +1,111 @@
+# Old phone firmware formats (Sony Ericsson / Motorola / Nokia)
+
+Exploration notes from 2026-12-03. Real samples were found for Sony Ericsson
+and Motorola; Nokia `.nbu` samples were not found. None of these formats has a
+public parser/spec comparable to the camera vendors, so this is research only.
+
+## Sony Ericsson (A1 platform, e.g. K750)
+
+Sample: `archive.org/details/k750i_r1ca021_red49_vodafone`
+(`k750i_r1ca021_red49_vodafone.zip`, 30 MB) contains a full service package:
+
+```
+main/K750_R1CA021_MAIN_EU_2_CL_RED49.mbn      18 179 251 B  (main firmware)
+fs/K750_R1CA021_FS_VFE_1_RED49.fbn             5 245 533 B  (filesystem image)
+restore/R1CA021_CXC1250035_EU_2_CL                263 076 B  (restore image)
+custpacks/VFE_*/*.zip                          ~2-4 MB each (operator content)
+```
+
+All three binaries share the same header (little-endian):
+
+```
+0x00  u16 0xBABE ("BABE")   0x02 u16 0x0003 (version)
+0x04  u32 0 / 0x60          (differs for the restore image)
+0x08  u32 0x00100000        (1 MiB, load/section size?)
+0x0C  u32 0x20              (32)
+0x10  u32 0x31 / 0xDEFE     (entry or id)
+0x14  u32 0xC1              (193)
+...   0xFF padding up to 0x224
+0x224 payload (raw ARM flash image)
+```
+
+Inside the payload, around 0x4E6 (MBN) / 0x3CB (restore), there is a plain-text
+**DOSE configuration** block:
+
+```
+DOSE Configuration
+krn/phys_mem/RAM/1=base:0x4c000000 size:8M
+krn/log_mem/RAM=base:0x4c000000 size:8M mapping_type:SASE
+krn/log_mem/NOR_SASE=base:0x44000000 size:32M mapping_type:SASE
+krn/region/rw=base:0x4c000000 size:0x740000 ...
+fam/exec/code1=base:0x44000000 size:0x1800000
+semcfs/seg0=start:0x45400000 last:0x45EFFFFF blockSize:1024 type:1
+```
+
+`semcfs` is Sony Ericsson's flash filesystem; the `.fbn` is its raw image. No
+public reader was found (`Operation SE` docs cover flashing tools only,
+`farid1991/patch-se` patches `.vkp`, not images).
+
+## Motorola SBF (RSD Lite "Super File")
+
+Samples:
+
+- `archive.org/details/droid-1-firmwares` — 530 MB ZIP with 7 A855 SBFs,
+  134-151 MB each (`VZW_A855_*_SW_UPDATE.sbf`).
+- `archive.org/details/espoo-u-46.05.40-i-mod-2013-08-13.sbf` — RIZR Z8,
+  ZIP 31 MB -> `ESPOO_U_46.05.40I_mod_2013-08-13.sbf` (69 591 043 B).
+- `archive.org/details/random-shx` — 362 KB SHX sample (not inspected).
+
+SBF is **not** S-records despite the name. Header layout observed in both
+samples:
+
+```
+0x000  "Multi-Interface" + zeros (64 bytes)
+0x100  "3.50"            (format version)
+0x120  "2.00"
+0x140  build date string ("Tue August 13 11:35:21 2013")
+0x1C0  "Multi-Interface Super File CSF"
+0x2C0  section table (entries look like u32 id/address/size/flags + CRC,
+       e.g. `0e 00 00 ff 03 23 00 00 ...`)
+0x6D0  raw ARM code (bootloader), then binary sections
+```
+
+No public spec/parser found (`lpcwiki` returns 403 to this host, `grep.app`
+has no hits for "Multi-Interface Super File", PyPI `sbf-parser`/`pysbf` are for
+Septentrio GNSS SBF, not Motorola).
+
+## Nokia NBU / NFB / NFC
+
+Backup/firmware container; the only public implementation is
+`jdsn/nbuexplorer` (C#, Windows). Parsing outline from its source
+(`FormMain.OpenFile.cs`):
+
+```
+0x00  header
+0x14  u64 offset -> seek to the metadata block
+      +0x14  Nokia datetime, IMEI, model, firmware, language
+      +0x14  u32 part count, then parts (position/length/count)
+```
+
+No `.nbu` sample found on archive.org (`nokia-phone-firmwares` is a single
+24 GB ZIP). Nokia firmware for DCT4/BB5 is usually distributed as
+`*.exe` self-extractors or `.dct`/`.bin` blobs with vendor loaders.
+
+## Next steps
+
+1. **Nokia NBU** looks the most tractable (format documented in nbuexplorer
+   source) — needs one real `.nbu` (ask on forums / archive.org uploads).
+2. **Motorola SBF**: reverse the section table at ~0x2C0 against 2-3 samples
+   (the header is small and the sections are plain binary).
+3. **Sony Ericsson MBN/FBN**: expose the DOSE configuration text at least;
+   `semcfs` needs reverse engineering.
+
+## References
+
+- `jdsn/nbuexplorer` — NBU/NFB/NFC parser (C#).
+- `farid1991/patch-se` — Sony Ericsson `.vkp` patches.
+- `https://operationse.github.io/` — Sony Ericsson flashing/modding docs.
+- `https://firmware.center/firmware/Sony-Ericsson/` — more SE service packages.
+- `https://archive.org/details/k750i_r1ca021_red49_vodafone`,
+  `https://archive.org/details/droid-1-firmwares`,
+  `https://archive.org/details/espoo-u-46.05.40-i-mod-2013-08-13.sbf`.

@@ -35,6 +35,7 @@ Formats:
   [ntfs.md](ntfs.md), [hfs.md](hfs.md), [cpm.md](cpm.md), [dmk.md](dmk.md), [trsdos.md](trsdos.md), [coco.md](coco.md), [imd.md](imd.md), [woz.md](woz.md), [scp.md](scp.md), [mfs.md](mfs.md), [diskcopy42.md](diskcopy42.md), [stuffit.md](stuffit.md), [v6.md](v6.md), [cbm.md](cbm.md), [adf.md](adf.md), [atari.md](atari.md), [prodos.md](prodos.md), [erofs.md](erofs.md), [exfat.md](exfat.md),
   [cimg.md](cimg.md)
 - [keys.md](keys.md) - signing keys and KeyStore
+- [old-phones.md](old-phones.md) - Sony Ericsson / Motorola / Nokia firmware research (samples and headers)
 - [archive.md](archive.md) - `archive` command and registered archive formats
 - [identity.md](identity.md) - users/groups inside filesystems
 
