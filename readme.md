@@ -80,7 +80,8 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 41. BDL firmware package (`image.bdl`: `ibdl` container, `ipkg` packages, files as lazy children; read-only).
 42. Nokia/FIH `.nb0` firmware (`image.nb0`: entry table, partitions as lazy children; read-only).
 43. Reolink/Swann `.pak` firmware (`image.pak`: 32/64-bit section table + MTD parts, sections as lazy children, CRC32; read-only).
-44. INSTAR BNEG firmware (`image.bneg`: 20-byte header, `kernel` + `rootfs` as lazy children; read-only).
+44. INSTAR BNEG firmware (`image.bneg`: 20-byte header, `kernel` + `rootfs` as lazy children) and
+    `update.pkg` (`archive.instar-pkg`: ZIP with permuted `PK\x03\x07`/`PK\x01\x08`/`PK\x05\x09` signatures + trailer; read-only).
 45. Anjvision/Anjoy firmware (`image.anjoy`: `ANJOY888` header, uImage kernel + SquashFS rootfs as lazy children, kernel CRC32 verified; read-only).
 
 ## Supported filesystems

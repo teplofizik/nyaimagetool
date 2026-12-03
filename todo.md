@@ -441,7 +441,9 @@ expected payoff.
   (`BNEG`, major/minor 1.1, kernel/rootfs lengths), children `kernel`/`rootfs`.
   Real IN-2905 v2 sample: kernel = ZIP with `linux.bin` (bFLT), rootfs = big-endian
   ROMFS (115 entries). Spec: binaryanalysis-ng `instar_bneg.ksy` (MIT); tests
-  `BnegTests.cs`; read-only. Newer `update.pkg` (ZIP-like, `PK\x03\x07`) not done.
+  `BnegTests.cs`; read-only. Newer `update.pkg` is also done: `archive.instar-pkg`
+  restores permuted `PK\x03\x07`/`PK\x01\x08`/`PK\x05\x09` signatures, drops the 128-byte
+  trailer and reuses the ZIP reader (real IN-8015 sample, 368 files, `InstarPkgTests`).
 - [ ] Milbeaut (Fujitsu): magic `MILBEAUT`.
 - [ ] Sunplus burn file: magic `SUNP BURN FILE\0\0`.
 - [ ] Zcomax: magic `firm` (`66 69 72 6D`).

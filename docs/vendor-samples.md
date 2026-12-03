@@ -189,8 +189,10 @@ HP/Samsung probes above).
   `private/vendor-raw/instar-in2905v2-57.35.2.59.bin`.
 - Newer cameras (IN-8015 etc.) ship `update.pkg`: a ZIP variant whose local headers
   use `PK\x03\x07`, 420 entries, no `PK\x05\x06` EOCD (custom trader). Sample
-  `IN-8015_FW_4.1.2.48_WebUI_3.3.(378)_update.zip` (9.1 MB). Not implemented yet;
-  a real `BNEG` was enough for the `image.bneg` task.
+  `IN-8015_FW_4.1.2.48_WebUI_3.3.(378)_update.zip` (9.1 MB). Implemented as
+  `archive.instar-pkg` (`InstarPkgArchivePlugin`): permuted local/central/EOCD
+  signatures + 128-byte trailer, 368 files; corpus
+  `private/vendor-raw/instar-in8015-update.pkg`.
 
 ### Anjvision / Anjoy (`ANJOY888`)
 
