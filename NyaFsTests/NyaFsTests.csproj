@@ -34,6 +34,7 @@
     <ProjectReference Include="..\Plugins\NyaFsWdNas\NyaFsWdNas.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNand\NyaFsNand.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsMcuImage\NyaFsMcuImage.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsWhatsMiner\NyaFsWhatsMiner.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsUboot\NyaFsUboot.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTvip\NyaFsTvip.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsFiles\NyaFsFiles.csproj" />
