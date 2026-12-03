@@ -107,7 +107,7 @@ namespace NyaFsAndroid
                     Entry.Offset, Entry.Size, null,
                     CompressionType.IH_COMP_NONE, null,
                     $"NB0 partition {Entry.Name}", null,
-                    false, false, ChildStore(Image, Entry.Offset, Entry.Size)));
+                    false, false, Image.Window(Entry.Offset, Entry.Size, "")));
             }
 
             return Result.ToArray();
@@ -135,23 +135,6 @@ namespace NyaFsAndroid
                 return null;
 
             return $"Nokia NB0 firmware ({Firmware.Entries.Length} partitions)";
-        }
-
-        /// <summary>
-        /// Child view as a store window: memory-backed <c>Image.Window</c> keeps the parent
-        /// array as <c>Raw</c>, and byte[]-based readers would read from its start instead of
-        /// the partition offset. A store window has Offset 0 and materializes the right slice.
-        /// </summary>
-        private static ImageData ChildStore(ImageData Image, long Offset, long Length)
-        {
-            try
-            {
-                return new ImageData(Image.ToStore(), Offset, Length, "");
-            }
-            catch
-            {
-                return Image.Window(Offset, Length, "");
-            }
         }
 
         private static string Sanitize(string Value)

@@ -112,7 +112,7 @@ namespace NyaFsPak
                     Section.Offset, Section.Length, null,
                     CompressionType.IH_COMP_NONE, null,
                     Description, null,
-                    false, false, ChildStore(Image, Section.Offset, Section.Length)));
+                    false, false, Image.Window(Section.Offset, Section.Length, "")));
             }
 
             return Result.ToArray();
@@ -160,25 +160,6 @@ namespace NyaFsPak
                     Used++;
 
             return $"Reolink/Swann PAK firmware ({Used} sections, {(Firmware.Is64 ? 64 : 32)}-bit)";
-        }
-
-        /// <summary>
-        /// Child view as a store window: a memory-backed <c>Image.Window</c> keeps the
-        /// parent array as <c>Raw</c> (with a separate Offset), which byte[]-based readers
-        /// (kernel/filesystem) would read from the wrong place. A store window always has
-        /// Offset 0 and materializes the correct slice on demand.
-        /// </summary>
-        private static ImageData ChildStore(ImageData Image, long Offset, long Length)
-        {
-            try
-            {
-                var Store = Image.ToStore();
-                return new ImageData(Store, Offset, Length, "");
-            }
-            catch
-            {
-                return Image.Window(Offset, Length, "");
-            }
         }
 
         private static string Sanitize(string Value)
