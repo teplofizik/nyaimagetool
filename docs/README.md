@@ -25,6 +25,7 @@ Verification:
 
 - [hash.md](hash.md) - `hash`/`hash verify` for images, files and rootfs contents
 - [remove.md](remove.md) - `remove` for host-side cleanup of test artefacts
+- [analyze.md](analyze.md) - `inspect --analyze` (entropy/strings/magic)
 
 Formats:
 
