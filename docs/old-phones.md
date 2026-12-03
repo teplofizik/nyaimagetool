@@ -51,6 +51,18 @@ Windows.
 
 - `main2raw` converts BABE to raw and validates our block walk: K750 FS = 81 blocks
   from `0x45400000`, K800 FS = 233 blocks from `0x45E00000`.
+- **Working recipe (confirmed):**
+  - K750 / W800 (DB2010, FS v23): `SEFSTool.exe <file.fbn> [dest]` — the **2007
+    `SEFSTool.exe` is v1.1 and takes the FBN directly, no `main2raw`. It wrote
+    `FSbloks.bin` (normalized blocks), `debug.txt` (partition table) and extracted
+    **395 files (4.33 MB)** from the K750 R1CA021 FBN into partitions `\` (FAT16,
+    41.6 MB), `ifs`, `system`, `smsdata` (FAT12). Pass an explicit destination to
+    avoid the `I/O error 53` on the default path.
+  - K800 / K790 / K610 / W810 / W550 / W850 / W900 (DB2020, FS v26):
+    `main2raw.exe <file.fbn> [512 for W550/W900]`, then `SEFStool4.exe <file.raw>`.
+  - `Babe2Raw` mentioned in old tutorials is an alternative to `main2raw` (same
+    role); the copy in `14_SEFStool.rar` is `main2raw.exe` v2.1.
+
 - `SEFStool4` parses the FS layer. K800 R8BF003 (FS v26): two segments (32 + 64 MB),
   mount table at fs_block 2, partition type `0x04` = **FAT16**, boot sector at
   `fs_info = 0x2E00`; it wrote a normalized 96 MB image and extracted 428 files
