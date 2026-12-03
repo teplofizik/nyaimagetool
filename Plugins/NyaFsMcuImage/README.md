@@ -27,3 +27,7 @@ extract firmware.uf2 firmware.bin out.bin
 inspect app.hex
 load app.hex all ihex
 ```
+
+## Samples
+
+- Any RP2040 `.uf2` (e.g. MicroPython releases) or Intel HEX file; synthetic tests in `NyaFsTests/McuImageTests.cs`.

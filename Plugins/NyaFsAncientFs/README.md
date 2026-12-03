@@ -212,3 +212,7 @@ The plugin is read-only for arbitrary images. `store` can rebuild a fresh
 standard `ibm-3740` image (77T/26S/128B, 1 KiB blocks) from a flat root tree.
 `FsType` stays `Unknown` at the core level; the loaded filesystem is identified
 by the plugin format `cpm`.
+
+## Samples
+
+- Validation disks: cpmtools test image `CPM QC.dmk` (CP/M), TRS-80/CoCo dumps (e.g. `Robert Rhythm`), ImageDisk `DISKUTIL IMPORTANT.imd`, WOZ/SCP ProDOS images. Each format has its own test (`DmkCpmTests`, `CocoDosTests`, `WozTests`, `ScpTests`, ...).

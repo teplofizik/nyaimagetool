@@ -29,3 +29,7 @@ size. Read-only.
 Validated with synthetic v1/v3 fixtures (payload + certificate + signature);
 no vendor image is in the corpus yet — Luxul support downloads are the next
 target.
+
+## Samples
+
+- Spec: https://github.com/openwrt/firmware-utils (`src/lxlfw.c`). No public LXL download found - synthetic v1/v3 fixtures in `NyaFsTests/LxlTests.cs`.

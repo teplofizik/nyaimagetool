@@ -27,3 +27,7 @@ signatures are not verified or regenerated.
 Validated on the libreboot 20241206 `x200_4mb` SeaBIOS ROM (4 MiB, 26
 components including `fallback/romstage`, `fallback/ramstage`,
 `fallback/payload` and `bootblock`) and on synthetic fixtures.
+
+## Samples
+
+- Libreboot 20241206 x200_4mb ROM: https://libreboot.org/download.html. Tests: `CbfsTests`.

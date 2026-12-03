@@ -48,3 +48,7 @@ TVIP rootfs images use a CramFS variant with 16-byte inodes: the 32-bit word at
 inode +8 stores `padded_name_length << 6` and the offset is a separate u32 at
 inode +12 (in 4-byte units). `CramFsReader` auto-detects this layout by probing
 the root inode, and `CramFsBuilder` can write it (`Fs.CramFsWideInodes`).
+
+## Samples
+
+- Vendor sample `tvip_firmware.bin` (TVIP set-top box). Tests: `TvipTests`.

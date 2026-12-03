@@ -29,3 +29,7 @@ ls /web
 ```
 
 See `FORMAT.md`.
+
+## Samples
+
+- Spec: BANG `minifs`; vendor samples: Archer C6 v4, RE450, TL-WA850RE. Tests: `TpLinkMinifsTests`.

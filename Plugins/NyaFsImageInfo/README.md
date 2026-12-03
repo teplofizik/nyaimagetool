@@ -26,3 +26,7 @@ non-fatal EXIF problem still reports the image metadata.
 
 Validated with small JPEG/GIF/PNG/BMP/TIFF/WebP/AVIF fixtures and synthetic
 truncated inputs.
+
+## Samples
+
+- No vendor samples needed: fixtures are generated in `NyaFsTests/Fixtures/images/*` (JPEG/PNG/GIF/BMP/TIFF/WebP/AVIF). Tests: `ImageInfoTests`.

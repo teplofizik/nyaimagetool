@@ -31,3 +31,7 @@ ls /rc_filesys/doc
 ```
 
 See `FORMAT.md`.
+
+## Samples
+
+- Samples: TP-Link `wr543gv2-en-up.bin` and Linksys `vxworks_killer_g_v06.bin` (vendor downloads). Tests: `VxWorksTests`.

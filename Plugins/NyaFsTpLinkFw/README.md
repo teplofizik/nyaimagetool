@@ -38,3 +38,7 @@ Reference: OpenWrt `firmware-utils` (`mktplinkfw.c`, `mktplinkfw2.c`) and
 https://github.com/xdarklight/mktplinkfw3 (header layout description).
 
 See `FORMAT.md`.
+
+## Samples
+
+- Header spec/tool: https://github.com/xdarklight/mktplinkfw3 (OpenWrt firmware-utils). Real sample: Archer C7 v2 OpenWrt factory image (LZMA kernel + SquashFS). Tests: `TpLinkFwTests`.

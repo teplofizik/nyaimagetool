@@ -74,3 +74,7 @@ authoritative.
 
 The same repository also holds `Speedport_Plus_1` (`09022001.*.img`, 18 images)
 and `Speedport_Plus_2` (`*.pkgtb`, a different, RDK-based format).
+
+## Samples
+
+- Real images: https://github.com/k-marios/Gr_ISP_Router_Firmware - `Cosmote/Sercomm/Speedport_W_724V_Type_Ci/09071601.00.033A.img`; format reference: https://github.com/Psychotropos/sercomm_fwutils. Corpus sample: `private/vendor-raw/sercomm-w724v-typec.img`. Tests: `SercommTests`.

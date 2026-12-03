@@ -117,3 +117,7 @@ Writing raw (OOB/ECC) dumps back is intentionally not supported: the vendor ECC
   Amlogic Meson NAND driver), `nandinfo` reports the count as unknown instead of
   guessing.
 - YAFFS1/YAFFS2 need the spare area for their tags; it is not reconstructed here.
+
+## Samples
+
+- Raw NAND dumps with OOB/ECC from vendor devices (geometry notes in `AGENTS.md`); tests are synthetic: `NyaFsTests/NandTests.cs`, `NandPlanTests.cs`.

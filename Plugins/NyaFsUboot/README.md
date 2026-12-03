@@ -81,3 +81,7 @@ bootcmd=run boot
 Redundant images use two sectors of `region size` bytes; each sector has its own
 CRC and flags. The loader recognises `crc32` with the standard reflected CRC32
 polynomial (`0xEDB88320`), i.e. the same value as `crc32(0, data, len)` in U-Boot.
+
+## Samples
+
+- FIT/uImage samples from OpenWrt images and board SDKs; corpus FIT images. Tests: `UbootFormatTests`, `UbootEnvImageTests`, `FitSignerTests`.

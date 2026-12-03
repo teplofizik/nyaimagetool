@@ -76,3 +76,7 @@ DI-1750/DI-2630/DI-3660, `DLK6` for DIR-140L/640L/506L/510L, the old
 
 The inventory is reproducible with `tools/dlink_survey.py` (listings plus 64 KiB
 `Range` requests, one request per second).
+
+## Samples
+
+- D-Link firmware server `support.d-link.ru/pub/Router` (survey in `SURVEY.md`); reference keys/formats: https://github.com/devttys0/delink and https://dose.0wnz.at/ipcams/. Corpus: `private/vendor-raw/dlk6-*`, `bdco-*`; tests: `DLinkTests`, `DlkTests`, `BdcoTests`, `DLinkSeamaFpkgTests`.

@@ -28,3 +28,7 @@ The decompressed payload is written to `firmware.yaml.blobs/<sha256>`
 (`layout export` cannot rebuild the container; BCL1 is read-only).
 
 See `FORMAT.md`.
+
+## Samples
+
+- SJCAM `SJCAM001.bin` (BCL1) from https://github.com/keowu/sjcam. Tests: `SjcamsTests`.

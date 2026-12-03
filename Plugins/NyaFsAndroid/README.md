@@ -112,3 +112,7 @@ expands it and then shows the logical partitions.
   (the current `load` pipeline has no PNG reader).
 
 See `FORMAT.md`.
+
+## Samples
+
+- DHTB: real SM-T280 `boot.img` (fw atlas on archive.org); PAC: `archive.org/details/flyiq436files` (`IQ436_SW_20140315_SW10_FLY.pac`); Nexus 5 bootloader/imgdata dumps; AOSP full/delta OTA payloads (`private/vendor-raw/ota-*-payload.bin`). Tests: `DhtbTests`, `PacTests`, `BootldrTests`, `AndroidOtaTests`, ...

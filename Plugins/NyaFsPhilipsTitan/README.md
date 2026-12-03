@@ -48,3 +48,7 @@ their target partitions but remain encrypted.
 - https://github.com/theubusu/unixtract (VER40 decryption; not included here)
 
 See `FORMAT.md`.
+
+## Samples
+
+- Real TV package: Philips `PH_2K25_ALL_EU_NT72690_..._upgrade.pkg` (vendor support). Format reference: https://github.com/abbguslof/philips-titanos-tools. Tests: `PhilipsTitanTests`.

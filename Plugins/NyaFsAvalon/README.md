@@ -20,3 +20,7 @@ ls
 
 Writing preserves the original header metadata and refreshes the payload length,
 payload CRC32 and, for AUP v2, the header CRC32.
+
+## Samples
+
+- Reference extractor: https://github.com/HashSource/avalon_upgrade_package_extract. Synthetic fixtures in `NyaFsTests/AvalonTests.cs` (payload is vendor-opaque).

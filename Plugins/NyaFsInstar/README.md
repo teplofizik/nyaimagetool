@@ -20,3 +20,7 @@ archive/ROMFS plugins handle those once extracted.
 The newer INSTAR cameras use a different `update.pkg` (ZIP-like) container.
 
 See [FORMAT.md](FORMAT.md).
+
+## Samples
+
+- Downloads: `https://wiki.instar.com/en/Downloads/...`, direct files under `https://wiki.instar.com/dl/<MODEL>/` (e.g. `IN-2905/Firmware_57_35_2_59.bin`). Corpus sample: `private/vendor-raw/instar-in2905v2-57.35.2.59.bin`. Tests: `BnegTests`. Newer cameras use `update.pkg` (ZIP variant with `PK\x03\x07`), not implemented yet.

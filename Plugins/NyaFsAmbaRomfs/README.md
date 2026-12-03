@@ -38,3 +38,7 @@ ls /
 - Ambarella A7/A9 firmware `rom_fw` / DSP uCode partitions
 
 See `FORMAT.md`.
+
+## Samples
+
+- Comes inside vendor firmware: Z-CAM E1 (`F:\TEMP\E1Fw.bin`) and FiMi A3/X8 (`firmware.bin`); standalone fixture in `NyaFsTests/AmbaRomfsTests.cs`.

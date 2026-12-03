@@ -42,3 +42,7 @@ Read-only.
 
 Validated with synthetic packages (two files, one `ipkg`); no vendor sample in
 the corpus yet. Layout source: `theubusu/unixtract` `src/formats/bdl` (MIT).
+
+## Samples
+
+- Spec: https://github.com/theubusu/unixtract (`src/formats/bdl`). No public `.bdl` sample found - synthetic fixtures in `NyaFsTests/BdlTests.cs`.

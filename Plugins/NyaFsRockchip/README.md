@@ -43,3 +43,7 @@ release 2014-03-05, four entries, CRC ok.
 over heuristic layout plugins, otherwise an RKFW image whose header embeds an
 `mtdparts=` string can be mistaken for a raw SPI flash dump (the loader itself
 starts with `BOOT`, not `RKFW`, so the magic is only at offset 0).
+
+## Samples
+
+- RKFW sample `rk976-rk3188-test.img` (archive.org); its `MiniLoaderAll.bin` is the RKBoot sample. Spec: https://github.com/rockchip-linux/rkdeveloptool (`RKBoot.h/.cpp`, `crc.cpp`). Tests: `RockchipTests`, `RkbootTests`.

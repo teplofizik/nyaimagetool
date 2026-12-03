@@ -32,3 +32,7 @@ Reference dumps: https://github.com/themactep/ipc-firmware
 - Old SquashFS variants (1.x/2.x/3.x, the LZMA `qshs` magic used by DD-WRT/BCM47xx, and big-endian `sqsh`) are exposed as Unknown partitions; only SquashFS 4.0 little-endian is read.
 - The writer keeps the declared slots: a rebuilt partition must fit; no layout resizing.
 - NAND/UBI variants of the same cameras are not covered by this plugin.
+
+## Samples
+
+- IPC SPI-NOR dumps: https://github.com/themactep/ipc-firmware, Thingino releases, `5SeanSean/team-Sean-fw` (DCS-8000LH). Tests: `FlashLayoutTests`, `TpLinkDumpTests`.

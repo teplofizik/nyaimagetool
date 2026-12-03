@@ -50,3 +50,7 @@ wrappers are not handled here.
   constraints.
 
 See `FORMAT.md`.
+
+## Samples
+
+- Reference tools: https://github.com/ma1co/fwtool.py and https://github.com/nicolvus/a6000-fw-decomp. Fixtures: `NyaFsTests/Fixtures/sony`, corpus `sony/*`. Tests: `SonyTests`.

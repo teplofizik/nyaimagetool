@@ -37,3 +37,7 @@ the declared image sizes. Read-only; the manifest itself is never rebuilt.
 
 Validated on `modalai_voxl2-io_default.px4` from PX4-Autopilot v1.18.0
 (40,688-byte image, 55,210-byte parameter XML).
+
+## Samples
+
+- `.px4` assets in PX4 releases: https://github.com/PX4/PX4-Autopilot/releases (e.g. v1.18.0 `modalai_voxl2-io_default.px4`). Tests: `Px4Tests`.

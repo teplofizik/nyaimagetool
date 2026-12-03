@@ -29,3 +29,7 @@ the plugin has no child images.
 
 Validated on a real 8 KiB `vbmeta.img` (AVB 1.0, `SHA256_RSA4096`, 3 chain,
 6 property, 4 hash and 4 hashtree descriptors) and synthetic fixtures.
+
+## Samples
+
+- Real Android 11 vbmeta: `private/vendor-raw/vbmeta-small.img`; any AOSP factory image also contains vbmeta. Tests: `AvbTests`.

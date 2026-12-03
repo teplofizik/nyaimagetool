@@ -46,3 +46,7 @@ burn image is detected after decompression.
   recognized but not expanded.
 
 See `FORMAT.md`.
+
+## Samples
+
+- Armbian OneCloud (S805) SD burn image (armbian.com archives) and the AM1130 encrypted vendor package; corpus `private/vendor-raw/amlogic-burn-test.img`. Tests: `AmlogicBurnTests`.

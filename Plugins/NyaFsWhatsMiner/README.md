@@ -20,3 +20,7 @@ The model payloads are vendor-packed (encrypted/compressed); the plugin does
 not decrypt them.  Use `inspect <file> --analyze` on a child to look inside.
 
 The original `.bin` is never modified; `store` passes it through unchanged.
+
+## Samples
+
+- References: https://github.com/mekas17/whatsminer-fw, https://github.com/Hitsxx/Whatsminer, https://github.com/zurylostboys/WhatsMiner-firmware, https://github.com/skot/whatsminer-test-image. Corpus sample: `private/vendor-raw/Whatsminer_m2x_m3x_m5x_02_2024.bin`. Tests: `WhatsMinerTests`.

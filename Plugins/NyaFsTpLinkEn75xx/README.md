@@ -26,3 +26,7 @@ load.sub VX230v.bin rootfs
 ```
 
 See `FORMAT.md`.
+
+## Samples
+
+- TP-Link ISP GPON/DSL images (VC220/XC220/VX230v) from TP-Link ISP support. Tests: `TpLinkEn75xxTests`.

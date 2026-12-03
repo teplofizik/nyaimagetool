@@ -48,3 +48,7 @@ is read-only.
   (including one in the regression corpus).
 - Both the unpadded (`0x3E0`) and 0x400-aligned data layouts are accepted; the
   file size selects the right one.
+
+## Samples
+
+- Fullhan SDK recovery ROM: https://github.com/pavliha/fh8852v201-dump (`P05H_recovery.rom`). Tests: `HufhTests`.

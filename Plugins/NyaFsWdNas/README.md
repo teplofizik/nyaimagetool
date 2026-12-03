@@ -13,3 +13,7 @@ inner `image.squashfs`.
 Writing preserves the header/extraction metadata and refreshes offsets, lengths,
 XOR checksums and the main-header checksum. The original file is returned
 byte-for-byte when nothing is dirty.
+
+## Samples
+
+- WD MyCloud firmware from WD support; format reference: https://github.com/michaelroland/wdnas-firmware-modding. Tests: `WdNasTests`.

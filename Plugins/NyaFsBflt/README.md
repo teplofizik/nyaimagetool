@@ -30,3 +30,7 @@ build date.
 
 Validated on real Foscam FI8908W firmware (plain and gzip bFLT executables,
 version 4) and synthetic fixtures.
+
+## Samples
+
+- Foscam FI8908W uClinux executables (plain and gzip) from the vendor firmware dumps (dose.0wnz.at). Tests: `BfltTests`.

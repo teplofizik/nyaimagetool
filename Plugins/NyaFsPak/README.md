@@ -14,3 +14,7 @@ load.sub <file> fs
 ```
 
 See [FORMAT.md](FORMAT.md) for the header layout.
+
+## Samples
+
+- Format spec: `pakler` 0.2.0 (MIT) and `reolinkfw`; firmware index with download URLs: https://github.com/AT0myks/reolink-fw-archive (`pak_info.json`). Corpus sample: `private/vendor-raw/reolink-d400-136-20121001.pak`. Tests: `PakTests`.
