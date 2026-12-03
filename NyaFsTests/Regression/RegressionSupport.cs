@@ -92,6 +92,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsInstar.NyaFsBnegPlugin());
                 proc.Plugins.Load(new NyaFsAnjoy.NyaFsAnjoyPlugin());
                 proc.Plugins.Load(new NyaFsParrot.PlfFilesystemPlugin());
+                proc.Plugins.Load(new NyaFsSonyEricsson.NyaFsBabePlugin());
                 proc.Plugins.Load(new NyaFsTeegris.TzarFilesystemPlugin());
                 proc.Plugins.Load(new NyaFsSwupdate.NyaFsSwupdateCompositeImagePlugin());
                 proc.Plugins.Load(new NyaFsAvalon.NyaFsAvalonCompositeImagePlugin());

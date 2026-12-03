@@ -42,9 +42,15 @@ fam/exec/code1=base:0x44000000 size:0x1800000
 semcfs/seg0=start:0x45400000 last:0x45EFFFFF blockSize:1024 type:1
 ```
 
-`semcfs` is Sony Ericsson's flash filesystem; the `.fbn` is its raw image. No
-public reader was found (`Operation SE` docs cover flashing tools only,
-`farid1991/patch-se` patches `.vkp`, not images).
+`semcfs` is Sony Ericsson's flash filesystem; the `.fbn` is its raw image.
+
+**Implemented**: `image.babe` (`NyaFsSonyEricsson`) parses the BABE header and
+exposes the blocks (`blk_<address>`) using the open `farid1991/seftool`
+`src/emp/v3/babe.{c,h}` (GPL-2.0): K750 main = 285 blocks at `0x44020000`,
+FS = 81 blocks at `0x45400000`, restore = 4 blocks. The filesystem itself
+(semcfs) is still not parsed: the FAR plugin `d4rkmen/PhoneFS` works over OBEX
+(talks to the phone), and the standalone `SEFStool` + `main2raw` extractor is
+closed-source.
 
 ## Motorola SBF (RSD Lite "Super File")
 

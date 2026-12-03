@@ -84,6 +84,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
     `update.pkg` (`archive.instar-pkg`: ZIP with permuted `PK\x03\x07`/`PK\x01\x08`/`PK\x05\x09` signatures + trailer; read-only).
 45. Anjvision/Anjoy firmware (`image.anjoy`: `ANJOY888` header, uImage kernel + SquashFS rootfs as lazy children, kernel CRC32 verified; read-only).
 46. Parrot PLF firmware (`fs.plf`: `PLF!` entries as a read-only filesystem, partitions as `part_*` files).
+47. Sony Ericsson BABE firmware (`image.babe`: `.mbn`/`.fbn` blocks as `blk_<address>`; read-only).
 
 ## Supported filesystems
 Supported at now:

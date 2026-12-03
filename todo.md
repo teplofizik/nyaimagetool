@@ -497,3 +497,10 @@ containers unless a concrete device needs them.
 - `doc/firmware-test-notes.md` (router/camera firmware -> formats, including
   SEAMA/D-Link, bFLT/Foscam, Amba/ROMFS, MemFS).
 - MiniFS samples: RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808.
+
+## Old phones
+
+- [x] Sony Ericsson BABE (`.mbn`/`.fbn`) - DONE in public `NyaFsSonyEricsson` (`image.babe`):
+  header `BA BE`/`0xBEBA`, version 2-4, block table with load addresses; K750 samples
+  (285/81/4 blocks), spec `farid1991/seftool` (GPL-2.0). Tests `BabeTests`.
+  semcfs inside `.fbn` is not parsed yet (FAR PhoneFS = OBEX; SEFStool/main2raw closed).

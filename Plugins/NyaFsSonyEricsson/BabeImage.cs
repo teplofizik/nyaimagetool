@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+
+namespace NyaFsSonyEricsson
+{
+    /// <summary>
+    /// Sony Ericsson "BABE" firmware container (A1/A2 platforms, `.mbn`/`.fbn`).
+    ///
+    /// Little-endian header (0x380 bytes for version 3/4):
+    ///   u16 sig = 0xBEBA ("BA BE"), u8 unk, u8 version (2..4)
+    ///   u32 color (0 = red, 0x60 = brown), u32 platform, u32 z1, u32 cid, u32 clr
+    ///   u32 f0[9], u8 certplace[488], prologue fields, hash1[128], flags,
+    ///   payloadstart, payloadsize1 (block count), payloadsize2, flags2, hash2[128]
+    ///
+    /// After the header there is a per-block hash table (1 byte for version <= 3,
+    /// 20 bytes of SHA-1 for version 4); blocks follow:
+    ///   u32 load address, u32 size, data
+    ///
+    /// `version <= 2` uses a fixed 0x480-byte header. The blocks are code/data
+    /// segments for the phone flash (e.g. `0x44020000` code, `0x45400000` semcfs).
+    ///
+    /// Reference: farid1991/seftool `src/emp/v3/babe.{c,h}` (GPL-2.0).
+    /// </summary>
+    public sealed class BabeImage
+    {
+        public const ushort Magic = 0xBEBA;
+        public const int MaxBlocks = 8192;
+        public const long MaxSize = 512L * 1024 * 1024;
+
+        public sealed class Block
+        {
+            public uint Address;
+            public long Offset;
+            public uint Size;
+        }
+
+        public readonly byte Version;
+        public readonly byte Unknown;
+        public readonly uint Color;
+        public readonly uint Platform;
+        public readonly uint Cid;
+        public readonly uint BlocksCount;
+        public readonly long HeaderSize;
+        public readonly Block[] Blocks;
+        public readonly byte[] Raw;
+
+        private BabeImage(byte[] Raw, byte Version, byte Unknown, uint Color, uint Platform, uint Cid,
+            uint BlocksCount, long HeaderSize, Block[] Blocks)
+        {
+            this.Raw = Raw;
+            this.Version = Version;
+            this.Unknown = Unknown;
+            this.Color = Color;
+            this.Platform = Platform;
+            this.Cid = Cid;
+            this.BlocksCount = BlocksCount;
+            this.HeaderSize = HeaderSize;
+            this.Blocks = Blocks;
+        }
+
+        public static bool Detect(byte[] Data) => TryParse(Data) != null;
+
+        public static BabeImage TryParse(byte[] Data)
+        {
+            if ((Data == null) || (Data.Length < 0x380) || (Data.Length > MaxSize))
+                return null;
+
+            if (ReadU16(Data, 0) != Magic)
+                return null;
+
+            var Unknown = Data[2];
+            var Version = Data[3];
+            if ((Version < 2) || (Version > 4))
+                return null;
+
+            var Color = ReadU32(Data, 4);
+            var Platform = ReadU32(Data, 8);
+            var Cid = ReadU32(Data, 16);
+
+            var Count = ReadU32(Data, 0x2E8);
+            if ((Count == 0) || (Count > MaxBlocks))
+                return null;
+
+            var HashSize = (Version >= 4) ? 20 : 1;
+            var HeaderSize = (Version <= 2) ? 0x480L : 0x380L + (long)Count * HashSize;
+            if ((HeaderSize >= Data.Length) || (HeaderSize > Int32.MaxValue))
+                return null;
+
+            var Blocks = new List<Block>();
+            var Position = HeaderSize;
+
+            for (var I = 0; I < Count; I++)
+            {
+                if (Position + 8 > Data.Length)
+                    return null;
+
+                var Address = ReadU32(Data, (int)Position);
+                var Size = ReadU32(Data, (int)Position + 4);
+                Position += 8;
+
+                if ((Size == 0) || (Size > Int32.MaxValue) || (Position + Size > Data.Length))
+                    return null;
+
+                Blocks.Add(new Block { Address = Address, Offset = Position, Size = Size });
+                Position += Size;
+            }
+
+            // The samples end exactly at EOF; tolerate a small trailer only.
+            if (Data.Length - Position > 16)
+                return null;
+
+            return new BabeImage(Data, Version, Unknown, Color, Platform, Cid, Count, HeaderSize, Blocks.ToArray());
+        }
+
+        private static ushort ReadU16(byte[] Data, int Offset) =>
+            (ushort)(Data[Offset] | (Data[Offset + 1] << 8));
+
+        private static uint ReadU32(byte[] Data, int Offset) =>
+            (uint)(Data[Offset] | (Data[Offset + 1] << 8) | (Data[Offset + 2] << 16) | (Data[Offset + 3] << 24));
+    }
+}
