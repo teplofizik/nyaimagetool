@@ -209,3 +209,20 @@ HP/Samsung probes above).
 - Implemented as `image.anjoy` in `NyaFsAnjoy`; corpus
   `private/vendor-raw/anjoy-fca30-3.0.6.5.bin` (6 353 588 B, Linux-4.9.129,
   SquashFS rootfs).
+
+### Parrot PLF (`PLF!`)
+
+- Firmware server: `https://firmware.parrot.com/` (versions index
+  `https://firmware.parrot.com/Versions/index.html`); direct example
+  `https://firmware.parrot.com/Drones/090c/4.7.1/ALL/bebop2_update.plf` (25 278 808 B).
+- Spec: `InfectedPacket/vulture` (`plf.bt` 010 template + `vulture.py`, MIT).
+- Real sample: 1313 entries (122 dirs, 799 files, 388 symlinks), partitions
+  `part_config` (0x0B), `part_install` (0x0C, nested PLF), `part_boot` (0x07),
+  `part_partitions` (0x03, nested PLF). `/etc/passwd` 413 B; most `/etc` files are
+  gzip entries whose plaintext is `name\0 + flags + unks + data`.
+- Implemented as `fs.plf` in `NyaFsParrot`; corpus
+  `private/vendor-raw/parrot-bebop2-4.7.1.plf`, tests `PlfTests`.
+- Also checked: iCatch/Sunplus `SUNP BURN FILE` has a parser in
+  `will127534/iCatch-fw-extraction` (`extract_fw.py`) but no public sample;
+  Realtek RTL9210 `gdfw` files start `81 79 81 79` / `36 31 46 97`, not the
+  `GDFW` magic, so the backlog entry is about another vendor.

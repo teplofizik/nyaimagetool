@@ -458,7 +458,10 @@ expected payoff.
 ### Filesystem backlog additions
 
 - [ ] PFS (`PFS/0.9\0`, plus 40-byte entry variant).
-- [ ] PLF (`PLF!`, Parrot AR.Drone; gzip-compressed partitions).
+- [x] Parrot PLF - DONE in public `NyaFsParrot` (`fs.plf`): `PLF!` header 56,
+  20-byte entries, 0x09 filesystem elements (dirs/files/symlinks, gzip payloads),
+  partitions exposed as `part_*`. Real Bebop 2 4.7.1 sample (1313 entries, 388
+  symlinks); spec `InfectedPacket/vulture`; tests `PlfTests`.
 - [ ] WDK 2.0 (`WDK 2.0\0` @18; LZMA inodes).
 - [ ] D-Link ROMFS (`ROMFS v9` @16).
 - [ ] DTO (`D7 B7 AB 1E`).

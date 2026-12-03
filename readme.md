@@ -83,6 +83,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 44. INSTAR BNEG firmware (`image.bneg`: 20-byte header, `kernel` + `rootfs` as lazy children) and
     `update.pkg` (`archive.instar-pkg`: ZIP with permuted `PK\x03\x07`/`PK\x01\x08`/`PK\x05\x09` signatures + trailer; read-only).
 45. Anjvision/Anjoy firmware (`image.anjoy`: `ANJOY888` header, uImage kernel + SquashFS rootfs as lazy children, kernel CRC32 verified; read-only).
+46. Parrot PLF firmware (`fs.plf`: `PLF!` entries as a read-only filesystem, partitions as `part_*` files).
 
 ## Supported filesystems
 Supported at now:
