@@ -32,6 +32,8 @@ namespace NyaFsSonyEricsson
         private long CacheOffset;
         private long CacheLength;
         private BabeImage CacheImage;
+        private BabeImage CacheSegmentFirmware;
+        private byte[] CacheSegment;
 
         private BabeImage Parse(ImageData Image)
         {
@@ -70,6 +72,30 @@ namespace NyaFsSonyEricsson
 
         public override bool DetectImage(ImageData Image) => Parse(Image) != null;
 
+        private byte[] GetSemcfsSegment(BabeImage Firmware)
+        {
+            lock (CacheLock)
+            {
+                if (ReferenceEquals(CacheSegmentFirmware, Firmware))
+                    return CacheSegment;
+
+                byte[] Segment = null;
+                try
+                {
+                    Segment = Firmware.TryBuildSemcfsSegment();
+                }
+                catch
+                {
+                    Segment = null;
+                }
+
+                CacheSegmentFirmware = Firmware;
+                CacheSegment = Segment;
+
+                return Segment;
+            }
+        }
+
         public override ContainedImage[] GetImages(ImageData Image)
         {
             var Firmware = Parse(Image);
@@ -94,8 +120,31 @@ namespace NyaFsSonyEricsson
                     false, false, Image.Window(Block.Offset, Block.Size, "")));
             }
 
+            // DB2020 FS payloads are a map-based semcfs image spread over many
+            // blocks. Rebuild the dense segment and let image.semcfs expose the
+            // FAT partitions. Kept after the blocks so the real root filesystem
+            // wins over accidental FAT signatures inside single block windows.
+            var Segment = GetSemcfsSegment(Firmware);
+            if (Segment != null)
+            {
+                Used.Add("semcfs");
+                Result.Add(new ContainedImage("semcfs", ImageKind.Unknown, null,
+                    0, Segment.Length, null,
+                    CompressionType.IH_COMP_NONE, null,
+                    "semcfs raw filesystem segment", null,
+                    false, false, new ImageData(Segment, "")));
+            }
+
             return Result.ToArray();
         }
+
+        private static string PlatformName(uint Platform) => Platform switch
+        {
+            0x00010000 => "DB2000",
+            0x00100000 => "DB2010",
+            0x10000000 => "DB2020",
+            _ => "unknown"
+        };
 
         public override IEnumerable<KeyValuePair<string, string>> ReadOptions(ImageData Image)
         {
@@ -105,7 +154,7 @@ namespace NyaFsSonyEricsson
 
             yield return new KeyValuePair<string, string>("version", Firmware.Version.ToString());
             yield return new KeyValuePair<string, string>("color", (Firmware.Color == 0) ? "red" : $"0x{Firmware.Color:x}");
-            yield return new KeyValuePair<string, string>("platform", $"0x{Firmware.Platform:x8}");
+            yield return new KeyValuePair<string, string>("platform", $"{PlatformName(Firmware.Platform)} (0x{Firmware.Platform:x8})");
             yield return new KeyValuePair<string, string>("cid", $"0x{Firmware.Cid:x}");
             yield return new KeyValuePair<string, string>("header-size", Firmware.HeaderSize.ToString());
             yield return new KeyValuePair<string, string>("blocks", Firmware.Blocks.Length.ToString());

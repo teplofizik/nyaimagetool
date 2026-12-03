@@ -26,6 +26,7 @@ namespace NyaFsSonyEricsson
         public const ushort Magic = 0xBEBA;
         public const int MaxBlocks = 8192;
         public const long MaxSize = 512L * 1024 * 1024;
+        public const long MaxSegmentSize = 512L * 1024 * 1024;
 
         public sealed class Block
         {
@@ -110,6 +111,64 @@ namespace NyaFsSonyEricsson
                 return null;
 
             return new BabeImage(Data, Version, Unknown, Color, Platform, Cid, Count, HeaderSize, Blocks.ToArray());
+        }
+
+        /// <summary>
+        /// Rebuilds the dense semcfs segment image (FS image version 26) from the
+        /// BABE blocks. The first (lowest-address) block carries the FS header with
+        /// the segment start/end; every block is placed at its load address.
+        /// Returns null when the payload is not a supported semcfs image.
+        /// </summary>
+        public byte[] TryBuildSemcfsSegment()
+        {
+            if ((Blocks == null) || (Blocks.Length == 0))
+                return null;
+
+            // The FS payload may be combined with code blocks (a full MBN), so find
+            // the block that carries the version-26 semcfs header instead of
+            // assuming the lowest address is the filesystem.
+            Block First = null;
+            foreach (var B in Blocks)
+            {
+                if ((B.Offset < 0) || (B.Offset + 0x200 > Raw.Length))
+                    continue;
+
+                if ((ReadU16(Raw, (int)B.Offset) == SemcfsImage.HeaderMagic) &&
+                    (ReadU16(Raw, (int)B.Offset + 2) == SemcfsImage.Version26))
+                {
+                    First = B;
+                    break;
+                }
+            }
+
+            if (First == null)
+                return null;
+
+            var Start = ReadU32(Raw, (int)First.Offset + 0x10);
+            var End = ReadU32(Raw, (int)First.Offset + 0x18);
+            var BlockSize = ReadU16(Raw, (int)First.Offset + 0x24);
+
+            if ((BlockSize != 0x1000) || (End < Start))
+                return null;
+
+            var Length = (long)End - Start + 1;
+            if ((Length <= 0) || (Length > MaxSegmentSize))
+                return null;
+
+            var Segment = new byte[Length];
+            foreach (var B in Blocks)
+            {
+                if (B.Address < Start)
+                    continue;
+
+                var Relative = (long)B.Address - Start;
+                if ((Relative < 0) || (Relative + B.Size > Length))
+                    continue;
+
+                Buffer.BlockCopy(Raw, (int)B.Offset, Segment, (int)Relative, (int)B.Size);
+            }
+
+            return Segment;
         }
 
         private static ushort ReadU16(byte[] Data, int Offset) =>

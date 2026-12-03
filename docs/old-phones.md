@@ -70,18 +70,26 @@ Windows.
   tool version).
 - The normalized image at `0x2E00` is a plain FAT16 volume (`MSWIN4.1`, 512 B/sector,
   8 sectors/cluster, 1 FAT, 512 root entries, `0x2AEA1` sectors) and is read by our
-  own `fs.fat` (TPA / IFS / SYSTEM). So the filesystem itself is already covered;
-  only the semcfs **map layer** (magic `0x0019DADF`, id @0xC, count @0x10, u32
-  entries @0x18 like `0x40000001`, `0x02FFFFFF` = unmapped) has to be decoded to
-  rebuild the FAT image from a raw FBN.
+  own `fs.fat` (TPA / IFS / SYSTEM). So the filesystem itself is already covered.
+- **semcfs map layer decoded** (2026-12-03). Map block at a `0x1000` boundary:
+  magic `0x0019DADF`, const `0x0AD398D7`, id @`0x0C`, 960 u32 entries at
+  `0x18`. Entry = 1-based logical block (`0x40xxxxxx`) or `0x03FFFFFF`
+  unused. The entry index is the physical block; unused entries do not consume
+  a physical block. Maps are collected in id order; missing ids read from
+  offset 0 (the header). With `B` = entry count of the last map and `S` =
+  segment blocks, `T = ceil(S / B) * B`; entries `i >= T` wrap to `S + i - T`.
+  Destination block = `(value & 0xFFFFFF) - 1`. The resulting image is scanned
+  for FAT boot sectors (5 on K800: root FAT16 + 3 FAT12 + usb FAT16). It
+  reproduces `SEFStool4`'s `.fs` **byte-for-byte** (verified with 3424
+  marker blocks).
 
 **Implemented**: `image.babe` (`NyaFsSonyEricsson`) parses the BABE header and
 exposes the blocks (`blk_<address>`) using the open `farid1991/seftool`
 `src/emp/v3/babe.{c,h}` (GPL-2.0): K750 main = 285 blocks at `0x44020000`,
-FS = 81 blocks at `0x45400000`, restore = 4 blocks. The filesystem itself
-(semcfs) is still not parsed: the FAR plugin `d4rkmen/PhoneFS` works over OBEX
-(talks to the phone), and the standalone `SEFStool` + `main2raw` extractor is
-closed-source.
+FS = 81 blocks at `0x45400000`, restore = 4 blocks. `image.semcfs` rebuilds
+the dense segment, normalizes the map layer and exposes the FAT partitions
+(`partition1` = phone root, default; `partition3` = IFS, etc.). K800 FS v26 is
+fully read; K750 FS v23 has a different header and is not handled yet.
 
 ## Motorola SBF (RSD Lite "Super File")
 
@@ -134,8 +142,9 @@ No `.nbu` sample found on archive.org (`nokia-phone-firmwares` is a single
    source) — needs one real `.nbu` (ask on forums / archive.org uploads).
 2. **Motorola SBF**: reverse the section table at ~0x2C0 against 2-3 samples
    (the header is small and the sections are plain binary).
-3. **Sony Ericsson MBN/FBN**: expose the DOSE configuration text at least;
-   `semcfs` needs reverse engineering.
+3. **Sony Ericsson MBN/FBN**: BABE and K800 semcfs v26 are done; K750 FS v23
+   needs its own header parser (SEFSTool v1.1 takes the FBN directly and writes
+   `FSbloks.bin` + `debug.txt`).
 
 ## References
 
