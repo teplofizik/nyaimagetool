@@ -433,8 +433,15 @@ expected payoff.
   Sections exposed as lazy children (BCL1/uImage/SquashFS detected normally); CRC verified on
   the full image. Validated on Reolink D400 136_20121001 (5 068 155 B, 11 sections, CRC ok,
   rootfs 253 entries + Linux 4.1.0 kernel). Spec: `pakler` 0.2.0 (MIT). Read-only.
-- [ ] Anjvision: magic `ANJOY888`.
-- [ ] Instar BNEG: magic `BNEG`.
+- [x] Anjvision/Anjoy - DONE in public `NyaFsAnjoy` (`image.anjoy`): `ANJOY888` +
+  checksum + total size; info block (version 3, kernel offset/size, kernel CRC32,
+  board model), uImage kernel + SquashFS rootfs. Real FCA30/MC300/MC500L samples;
+  kernel CRC32 verified, outer checksum algorithm still unknown. `AnjoyTests.cs`.
+- [x] INSTAR BNEG - DONE in public `NyaFsInstar` (`image.bneg`): 20-byte header
+  (`BNEG`, major/minor 1.1, kernel/rootfs lengths), children `kernel`/`rootfs`.
+  Real IN-2905 v2 sample: kernel = ZIP with `linux.bin` (bFLT), rootfs = big-endian
+  ROMFS (115 entries). Spec: binaryanalysis-ng `instar_bneg.ksy` (MIT); tests
+  `BnegTests.cs`; read-only. Newer `update.pkg` (ZIP-like, `PK\x03\x07`) not done.
 - [ ] Milbeaut (Fujitsu): magic `MILBEAUT`.
 - [ ] Sunplus burn file: magic `SUNP BURN FILE\0\0`.
 - [ ] Zcomax: magic `firm` (`66 69 72 6D`).

@@ -177,3 +177,33 @@ HP/Samsung probes above).
   stored CRC32 0x3463a318 matches the documented algorithm.
 - Implemented as `image.pak` in `NyaFsPak`; the 1552-byte header is a test
   fixture, the full file lives in the corpus.
+
+### INSTAR (BNEG / update.pkg)
+
+- Downloads: `https://wiki.instar.com/en/Downloads/...`; direct files live under
+  `https://wiki.instar.com/dl/<MODEL>/` (e.g. `IN-2905/Firmware_57_35_2_59.bin`).
+- **BNEG** spec: `armijnhemel/binaryanalysis-ng` `instar_bneg.ksy` (MIT) and
+  `onekey-sec/unblob` `handlers/archive/instar/bneg.py`. Real IN-2905 v2 sample:
+  `BNEG` 1.1, kernel 740 272 (ZIP with `linux.bin`, bFLT), rootfs 986 112 (big-endian
+  ROMFS, 115 entries). Implemented as `image.bneg` in `NyaFsInstar`; corpus
+  `private/vendor-raw/instar-in2905v2-57.35.2.59.bin`.
+- Newer cameras (IN-8015 etc.) ship `update.pkg`: a ZIP variant whose local headers
+  use `PK\x03\x07`, 420 entries, no `PK\x05\x06` EOCD (custom trader). Sample
+  `IN-8015_FW_4.1.2.48_WebUI_3.3.(378)_update.zip` (9.1 MB). Not implemented yet;
+  a real `BNEG` was enough for the `image.bneg` task.
+
+### Anjvision / Anjoy (`ANJOY888`)
+
+- Spec (partial): `OpenIPC/python-anjoy` `anjoy/firmware.py` — magic + checksum
+  + length (checksum marked TBC there).
+- Samples: `https://tehno32.ru/download/anjvision_firmware` mirrors vendor `.bin`
+  files (FCA30/MC300/MC500/MC800...), official index
+  `https://www2.anjvision.com/download/`. Three files checked: all start with
+  `ANJOY888`, `total_size` equals the file size.
+- Inner layout (reverse-engineered from FCA30/MC300/MC500L): u32 version=3,
+  u32 kernel offset (always 0x614), u32 kernel size, u32 **kernel CRC32** (standard,
+  verified), model string (`FH8852V200_LINUX`, `MSTAR_I6_LINUX_3...`), zero padding,
+  uImage kernel, SquashFS rootfs to EOF. Outer checksum algorithm still unknown.
+- Implemented as `image.anjoy` in `NyaFsAnjoy`; corpus
+  `private/vendor-raw/anjoy-fca30-3.0.6.5.bin` (6 353 588 B, Linux-4.9.129,
+  SquashFS rootfs).

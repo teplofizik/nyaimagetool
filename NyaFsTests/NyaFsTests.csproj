@@ -61,6 +61,8 @@
     <ProjectReference Include="..\Plugins\NyaFsSercomm\NyaFsSercomm.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLuxul\NyaFsLuxul.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBdl\NyaFsBdl.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAnjoy\NyaFsAnjoy.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsInstar\NyaFsInstar.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsPak\NyaFsPak.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTeegris\NyaFsTeegris.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsCbfs\NyaFsCbfs.csproj" />
