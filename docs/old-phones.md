@@ -44,6 +44,25 @@ semcfs/seg0=start:0x45400000 last:0x45EFFFFF blockSize:1024 type:1
 
 `semcfs` is Sony Ericsson's flash filesystem; the `.fbn` is its raw image.
 
+**Tools found** (2026-12-03): `archive.org/details/se-nse-collection-of-sonyericsson-software`
+(`SE-NSE.rar`, 127 MB) contains `SE-NSE\Usefull Content\Software\Extract FS\`:
+`main2raw.exe` (v2.1, 2006) and `SEFStool4.exe` (v4.7, 2006). Both run on modern
+Windows.
+
+- `main2raw` converts BABE to raw and validates our block walk: K750 FS = 81 blocks
+  from `0x45400000`, K800 FS = 233 blocks from `0x45E00000`.
+- `SEFStool4` parses the FS layer. K800 R8BF003 (FS v26): two segments (32 + 64 MB),
+  mount table at fs_block 2, partition type `0x04` = **FAT16**, boot sector at
+  `fs_info = 0x2E00`; it wrote a normalized 96 MB image and extracted 428 files
+  (12.2 MB) from the FBN. K750 FS **v23 is not supported** by v4.7 (needs an older
+  tool version).
+- The normalized image at `0x2E00` is a plain FAT16 volume (`MSWIN4.1`, 512 B/sector,
+  8 sectors/cluster, 1 FAT, 512 root entries, `0x2AEA1` sectors) and is read by our
+  own `fs.fat` (TPA / IFS / SYSTEM). So the filesystem itself is already covered;
+  only the semcfs **map layer** (magic `0x0019DADF`, id @0xC, count @0x10, u32
+  entries @0x18 like `0x40000001`, `0x02FFFFFF` = unmapped) has to be decoded to
+  rebuild the FAT image from a raw FBN.
+
 **Implemented**: `image.babe` (`NyaFsSonyEricsson`) parses the BABE header and
 exposes the blocks (`blk_<address>`) using the open `farid1991/seftool`
 `src/emp/v3/babe.{c,h}` (GPL-2.0): K750 main = 285 blocks at `0x44020000`,
@@ -115,3 +134,6 @@ No `.nbu` sample found on archive.org (`nokia-phone-firmwares` is a single
 - `https://archive.org/details/k750i_r1ca021_red49_vodafone`,
   `https://archive.org/details/droid-1-firmwares`,
   `https://archive.org/details/espoo-u-46.05.40-i-mod-2013-08-13.sbf`.
+
+- `archive.org/details/se-nse-collection-of-sonyericsson-software` (`SE-NSE.rar`)
+  — SEFStool4 / main2raw and other 2006-2012 SE tools.
