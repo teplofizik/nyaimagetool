@@ -54,11 +54,17 @@ The samples end exactly at EOF.
 The FBN addresses match the DOSE configuration text inside the MBN
 (`semcfs/seg0=start:0x45400000 ...`).
 
-## semcfs (FS image version 26)
+## semcfs (FS image versions 23 and 26)
 
-`semcfs` is the DB2020 filesystem inside the `.fbn` FS payload. It is a small
-software FTL over plain FAT12/FAT16 volumes: blocks are relocated through map
-blocks, the filesystem itself is untouched.
+`semcfs` is the Sony Ericsson filesystem inside the `.fbn` FS payload. It is a
+small software FTL over plain FAT12/FAT16 volumes: blocks are relocated through
+map/log records, the filesystem itself is untouched.
+
+- DB2020 (`0x001A`, v26) uses 0x1000-byte blocks and the map table below.
+- DB2010 (`0x0017`, v23) uses 0x400-byte blocks and the trailing-header log
+  described at the end of this document.
+
+## semcfs version 26 (DB2020)
 
 ### Header (at the start of the segment)
 
@@ -120,6 +126,54 @@ a 96 833 536-byte logical image and 5 partitions:
 | 5 | FAT16 | `0x5C49E00` | 61 952 |
 
 Our normalized image matches the one written by SEFStool v4.7 byte-for-byte.
+
+## semcfs version 23 (DB2010)
+
+The v23 FS header starts at the segment start:
+
+| Offset | Type | Meaning |
+|--------|------|---------|
+| 0x000 | u16 | `0x0003` |
+| 0x002 | u16 | version (`0x0017` = 23) |
+| 0x004 | u16 | segment count |
+| 0x008 | u32 | segment 0 start |
+| 0x00C | u32 | segment 0 end |
+| 0x010 | u32 | segment 0 type/erase |
+| 0x014 | u32 | segment 1 start |
+| 0x018 | u32 | segment 1 end |
+| 0x01C | u32 | segment 1 type/erase |
+
+The FS payload is a log of 0x400-byte data blocks. **Every data block is
+followed by a 4-byte header**: high 16 bits `0xAA00`, low 16 bits the FAT block
+number. A scan is:
+
+```
+fc = 0
+while fc + 0x404 <= size:
+    h = u32(data, fc + 0x400)
+    if (h >> 16) == 0xAA00:
+        map[h & 0xFFFF] = fc      # logical FAT block -> data offset
+        fc += 0x404
+    else:
+        fc += 4                   # alignment marker / trailer
+```
+
+The K750 R1CA021 log has 5077 entries. Rebuilding the flat image is simply
+`flat[block * 0x400] = record data`; the FAT volumes are then searched at every
+0x200 boundary (`EB`/`E9` + `55AA` + a valid BPB), exactly like a raw disk.
+
+The K750 root FAT16 volume starts at 0x2C00 (block `0xB`), its root directory
+is at block `0x5B`, and cluster 2 maps to block `0x6B`. The v23 root contains
+`TPA`, `IFS`, `SYSTEM`, `SMSDATA`; SEFSTool v1.1 extracts 395 files from it.
+
+Partitions are **not** block-aligned: the partition table stores a first-sector
+offset in 512-byte units. The IFS volume therefore starts at `0x2910A00`
+(block `0xA442` + 0x200), not at a block boundary; the same holds for the WAP
+and SMSDATA volumes. Scanning only block starts sees the root FAT16 and misses
+them, so the flat image is required.
+
+The K750 FAT16 boot is at `0x4F9B4C` in `FSbloks.bin`; its root directory is
+`0x4F9748` and the TPA directory is `0x4F9344`.
 
 ## References
 

@@ -48,6 +48,54 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Real_K750()
+        {
+            var Path = TestCorpus.Resolve("private/vendor-raw/se-k750-fs.fbn");
+            if (!File.Exists(Path)) return;
+
+            var Fbn = File.ReadAllBytes(Path);
+            var Babe = BabeImage.TryParse(Fbn);
+            Assert.NotNull(Babe);
+
+            var Segment = Babe.TryBuildSemcfsSegment();
+            Assert.NotNull(Segment);
+
+            var Fs = SemcfsImage.TryParse(Segment);
+            Assert.NotNull(Fs);
+            Assert.Equal(0x0017, Fs.Version);
+            Assert.True(Fs.MapCount > 1000);
+            Assert.NotEmpty(Fs.Partitions);
+
+            // Root FAT16 + four FAT12 volumes (IFS and friends start at an odd
+            // sector, so they are only visible after flattening the log).
+            Assert.Equal(5, Fs.Partitions.Length);
+
+            var Root = Fs.Partitions.First(P => P.Primary);
+            Assert.Equal("FAT", Root.Type);
+            Assert.True(Root.Size > 40_000_000);
+            Assert.Equal(0x2C00, Root.BootOffset);
+
+            var Volume = new byte[Root.Size];
+            Buffer.BlockCopy(Fs.Logical, (int)Root.BootOffset, Volume, 0, (int)Root.Size);
+
+            var Fat = new FatFsReader(Volume);
+            Assert.Equal("FAT16", Fat.FatTypeName);
+            var Entries = Fat.ReadDir("/");
+            Assert.Contains(Entries, E => E.ShortName == "TPA" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Entries, E => E.ShortName == "IFS" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Entries, E => E.ShortName == "SYSTEM" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Entries, E => E.ShortName == "SMSDATA" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+
+            // The IFS volume (odd-sector start) must list its directories.
+            var Ifs = Fs.Partitions.First(P => P.BootOffset == 0x2910A00);
+            var IfsVolume = new byte[Ifs.Size];
+            Buffer.BlockCopy(Fs.Logical, (int)Ifs.BootOffset, IfsVolume, 0, (int)Ifs.Size);
+            var IfsEntries = new FatFsReader(IfsVolume).ReadDir("/");
+            Assert.Contains(IfsEntries, E => E.ShortName.Equals("corrections", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(IfsEntries, E => E.ShortName == "PDH");
+        }
+
+        [Fact]
         public void RootFat_Is_Readable()
         {
             var Segment = LoadK800(out _);

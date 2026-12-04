@@ -4,27 +4,18 @@ using System.Collections.Generic;
 namespace NyaFsSonyEricsson
 {
     /// <summary>
-    /// Sony Ericsson semcfs filesystem image (the FS payload of a DB2020 `.fbn`,
-    /// FS image version 26).
+    /// Sony Ericsson semcfs filesystem image (the FS payload of a `.fbn`).
     ///
-    /// The filesystem is a small software FTL: the usable flash is split into
-    /// map blocks (one per bank/segment chunk). A map block starts with
-    /// <c>DF DA 19 00 D7 98 D3 0A</c>, an id at +0x0C and is followed by a
-    /// 960-entry table at +0x18. Every entry is either a 1-based logical block
-    /// number (<c>0x40xxxxxx</c>) or a "not used" marker (<c>0x03FFFFFF</c>).
-    /// Physical blocks are assigned to the entries in table order, so the
-    /// entry index is the physical block, except after the wrap threshold
-    /// described below.
-    ///
-    /// The maps are collected in id order. Missing ids read from offset 0 (the
-    /// FS header); their entries are all unused and only advance the physical
-    /// counter. For a segment of <c>S</c> blocks and <c>B</c> entries in the
-    /// last map, <c>T = ceil(S / B) * B</c>; entries with index &gt;= T wrap to
-    /// the beginning of the segment (<c>S + index - T</c>). This matches
-    /// SEFStool v4.7 byte for byte.
-    ///
-    /// The resulting logical image contains several FAT12/FAT16 partitions;
-    /// their boot sectors are found by scanning 512-byte sectors.
+    /// Two generations are understood:
+    ///  - version 26 (DB2020, K800/K790): map blocks with 0x0019DADF and a
+    ///    960-entry logical block table; the logical image is FAT over 0x1000
+    ///    blocks;
+    ///  - version 23 (DB2010, K750/W800): a 0x400-block log. Each 0x400 data
+    ///    block is followed by a 4-byte header, high 16 bits 0xAA00 and low 16
+    ///    bits the FAT block number. The log is flattened into a block-addressed
+    ///    image; the FAT volumes are then located at 0x200 boundaries because
+    ///    several of them start at an odd sector (K750 root at 0x2C00, IFS at
+    ///    0x2910A00). This matches SEFSTool v1.1's "FS blocks array".
     /// </summary>
     public sealed class SemcfsImage
     {
@@ -32,7 +23,8 @@ namespace NyaFsSonyEricsson
         public const ushort MapMagicLow = 0xDADF;
         public const ushort MapMagicHigh = 0x0019;
         public const uint MapConst = 0x0AD398D7;
-        public const uint Version26 = 0x001A;
+        public const ushort Version23 = 0x0017;
+        public const ushort Version26 = 0x001A;
         public const int MapEntries = 960;
         public const int MapScanEntries = (0x1000 - 0x18) / 4;
         public const long MaxImageSize = 512L * 1024 * 1024;
@@ -51,6 +43,15 @@ namespace NyaFsSonyEricsson
             public long Size;
             public string Label;
             public string Type;
+
+            /// <summary>Materialized FAT volume, or null when the partition is a slice of Logical.</summary>
+            public byte[] Volume;
+
+            /// <summary>FAT block number of the boot sector when Volume is used.</summary>
+            public int LogicalBlock;
+
+            /// <summary>The partition that should be used as the default filesystem.</summary>
+            public bool Primary;
         }
 
         public readonly byte[] Raw;
@@ -60,7 +61,7 @@ namespace NyaFsSonyEricsson
         public readonly long LogicalSize;
         public readonly long MaxLogicalBlock;
 
-        /// <summary>Normalized logical filesystem image (block size = 0x1000).</summary>
+        /// <summary>Normalized logical filesystem image (block size = 0x1000, v26 only).</summary>
         public readonly byte[] Logical;
 
         public readonly Partition[] Partitions;
@@ -88,10 +89,19 @@ namespace NyaFsSonyEricsson
             if (ReadU16(Data, 0) != HeaderMagic)
                 return null;
 
-            var Version = ReadU16(Data, 2);
-            if (Version != Version26)
-                return null;
+            switch (ReadU16(Data, 2))
+            {
+                case Version26:
+                    return ParseV26(Data);
+                case Version23:
+                    return ParseV23(Data);
+                default:
+                    return null;
+            }
+        }
 
+        private static SemcfsImage ParseV26(byte[] Data)
+        {
             var SegmentCount = ReadU32(Data, 0x08);
             if ((SegmentCount == 0) || (SegmentCount > 8))
                 return null;
@@ -237,8 +247,117 @@ namespace NyaFsSonyEricsson
             if (Partitions.Length == 0)
                 return null;
 
-            return new SemcfsImage(Data, Version, Segments, MapOffsets.Count, LogicalBlocks * BlockSize,
+            return new SemcfsImage(Data, Version26, Segments, MapOffsets.Count, LogicalBlocks * BlockSize,
                 MaxLogical, Logical, Partitions);
+        }
+
+        private static SemcfsImage ParseV23(byte[] Data)
+        {
+            var SegmentCount = ReadU16(Data, 0x04);
+            if ((SegmentCount == 0) || (SegmentCount > 8))
+                return null;
+
+            var Start = ReadU32(Data, 0x08);
+            var End = ReadU32(Data, 0x0C);
+            if (End < Start)
+                return null;
+
+            const ushort BlockSize = 0x400;
+            var Segments = new[]
+            {
+                new Segment { Start = Start, End = End, BlockSize = BlockSize }
+            };
+
+            // Version 23 log: each 0x400 data block is followed by a 4-byte header
+            // (high 16 bits 0xAA00, low 16 bits the FAT block number). The scan skips
+            // 4-byte alignment markers/trailers that do not form a valid record.
+            var Map = new Dictionary<int, long>();
+            long Position = 0;
+            while (Position + 0x404 <= Data.Length)
+            {
+                var Header = ReadU32(Data, (int)Position + 0x400);
+                if ((Header >> 16) == 0xAA00)
+                {
+                    var Block = (int)(Header & 0xFFFF);
+                    if (!Map.ContainsKey(Block))
+                        Map[Block] = Position;
+                    Position += 0x404;
+                }
+                else
+                {
+                    Position += 4;
+                }
+            }
+
+            if (Map.Count == 0)
+                return null;
+
+            var MaxBlock = 0;
+            foreach (var Entry in Map.Keys)
+            {
+                if (Entry > MaxBlock)
+                    MaxBlock = Entry;
+            }
+
+            var LogicalBlocks = (long)MaxBlock + 1;
+            if (LogicalBlocks * BlockSize > MaxImageSize)
+                return null;
+
+            // The FAT volumes are addressed by 512-byte sectors, while the log
+            // stores 0x400-byte blocks. Rebuild the flat block image first: a
+            // partition may start at an odd sector and therefore half-way into a
+            // block (K750 IFS/WAP/SMSDATA do), so the boot sector is not always at
+            // a block boundary.
+            var Logical = new byte[LogicalBlocks * BlockSize];
+            foreach (var Entry in Map)
+            {
+                var Src = (int)Entry.Value;
+                var Dst = (long)Entry.Key * BlockSize;
+                var Count = (int)Math.Min(BlockSize, Data.Length - Src);
+                if (Count > 0)
+                    Buffer.BlockCopy(Data, Src, Logical, (int)Dst, Count);
+            }
+
+            var Partitions = FindFatPartitions(Logical);
+            if (Partitions.Length == 0)
+                return null;
+
+            // The last volume may declare more sectors than were ever written to
+            // the log; grow the flat image so the volume keeps its declared size
+            // (the missing tail simply stays erased).
+            long RequiredEnd = Logical.Length;
+            foreach (var Part in Partitions)
+            {
+                var BytesPerSector = ReadU16(Logical, (int)Part.BootOffset + 11);
+                var Total16 = ReadU16(Logical, (int)Part.BootOffset + 19);
+                var Total32 = ReadU32(Logical, (int)Part.BootOffset + 32);
+                var TotalSectors = (Total16 != 0) ? Total16 : Total32;
+                var PartEnd = Part.BootOffset + (long)TotalSectors * BytesPerSector;
+                if (PartEnd > RequiredEnd)
+                    RequiredEnd = PartEnd;
+            }
+            if (RequiredEnd > Logical.Length)
+            {
+                if (RequiredEnd > MaxImageSize)
+                    return null;
+                Array.Resize(ref Logical, (int)RequiredEnd);
+                Partitions = FindFatPartitions(Logical);
+            }
+
+            // The phone root is the largest FAT16 volume (K750: 41.6 MB). The
+            // smaller FAT12 partitions stay available as secondary children.
+            Partition Primary = Partitions[0];
+            foreach (var Part in Partitions)
+            {
+                if ((Part.Size > Primary.Size) ||
+                    ((Part.Size == Primary.Size) && (Part.BootOffset < Primary.BootOffset)))
+                    Primary = Part;
+            }
+            foreach (var Part in Partitions)
+                Part.Primary = ReferenceEquals(Part, Primary);
+
+            return new SemcfsImage(Data, Version23, Segments, Map.Count, Logical.Length,
+                MaxBlock, Logical, Partitions);
         }
 
         private static Partition[] FindFatPartitions(byte[] Image)
@@ -292,7 +411,8 @@ namespace NyaFsSonyEricsson
                     BootOffset = Off,
                     Size = Size,
                     Label = Label,
-                    Type = Type
+                    Type = Type,
+                    Primary = (Result.Count == 0)
                 });
 
                 CoveredUntil = Off + Size;

@@ -125,18 +125,24 @@ namespace NyaFsSonyEricsson
                 return null;
 
             // The FS payload may be combined with code blocks (a full MBN), so find
-            // the block that carries the version-26 semcfs header instead of
-            // assuming the lowest address is the filesystem.
+            // the block that carries a semcfs header instead of assuming the lowest
+            // address is the filesystem. DB2020 uses v26 (0x1000 blocks), DB2010
+            // uses v23 (0x400 blocks).
             Block First = null;
+            ushort SemcfsVersion = 0;
             foreach (var B in Blocks)
             {
                 if ((B.Offset < 0) || (B.Offset + 0x200 > Raw.Length))
                     continue;
 
-                if ((ReadU16(Raw, (int)B.Offset) == SemcfsImage.HeaderMagic) &&
-                    (ReadU16(Raw, (int)B.Offset + 2) == SemcfsImage.Version26))
+                if (ReadU16(Raw, (int)B.Offset) != SemcfsImage.HeaderMagic)
+                    continue;
+
+                var Version = ReadU16(Raw, (int)B.Offset + 2);
+                if ((Version == SemcfsImage.Version26) || (Version == SemcfsImage.Version23))
                 {
                     First = B;
+                    SemcfsVersion = Version;
                     break;
                 }
             }
@@ -144,11 +150,23 @@ namespace NyaFsSonyEricsson
             if (First == null)
                 return null;
 
-            var Start = ReadU32(Raw, (int)First.Offset + 0x10);
-            var End = ReadU32(Raw, (int)First.Offset + 0x18);
-            var BlockSize = ReadU16(Raw, (int)First.Offset + 0x24);
+            uint Start;
+            uint End;
+            ushort BlockSize;
+            if (SemcfsVersion == SemcfsImage.Version26)
+            {
+                Start = ReadU32(Raw, (int)First.Offset + 0x10);
+                End = ReadU32(Raw, (int)First.Offset + 0x18);
+                BlockSize = ReadU16(Raw, (int)First.Offset + 0x24);
+            }
+            else
+            {
+                Start = ReadU32(Raw, (int)First.Offset + 0x08);
+                End = ReadU32(Raw, (int)First.Offset + 0x0C);
+                BlockSize = 0x400;
+            }
 
-            if ((BlockSize != 0x1000) || (End < Start))
+            if (((BlockSize != 0x1000) && (BlockSize != 0x400)) || (End < Start))
                 return null;
 
             var Length = (long)End - Start + 1;

@@ -87,9 +87,16 @@ Windows.
 exposes the blocks (`blk_<address>`) using the open `farid1991/seftool`
 `src/emp/v3/babe.{c,h}` (GPL-2.0): K750 main = 285 blocks at `0x44020000`,
 FS = 81 blocks at `0x45400000`, restore = 4 blocks. `image.semcfs` rebuilds
-the dense segment, normalizes the map layer and exposes the FAT partitions
-(`partition1` = phone root, default; `partition3` = IFS, etc.). K800 FS v26 is
-fully read; K750 FS v23 has a different header and is not handled yet.
+the dense segment, normalizes the FTL and exposes the FAT partitions. K800
+FS v26 is fully read (root = partition1; `partition3` = IFS). K750 FS v23 is
+also read: 0x400 data blocks followed by a 4-byte `0xAA00 | FAT block`
+header; the map is `FAT block → data offset`. The log is flattened into a
+block-addressed image and FAT boots are searched at every 0x200 boundary,
+because the IFS/WAP/SMSDATA volumes start at odd sectors (root @0x2C00,
+IFS @0x2910A00, WAP @0x29BFA00, SMSDATA @0x2A5BC00 — 5 partitions). The
+K750 root lists `TPA`/`IFS`/`SYSTEM`/`SMSDATA`; every file extracted by
+SEFSTool v1.1 (395) is present across the partitions with identical hashes,
+and the largest FAT16 volume is the default.
 
 ## Motorola SBF (RSD Lite "Super File")
 
@@ -142,9 +149,8 @@ No `.nbu` sample found on archive.org (`nokia-phone-firmwares` is a single
    source) — needs one real `.nbu` (ask on forums / archive.org uploads).
 2. **Motorola SBF**: reverse the section table at ~0x2C0 against 2-3 samples
    (the header is small and the sections are plain binary).
-3. **Sony Ericsson MBN/FBN**: BABE and K800 semcfs v26 are done; K750 FS v23
-   needs its own header parser (SEFSTool v1.1 takes the FBN directly and writes
-   `FSbloks.bin` + `debug.txt`).
+3. **Sony Ericsson MBN/FBN**: BABE, K800 semcfs v26 and K750 semcfs v23 are
+   done; remaining SE work is only `xV4`/other exotic containers, if any.
 
 ## References
 

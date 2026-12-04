@@ -108,8 +108,25 @@ namespace NyaFsSonyEricsson
                 return null;
 
             var Part = Fs.Partitions[0];
-            var Volume = new byte[Part.Size];
-            Buffer.BlockCopy(Fs.Logical, (int)Part.BootOffset, Volume, 0, (int)Part.Size);
+            foreach (var Candidate in Fs.Partitions)
+            {
+                if (Candidate.Primary)
+                {
+                    Part = Candidate;
+                    break;
+                }
+            }
+
+            byte[] Volume;
+            if (Part.Volume != null)
+            {
+                Volume = Part.Volume;
+            }
+            else
+            {
+                Volume = new byte[Part.Size];
+                Buffer.BlockCopy(Fs.Logical, (int)Part.BootOffset, Volume, 0, (int)Part.Size);
+            }
 
             var Reader = new NyaFs.ImageFormat.Elements.Fs.Reader.BaseFsReader(
                 NyaFs.ImageFormat.Types.FsType.Fat,
@@ -146,16 +163,18 @@ namespace NyaFsSonyEricsson
             var Result = new List<ContainedImage>();
             foreach (var Part in Fs.Partitions)
             {
-                var Content = new ImageData(Fs.Logical, Part.BootOffset, Part.Size, "");
+                var Content = (Part.Volume != null)
+                    ? new ImageData(Part.Volume, "")
+                    : new ImageData(Fs.Logical, Part.BootOffset, Part.Size, "");
                 var Description = $"{Part.Type} partition #{Part.Index}" +
                     (String.IsNullOrEmpty(Part.Label) ? "" : $" ({Part.Label})") +
-                    $" @0x{Part.BootOffset:x}";
+                    (Part.Volume != null ? $" block=0x{Part.LogicalBlock:x}" : $" @0x{Part.BootOffset:x}");
 
                 Result.Add(new ContainedImage($"partition{Part.Index}", ImageKind.Filesystem, null,
                     Part.BootOffset, Part.Size, null,
                     CompressionType.IH_COMP_NONE, null,
                     Description, null,
-                    false, Part.Index == 1, Content));
+                    false, Part.Primary, Content));
             }
 
             return Result.ToArray();
