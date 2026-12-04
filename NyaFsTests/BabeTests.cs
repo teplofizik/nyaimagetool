@@ -106,6 +106,32 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Real_K850()
+        {
+            var Path = TestCorpus.Resolve("private/vendor-raw/se-k850-fs.fbn");
+            if (!File.Exists(Path)) return;
+
+            var Fbn = File.ReadAllBytes(Path);
+            var Firmware = BabeImage.TryParse(Fbn);
+            Assert.NotNull(Firmware);
+            Assert.Equal(0, Firmware.Version);
+            Assert.Equal(BabeImage.PlatformDb3150, Firmware.Platform);
+            Assert.Equal(473u, Firmware.BlocksCount);
+            Assert.Equal(BabeImage.Db3150HeaderSize, Firmware.HeaderSize);
+            Assert.Equal(0x63340000u, Firmware.Blocks[0].Address);
+            Assert.Equal((long)Fbn.Length,
+                Firmware.Blocks[Firmware.Blocks.Length - 1].Offset + Firmware.Blocks[Firmware.Blocks.Length - 1].Size);
+
+            var Segment = Firmware.TryBuildSemcfsSegment();
+            Assert.NotNull(Segment);
+            Assert.Equal(30_933_504L, Segment.Length);
+
+            var Plugin = new NyaFsBabePlugin();
+            var Children = Plugin.GetImages(new ImageData(Fbn));
+            Assert.Contains(Children, C => C.Name == "semcfs");
+        }
+
+        [Fact]
         public void Rejects_Broken()
         {
             var Data = Build((0x44020000, new byte[32]));

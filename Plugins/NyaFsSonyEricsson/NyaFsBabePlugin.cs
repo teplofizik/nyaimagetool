@@ -140,6 +140,7 @@ namespace NyaFsSonyEricsson
 
         private static string PlatformName(uint Platform) => Platform switch
         {
+            0x00000200 => "DB3150",
             0x00010000 => "DB2000",
             0x00100000 => "DB2010",
             0x10000000 => "DB2020",

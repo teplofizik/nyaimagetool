@@ -98,6 +98,22 @@ K750 root lists `TPA`/`IFS`/`SYSTEM`/`SMSDATA`; every file extracted by
 SEFSTool v1.1 (395) is present across the partitions with identical hashes,
 and the largest FAT16 volume is the default.
 
+**K850 / DB3150 (A2)**: real `K850_R1FA035_FS_C-ASIA_RED52.fbn`
+(30 947 656 B, `se.tom.ru/firmwares/m/k850/`) is **not** the same as DB2010/DB2020:
+
+- BABE magic `BA BE`, **version 0**, platform `0x200`, header **0x2880**, 473
+  blocks of `0x10000` from `0x63340000`; block table runs to EOF.
+- No semcfs header: the payload is the logical flash image, map blocks at its end.
+  Map magic/const and 960 entries are the same, but values are **0-based**;
+  unused is `0x01FFFFFF`. K850: 21 maps, 7485 used entries, logical image
+  77 303 808 B, root FAT16 at `0xE00` (`PHONE`, 70 488 576 B).
+- `image.semcfs` reads it; default root lists `TPA`/`SYS`/`BOOT`/`IFS`/`SYSTEM`
+  and exports 732 files / 357 dirs (26.3 MB). Four more FAT volumes follow at
+  `0x433AE00` … `0x49ACE00`.
+- The FAT reader needed two robustness fixes: reject non-root directories whose
+  first entries are not `.`/`..` (vendor file data behind a directory attribute)
+  and stop cyclic/back-linked directory walks (identity set + depth limit).
+
 ## Motorola SBF (RSD Lite "Super File")
 
 Samples:

@@ -16,14 +16,19 @@ namespace NyaFsSonyEricsson
     /// 20 bytes of SHA-1 for version 4); blocks follow:
     ///   u32 load address, u32 size, data
     ///
-    /// `version <= 2` uses a fixed 0x480-byte header. The blocks are code/data
-    /// segments for the phone flash (e.g. `0x44020000` code, `0x45400000` semcfs).
+    /// `version <= 2` uses a fixed 0x480-byte header. DB3150 (A2, K850/W910) uses
+    /// `version 0`, platform `0x200` and a **0x2880-byte header**; its block table
+    /// is followed until EOF (there is no block count field). The blocks are
+    /// code/data segments for the phone flash (e.g. `0x44020000` code,
+    /// `0x45400000` semcfs, `0x63340000` DB3150 FS).
     ///
     /// Reference: farid1991/seftool `src/emp/v3/babe.{c,h}` (GPL-2.0).
     /// </summary>
     public sealed class BabeImage
     {
         public const ushort Magic = 0xBEBA;
+        public const uint PlatformDb3150 = 0x00000200;
+        public const long Db3150HeaderSize = 0x2880;
         public const int MaxBlocks = 8192;
         public const long MaxSize = 512L * 1024 * 1024;
         public const long MaxSegmentSize = 512L * 1024 * 1024;
@@ -71,12 +76,18 @@ namespace NyaFsSonyEricsson
 
             var Unknown = Data[2];
             var Version = Data[3];
-            if ((Version < 2) || (Version > 4))
+            if (((Version < 2) || (Version > 4)) && (Version != 0))
                 return null;
 
             var Color = ReadU32(Data, 4);
             var Platform = ReadU32(Data, 8);
             var Cid = ReadU32(Data, 16);
+
+            // DB3150 (A2, K850/W910) keeps the signature but uses version 0 and a
+            // much larger 0x2880-byte header. The block count is not stored in the
+            // header, so the table is followed until EOF.
+            if ((Version == 0) && (Platform == PlatformDb3150))
+                return ParseDb3150(Data, Unknown, Color, Platform, Cid);
 
             var Count = ReadU32(Data, 0x2E8);
             if ((Count == 0) || (Count > MaxBlocks))
@@ -113,8 +124,39 @@ namespace NyaFsSonyEricsson
             return new BabeImage(Data, Version, Unknown, Color, Platform, Cid, Count, HeaderSize, Blocks.ToArray());
         }
 
+        private static BabeImage ParseDb3150(byte[] Data, byte Unknown, uint Color, uint Platform, uint Cid)
+        {
+            if (Data.Length <= Db3150HeaderSize)
+                return null;
+
+            var Blocks = new List<Block>();
+            long Position = Db3150HeaderSize;
+
+            while (Position + 8 <= Data.Length)
+            {
+                var Address = ReadU32(Data, (int)Position);
+                var Size = ReadU32(Data, (int)Position + 4);
+                Position += 8;
+
+                if ((Size == 0) || (Size > Int32.MaxValue) || (Position + Size > Data.Length))
+                    return null;
+
+                Blocks.Add(new Block { Address = Address, Offset = Position, Size = Size });
+                Position += Size;
+            }
+
+            if ((Blocks.Count == 0) || (Blocks.Count > MaxBlocks))
+                return null;
+
+            if (Data.Length - Position > 16)
+                return null;
+
+            return new BabeImage(Data, 0, Unknown, Color, Platform, Cid, (uint)Blocks.Count,
+                Db3150HeaderSize, Blocks.ToArray());
+        }
+
         /// <summary>
-        /// Rebuilds the dense semcfs segment image (FS image version 26) from the
+        /// Rebuilds the dense semcfs segment image from the
         /// BABE blocks. The first (lowest-address) block carries the FS header with
         /// the segment start/end; every block is placed at its load address.
         /// Returns null when the payload is not a supported semcfs image.
@@ -123,6 +165,37 @@ namespace NyaFsSonyEricsson
         {
             if ((Blocks == null) || (Blocks.Length == 0))
                 return null;
+
+            // DB3150 has no separate FS header inside the payload: the flash image
+            // itself is the filesystem, with the block map table at its end.
+            if ((Version == 0) && (Platform == PlatformDb3150))
+            {
+                long DenseFirst = long.MaxValue;
+                long DenseLast = 0;
+                foreach (var B in Blocks)
+                {
+                    var BlockStart = (long)B.Address;
+                    var BlockEnd = BlockStart + B.Size;
+                    if (BlockStart < DenseFirst) DenseFirst = BlockStart;
+                    if (BlockEnd > DenseLast) DenseLast = BlockEnd;
+                }
+
+                var DenseLength = DenseLast - DenseFirst;
+                if ((DenseLength <= 0) || (DenseLength > MaxSegmentSize))
+                    return null;
+
+                var Dense = new byte[DenseLength];
+                foreach (var B in Blocks)
+                {
+                    var Offset = (long)B.Address - DenseFirst;
+                    if ((Offset < 0) || (Offset + B.Size > DenseLength))
+                        continue;
+
+                    Buffer.BlockCopy(Raw, (int)B.Offset, Dense, (int)Offset, (int)B.Size);
+                }
+
+                return Dense;
+            }
 
             // The FS payload may be combined with code blocks (a full MBN), so find
             // the block that carries a semcfs header instead of assuming the lowest

@@ -6,9 +6,12 @@ namespace NyaFsSonyEricsson
     /// <summary>
     /// Sony Ericsson semcfs filesystem image (the FS payload of a `.fbn`).
     ///
-    /// Two generations are understood:
+    /// Three generations are understood:
     ///  - version 26 (DB2020, K800/K790): map blocks with 0x0019DADF and a
     ///    960-entry logical block table; the logical image is FAT over 0x1000
+    ///    blocks; map values are 1-based;
+    ///  - DB3150 (A2, K850/W910): the same map blocks, but without a separate FS
+    ///    header, with 0-based map values and the map table stored after the data
     ///    blocks;
     ///  - version 23 (DB2010, K750/W800): a 0x400-block log. Each 0x400 data
     ///    block is followed by a 4-byte header, high 16 bits 0xAA00 and low 16
@@ -25,6 +28,7 @@ namespace NyaFsSonyEricsson
         public const uint MapConst = 0x0AD398D7;
         public const ushort Version23 = 0x0017;
         public const ushort Version26 = 0x001A;
+        public const ushort VersionDb3150 = 0x0000;
         public const int MapEntries = 960;
         public const int MapScanEntries = (0x1000 - 0x18) / 4;
         public const long MaxImageSize = 512L * 1024 * 1024;
@@ -87,7 +91,7 @@ namespace NyaFsSonyEricsson
                 return null;
 
             if (ReadU16(Data, 0) != HeaderMagic)
-                return null;
+                return ParseDb3150(Data);
 
             switch (ReadU16(Data, 2))
             {
@@ -98,6 +102,108 @@ namespace NyaFsSonyEricsson
                 default:
                     return null;
             }
+        }
+
+        private static SemcfsImage ParseDb3150(byte[] Data)
+        {
+            // DB3150 has no FS header: the flash image starts with the FAT volume
+            // and ends with the map blocks. Every map block is 0x1000 aligned.
+            var MapOffsets = new Dictionary<int, long>();
+            for (long Off = 0; Off + 0x18 <= Data.Length; Off += 0x1000)
+            {
+                if ((ReadU16(Data, (int)Off) != MapMagicLow) ||
+                    (ReadU16(Data, (int)Off + 2) != MapMagicHigh) ||
+                    (ReadU32(Data, (int)Off + 4) != MapConst))
+                    continue;
+
+                var Id = (int)ReadU32(Data, (int)Off + 0x0C);
+                if ((Id < 0) || (Id > 0x100))
+                    continue;
+
+                if (!MapOffsets.ContainsKey(Id))
+                    MapOffsets[Id] = Off;
+            }
+
+            // A single 64 KiB window can contain a few map headers by accident;
+            // a real DB3150 map table spans at least several blocks.
+            if ((MapOffsets.Count < 4) || !MapOffsets.ContainsKey(0))
+                return null;
+
+            var MaxId = 0;
+            foreach (var Id in MapOffsets.Keys)
+                if (Id > MaxId) MaxId = Id;
+
+            // Require a contiguous map chain; a random match would rarely produce it.
+            if (MapOffsets.Count != MaxId + 1)
+                return null;
+
+            var Entries = new List<KeyValuePair<uint, long>>();
+            long PhysicalBlock = 0;
+            long MaxLogical = -1;
+
+            for (var Id = 0; Id <= MaxId; Id++)
+            {
+                var Off = MapOffsets[Id];
+                for (var I = 0; I < MapEntries; I++)
+                {
+                    var P = Off + 0x18 + I * 4;
+                    if (P + 4 > Data.Length)
+                        break;
+
+                    var V = ReadU32(Data, (int)P);
+                    if ((V >> 24) != 0x40)
+                        continue;
+
+                    var LogicalBlock = V & 0xFFFFFF;
+                    if (LogicalBlock == 0xFFFFFF)   // unused (0x01FFFFFF / 0xFFFFFFFF)
+                        continue;
+
+                    Entries.Add(new KeyValuePair<uint, long>(LogicalBlock, PhysicalBlock));
+                    PhysicalBlock++;
+
+                    if (LogicalBlock > MaxLogical)
+                        MaxLogical = LogicalBlock;
+                }
+            }
+
+            if ((Entries.Count == 0) || (MaxLogical < 0) ||
+                (MaxLogical > MaxImageSize / 0x1000 - 4))
+                return null;
+
+            var Logical = new byte[(MaxLogical + 1) * 0x1000];
+            foreach (var Entry in Entries)
+            {
+                var Src = Entry.Value * 0x1000;
+                var Dst = (long)Entry.Key * 0x1000;
+                if ((Src < 0) || (Src + 0x1000 > Data.Length))
+                    continue;
+
+                Buffer.BlockCopy(Data, (int)Src, Logical, (int)Dst, 0x1000);
+            }
+
+            var Partitions = FindFatPartitions(Logical);
+            if (Partitions.Length == 0)
+                return null;
+
+            Partition Primary = Partitions[0];
+            foreach (var Part in Partitions)
+            {
+                if ((Part.Size > Primary.Size) ||
+                    ((Part.Size == Primary.Size) && (Part.BootOffset < Primary.BootOffset)))
+                    Primary = Part;
+            }
+            foreach (var Part in Partitions)
+                Part.Primary = ReferenceEquals(Part, Primary);
+
+            var Segment = new Segment
+            {
+                Start = 0,
+                End = (uint)Data.Length,
+                BlockSize = 0x1000
+            };
+
+            return new SemcfsImage(Data, VersionDb3150, new[] { Segment }, MapOffsets.Count,
+                Logical.Length, MaxLogical, Logical, Partitions);
         }
 
         private static SemcfsImage ParseV26(byte[] Data)

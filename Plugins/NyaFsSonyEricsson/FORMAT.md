@@ -54,7 +54,7 @@ The samples end exactly at EOF.
 The FBN addresses match the DOSE configuration text inside the MBN
 (`semcfs/seg0=start:0x45400000 ...`).
 
-## semcfs (FS image versions 23 and 26)
+## semcfs (DB2010 v23, DB2020 v26, DB3150)
 
 `semcfs` is the Sony Ericsson filesystem inside the `.fbn` FS payload. It is a
 small software FTL over plain FAT12/FAT16 volumes: blocks are relocated through
@@ -63,6 +63,8 @@ map/log records, the filesystem itself is untouched.
 - DB2020 (`0x001A`, v26) uses 0x1000-byte blocks and the map table below.
 - DB2010 (`0x0017`, v23) uses 0x400-byte blocks and the trailing-header log
   described at the end of this document.
+- DB3150 (A2, K850/W910) has no FS header; it uses the same map blocks with
+  0-based values stored after the data blocks (see the last section).
 
 ## semcfs version 26 (DB2020)
 
@@ -174,6 +176,44 @@ them, so the flat image is required.
 
 The K750 FAT16 boot is at `0x4F9B4C` in `FSbloks.bin`; its root directory is
 `0x4F9748` and the TPA directory is `0x4F9344`.
+
+## semcfs DB3150 (A2, K850/W910)
+
+DB3150 keeps the BABE magic (`BA BE`) but uses **version 0**, platform
+`0x00000200` and a **0x2880-byte header**. The header is followed by
+`(u32 load address, u32 size, data)` blocks; the block count is not stored in
+the header, so the table is followed until EOF. K850 R1FA035 has 473 blocks of
+`0x10000` from `0x63340000`.
+
+There is **no separate semcfs header**. The payload itself is the logical flash
+image, and the map blocks are stored at its end:
+
+```
+0x00 u32 magic  = 0x0019DADF
+0x04 u32 const  = 0x0AD398D7
+0x08 u32 unknown / generation
+0x0C u32 map id
+0x10 u32 entry count hint
+0x14 u32 zero
+0x18 u32 entries[960]
+```
+
+The map layout is the same as v26, with two differences:
+
+- values are **0-based** (`value & 0xFFFFFF` is the logical block, not +1);
+- unused entries are `0x01FFFFFF` (`& 0xFFFFFF == 0xFFFFFF`).
+
+Physical block index = running counter of used entries in map order; the maps
+themselves immediately follow the data blocks. For K850: 21 maps (ids 0..20),
+7485 used entries, 0x1000 block size, logical image 77 303 808 bytes
+(max logical block `0x49B8`). The root FAT16 is at offset `0xE00`
+(label `PHONE`, 70 488 576 bytes) and contains `TPA`, `SYS`, `BOOT`, `IFS`,
+`SYSTEM`; 4 further FAT volumes follow at `0x433AE00` … `0x49ACE00`.
+
+The FAT importer must tolerate vendor filesystems where a directory attribute
+points to file data, and must not follow back-links forever: NyaFs rejects
+non-root directories without a leading `.` entry and tracks directory clusters
+during import.
 
 ## References
 

@@ -96,6 +96,47 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Real_K850()
+        {
+            var Path = TestCorpus.Resolve("private/vendor-raw/se-k850-fs.fbn");
+            if (!File.Exists(Path)) return;
+
+            var Fbn = File.ReadAllBytes(Path);
+            var Babe = BabeImage.TryParse(Fbn);
+            Assert.NotNull(Babe);
+
+            var Segment = Babe.TryBuildSemcfsSegment();
+            Assert.NotNull(Segment);
+
+            var Fs = SemcfsImage.TryParse(Segment);
+            Assert.NotNull(Fs);
+            Assert.Equal(SemcfsImage.VersionDb3150, Fs.Version);
+            Assert.Equal(21, Fs.MapCount);
+            Assert.Equal(77_303_808L, Fs.LogicalSize);
+            Assert.Equal(0x49B8L, Fs.MaxLogicalBlock);
+            Assert.Equal(5, Fs.Partitions.Length);
+
+            var Root = Fs.Partitions.First(P => P.Primary);
+            Assert.Equal(0xE00L, Root.BootOffset);
+            Assert.Equal("FAT16", Root.Type);
+            Assert.Equal(70_488_576L, Root.Size);
+
+            var Volume = new byte[Root.Size];
+            Buffer.BlockCopy(Fs.Logical, (int)Root.BootOffset, Volume, 0, (int)Root.Size);
+            var Fat = new FatFsReader(Volume);
+            var Entries = Fat.ReadDir("/");
+            Assert.Contains(Entries, E => E.ShortName == "TPA" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Entries, E => E.ShortName == "SYS" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Entries, E => E.ShortName == "BOOT" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Entries, E => E.ShortName == "IFS" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Entries, E => E.ShortName == "SYSTEM" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+
+            var SysDb = Fat.Read("/TPA/PRESET/SYSTEM/mimer_sysdb/SYSDB93.DBF");
+            Assert.NotNull(SysDb);
+            Assert.Equal(3_096_576, SysDb.Length);
+        }
+
+        [Fact]
         public void RootFat_Is_Readable()
         {
             var Segment = LoadK800(out _);

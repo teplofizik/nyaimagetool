@@ -186,7 +186,10 @@ namespace NyaFsSonyEricsson
             if (Fs == null)
                 yield break;
 
-            yield return new KeyValuePair<string, string>("version", Fs.Version.ToString());
+            var Version = (Fs.Version == SemcfsImage.VersionDb3150)
+                ? "DB3150 (0-based)"
+                : Fs.Version.ToString();
+            yield return new KeyValuePair<string, string>("version", Version);
             yield return new KeyValuePair<string, string>("segments", Fs.Segments.Length.ToString());
             yield return new KeyValuePair<string, string>("maps", Fs.MapCount.ToString());
             yield return new KeyValuePair<string, string>("logical-size", Fs.LogicalSize.ToString());
