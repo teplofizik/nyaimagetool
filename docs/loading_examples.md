@@ -293,6 +293,17 @@ export F:\TEMP\out\littlefs
 load F:\TEMP\Images\mcu\test.spiffs
 ```
 
+STfs (BACKPMAN v2.0, STM32H) is read-only and has no magic, so it is
+auto-detected by its sector/descriptor structure:
+
+```
+load F:\TEMP\Images\public\mcu\stfs.bin
+ls
+export F:\TEMP\out\stfs
+```
+
+See [stfs.md](stfs.md) for the on-disk layout.
+
 ### Creating / modifying / converting MCU filesystems
 
 `set ramfs size <n>` sets the filesystem size (`FsSize`); `store <out> ramfs littlefs|spiffs`
