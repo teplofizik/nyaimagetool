@@ -1,8 +1,9 @@
 # Old phone firmware formats (Sony Ericsson / Motorola / Nokia)
 
-Exploration notes from 2026-12-03. Real samples were found for Sony Ericsson
-and Motorola; Nokia `.nbu` samples were not found. None of these formats has a
-public parser/spec comparable to the camera vendors, so this is research only.
+Exploration notes from 2026-12-03. Sony Ericsson (BABE/semcfs), Motorola P2K
+SBF and Nokia NBU are now implemented; the public references are
+`farid1991/seftool`, SBF-Recalc 1.0.1 and `jdsn/nbuexplorer`. The remaining
+Nokia/SE/Symbian variants are research only.
 
 ## Sony Ericsson (A1 platform, e.g. K750)
 
@@ -163,35 +164,52 @@ and the payload is a sparse flash image; RIZR Z8/A855 samples are on disk in
 `F:\TEMP\sbf`, but `.smg` splitting needs the address/data mapping. This is not
 needed for P2K phones.
 
-## Nokia NBU / NFB / NFC
+## Nokia NBU
 
-Backup/firmware container; the only public implementation is
-`jdsn/nbuexplorer` (C#, Windows). Parsing outline from its source
-(`FormMain.OpenFile.cs`):
+**Implemented (`Plugins/NyaFsNokia`, `image.nbu`)**. NBU is a **data backup**
+(SMS/MMS, contacts, calendar, files, settings — arbitrary content), not a
+firmware container. Binary TOC:
 
 ```
-0x00  header
-0x14  u64 offset -> seek to the metadata block
-      +0x14  Nokia datetime, IMEI, model, firmware, language
-      +0x14  u32 part count, then parts (position/length/count)
+0x14  u64 offset -> metadata block
+      +0x14  FILETIME (high dword first)
+             5 UTF-16 strings: IMEI, model, name, firmware, language
+      +0x14  u32 section count
+      section entry: 16-byte GUID, u64 offset, u64 length
 ```
 
-No `.nbu` sample found on archive.org (`nokia-phone-firmwares` is a single
-24 GB ZIP). Nokia firmware for DCT4/BB5 is usually distributed as
-`*.exe` self-extractors or `.dct`/`.bin` blobs with vendor loaders.
+Known section GUIDs (contacts/messages/files/settings/…) are named from
+`jdsn/nbuexplorer`; every section is exposed as a lazy `sectionN_<name>` child,
+so arbitrary payloads can be extracted. UTF-16LE `BEGIN:VMSG` backups (as in
+`radiand/nbu-analyzer` `example.nbu`) are exposed as `messages.txt` (UTF-8).
+Read-only.
+
+No **binary** `.nbu` sample found on archive.org/GitHub, so binary parsing is
+covered by a synthetic fixture (`NyaFsTests/NbuTests.cs`); the text example is
+real. `tbvdm/nbu-export` (`nbu.c`) and `jdsn/nbuexplorer` are the format
+references.
+
+Nokia `NBF` is a ZIP archive, and `NFB`/`NFC` are text phonebook/message
+formats (`NbuExplorer` branches on the extension); they are not NBU containers
+and are not parsed here. Nokia firmware for DCT4/BB5 is distributed separately
+as `.exe` self-extractors or `.dct`/`.bin` blobs.
 
 ## Next steps
 
-1. **Nokia NBU** looks the most tractable (format documented in nbuexplorer
-   source) — needs one real `.nbu` (ask on forums / archive.org uploads).
+1. **Nokia NBU** is implemented (`image.nbu`, binary TOC + VMSG text); one real
+   binary `.nbu` would be useful to validate section parsing and add per-file
+   extraction for the FileSystem GUIDs.
 2. **Motorola P2K SBF** is done (`image.sbf`, E398 reference); only the newer
    Android/Symbian `Multi-Interface` variant remains, if needed.
 3. **Sony Ericsson MBN/FBN**: BABE, K800 semcfs v26, K750 semcfs v23 and K850
    DB3150 are done; remaining SE work is only `xV4`/other exotic containers.
+4. **Nokia KaiOS 6300 4G** (`nokia-leo`) uses Qualcomm EDL/GPT + Android
+   boot/sparse/ext4, already covered by `disk`/`image.sparse`/`image.boot`; a
+   real dump/OTA is needed to validate.
 
 ## References
 
-- `jdsn/nbuexplorer` — NBU/NFB/NFC parser (C#).
+- `jdsn/nbuexplorer` — NBU (and NBF/NFB/NFC) parser (C#).
 - `farid1991/patch-se` — Sony Ericsson `.vkp` patches.
 - `https://operationse.github.io/` — Sony Ericsson flashing/modding docs.
 - `https://firmware.center/firmware/Sony-Ericsson/` — more SE service packages.
