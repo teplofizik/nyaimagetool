@@ -138,9 +138,30 @@ samples:
 0x6D0  raw ARM code (bootloader), then binary sections
 ```
 
-No public spec/parser found (`lpcwiki` returns 403 to this host, `grep.app`
-has no hits for "Multi-Interface Super File", PyPI `sbf-parser`/`pysbf` are for
-Septentrio GNSS SBF, not Motorola).
+**Additional samples (2026-12-05):** `Motorola_Droid_Archive` on archive.org has
+individual A855 SBFs (150 MB) plus a 3.4 MB `recovery-clockwork-2.5.0.1-sholes.sbf`;
+the RIZR Z8 package was downloaded too.
+
+**P2K SBF is implemented** (`Plugins/NyaFsMotorola`, `image.sbf`). Real E398
+R372_G_0E.20.9ER (29 165 391 B, `motofan.ru/downloads/100782/`) is the reference:
+
+- Header `P2K Superfile`, format `3.00`, build date @`0x140`.
+- Code-group header (16 B): `03 02 01 00` @+5, `u24 BE` size @+9,
+  `u32 BE` load address @+12, payload @+16.
+- Groups are chained with a 13-byte gap and a 12-byte trailer at EOF. The
+  parser follows the chain and exposes `ramdld` / `cg_<address>`; sizes and
+  offsets match SBF-Recalc's `.smg` output byte-for-byte. E398 groups:
+  RAMDLD, CG0+CG1 (one physical block; 200-byte CG0 prefix), CG2, CG3, CG4,
+  CG15, CG18.
+- `image.sbf` is **read-only**. SBF-Recalc 1.0.1 and Flash & Backup are the
+  external oracles; `.smg` files are raw code-group payloads (no wrapper).
+
+**Android/Symbian SBF (`Multi-Interface` / `Multi-Interface Super File CSF`) is
+a different, still unsupported variant.** Its header is `0x300`, records are
+`0x20` bytes (Start @+0x0C, End @+0x10, Descriptor @+0x14, Size = End-Start),
+and the payload is a sparse flash image; RIZR Z8/A855 samples are on disk in
+`F:\TEMP\sbf`, but `.smg` splitting needs the address/data mapping. This is not
+needed for P2K phones.
 
 ## Nokia NBU / NFB / NFC
 
@@ -163,10 +184,10 @@ No `.nbu` sample found on archive.org (`nokia-phone-firmwares` is a single
 
 1. **Nokia NBU** looks the most tractable (format documented in nbuexplorer
    source) — needs one real `.nbu` (ask on forums / archive.org uploads).
-2. **Motorola SBF**: reverse the section table at ~0x2C0 against 2-3 samples
-   (the header is small and the sections are plain binary).
-3. **Sony Ericsson MBN/FBN**: BABE, K800 semcfs v26 and K750 semcfs v23 are
-   done; remaining SE work is only `xV4`/other exotic containers, if any.
+2. **Motorola P2K SBF** is done (`image.sbf`, E398 reference); only the newer
+   Android/Symbian `Multi-Interface` variant remains, if needed.
+3. **Sony Ericsson MBN/FBN**: BABE, K800 semcfs v26, K750 semcfs v23 and K850
+   DB3150 are done; remaining SE work is only `xV4`/other exotic containers.
 
 ## References
 
