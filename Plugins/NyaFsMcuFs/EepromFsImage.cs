@@ -53,7 +53,34 @@ namespace NyaFsMcuFs
         public long TotalSize => Data.Length;
         public int MaxFileSize => Math.Max(0, SlotSize - FileHeaderSize);
 
-        public static bool Detect(byte[] Data) => TryParse(Data) != null;
+        /// <summary>
+        /// The reference library probes a 32 KiB EEPROM as 32767 bytes
+        /// (it tests byte 32766), so the last byte of a 32768-byte dump is
+        /// not part of the slot geometry.
+        /// </summary>
+        public static int StorageSizeFor(int Size) => (Size == 32768) ? 32767 : Size;
+
+        public static bool Detect(byte[] Data)
+        {
+            var Image = TryParse(Data);
+            if (Image == null)
+                return false;
+
+            // format() zeroes the two header bytes after the magic and every
+            // slot's reserved bytes. Firmware blocks that merely start with 'E'
+            // and contain printable strings do not satisfy this.
+            if ((Data[2] != 0) || (Data[3] != 0))
+                return false;
+
+            for (var Slot = 0; Slot < Image.Slots; Slot++)
+            {
+                var Offset = HeaderSize + (Slot * Image.SlotSize);
+                if ((Data[Offset + 12] != 0) || (Data[Offset + 15] != 0))
+                    return false;
+            }
+
+            return true;
+        }
 
         public static EepromFsImage TryParse(byte[] Data)
         {
@@ -67,7 +94,7 @@ namespace NyaFsMcuFs
             if ((Slots < 1) || (Slots > MaxSlots))
                 return null;
 
-            var SlotSize = (Data.Length - HeaderSize) / Slots;
+            var SlotSize = (StorageSizeFor(Data.Length) - HeaderSize) / Slots;
             if (SlotSize <= FileHeaderSize)
                 return null;
 

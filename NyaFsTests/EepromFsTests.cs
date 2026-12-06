@@ -137,5 +137,53 @@ namespace NyaFsTests
             Assert.False(Plugin.DetectFilesystem(new ImageData(new byte[1024], "bad.bin")));
             Assert.NotNull(Plugin.GetFilesystemReader(Data));
         }
+
+        [Fact]
+        public void Detect_Rejects_Firmware_Block_That_Looks_Like_Slots()
+        {
+            // A firmware block can start with 'E' and contain printable strings
+            // at slot boundaries; format() also zeroes bytes 2..3, so this must
+            // not be accepted.
+            var Data = new byte[65536];
+            Data[0] = (byte)'E';
+            Data[1] = 80;
+            Data[2] = 0x54;
+            Data[3] = 0x00;
+
+            var Slot = (Data.Length - EepromFsImage.HeaderSize) / 80;
+            for (var S = 0; S < 80; S++)
+            {
+                var Offset = EepromFsImage.HeaderSize + (S * Slot);
+                var Name = Encoding.ASCII.GetBytes("EPT" + S.ToString("D3"));
+                Buffer.BlockCopy(Name, 0, Data, Offset, Name.Length);
+            }
+
+            Assert.False(EepromFsImage.Detect(Data));
+            Assert.False(new EepromFsFilesystemPlugin().DetectFilesystem(new ImageData(Data, "block.bin")));
+        }
+
+        [Fact]
+        public void Detect_Requires_Zero_Slot_Reserved_Bytes()
+        {
+            var Data = (byte[])Fixture().Clone();
+            Assert.True(EepromFsImage.Detect(Data));
+
+            Data[EepromFsImage.HeaderSize + 12] = 1;
+            Assert.NotNull(EepromFsImage.TryParse(Data));
+            Assert.False(EepromFsImage.Detect(Data));
+        }
+
+        [Fact]
+        public void ThirtyTwo_KiB_Uses_Probed_Storage_Size()
+        {
+            var Builder = new EepromFsBuilder(32768, 9);
+            Builder.File("x", new byte[] { 1, 2, 3 }, 0, 0, 0x1A4);
+
+            var Data = Builder.GetFilesystemImage();
+            var Image = EepromFsImage.TryParse(Data);
+            Assert.NotNull(Image);
+            Assert.Equal(32768, Data.Length);
+            Assert.Equal((32767 - EepromFsImage.HeaderSize) / 9, Image.SlotSize);
+        }
     }
 }

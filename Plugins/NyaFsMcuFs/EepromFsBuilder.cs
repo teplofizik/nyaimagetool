@@ -90,12 +90,15 @@ namespace NyaFsMcuFs
             foreach (var File in Files)
                 MaxContent = Math.Max(MaxContent, File.Content.Length);
 
+            if (TargetSize > EepromFsImage.MaxSize)
+                throw new InvalidOperationException("EEpromFS image size is out of range");
+
             var Size = (TargetSize > 0) ? (int)TargetSize : Math.Max(4096,
                 EepromFsImage.HeaderSize + Slots * (MaxContent + EepromFsImage.FileHeaderSize));
             if ((Size > EepromFsImage.MaxSize) || (Size <= EepromFsImage.HeaderSize))
                 throw new InvalidOperationException("EEpromFS image size is out of range");
 
-            var SlotSize = (Size - EepromFsImage.HeaderSize) / Slots;
+            var SlotSize = (EepromFsImage.StorageSizeFor(Size) - EepromFsImage.HeaderSize) / Slots;
             var MaxFileSize = SlotSize - EepromFsImage.FileHeaderSize;
             if (MaxFileSize <= 0)
                 throw new InvalidOperationException("EEpromFS slots are too small");

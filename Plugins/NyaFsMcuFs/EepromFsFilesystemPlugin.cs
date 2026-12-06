@@ -41,7 +41,7 @@ namespace NyaFsMcuFs
                 return false;
 
             var Data = Image.Materialize();
-            return (Data != null) && (EepromFsImage.TryParse(Data) != null);
+            return (Data != null) && EepromFsImage.Detect(Data);
         }
 
         public override Reader GetFilesystemReader(byte[] Data)
@@ -65,8 +65,14 @@ namespace NyaFsMcuFs
                 return false;
             }
 
-            var Size = (Fs.FsSize > 0) ? Fs.FsSize : 4096;
-            var SlotSize = (Size - EepromFsImage.HeaderSize) / Slots;
+            var Size = (int)((Fs.FsSize > 0) ? Fs.FsSize : 4096);
+            if ((Size <= EepromFsImage.HeaderSize) || (Size > EepromFsImage.MaxSize))
+            {
+                Log.Error(0, $"eepromfs image size must be 5..{EepromFsImage.MaxSize} bytes");
+                return false;
+            }
+
+            var SlotSize = (EepromFsImage.StorageSizeFor(Size) - EepromFsImage.HeaderSize) / Slots;
             var MaxFileSize = SlotSize - EepromFsImage.FileHeaderSize;
             var Error = (string)null;
             var Count = 0;
