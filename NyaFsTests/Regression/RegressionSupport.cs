@@ -87,6 +87,7 @@ namespace NyaFsTests.Regression
                 proc.Plugins.Load(new NyaFsMcuFs.StfsFilesystemPlugin());
                 proc.Plugins.Load(new NyaFsMcuFs.Mpfs2FilesystemPlugin());
                 proc.Plugins.Load(new NyaFsMcuFs.SmartFsFilesystemPlugin());
+                proc.Plugins.Load(new NyaFsMcuFs.EefsFilesystemPlugin());
                 proc.Plugins.Load(new NyaFsRockchip.NyaFsRockchipCompositeImagePlugin());
                 proc.Plugins.Load(new NyaFsRockchip.NyaFsRkbootPlugin());
                 proc.Plugins.Load(new NyaFsLuxul.NyaFsLxlPlugin());
