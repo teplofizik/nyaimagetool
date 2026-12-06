@@ -310,10 +310,11 @@ Other MCU filesystems:
 load F:\TEMP\Images\public\mcu\mpfs2.bin     # Microchip MPFS2 web content
 load F:\TEMP\Images\public\mcu\smartfs.bin   # NuttX SMARTFS
 load F:\TEMP\Images\public\mcu\eefs-8k.bin   # NASA EEFS (EEPROM)
+load F:\TEMP\Images\public\mcu\eepromfs.bin  # EepromFS slot EEPROM
 ```
 
-See [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md) and [eefs.md](eefs.md).
-All three are read/write:
+See [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md), [eefs.md](eefs.md)
+and [eepromfs.md](eepromfs.md). All are read/write:
 
 ```
 load F:\TEMP\Images\public\mcu\smartfs.bin
