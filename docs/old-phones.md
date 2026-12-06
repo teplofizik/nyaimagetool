@@ -134,9 +134,9 @@ samples:
 0x120  "2.00"
 0x140  build date string ("Tue August 13 11:35:21 2013")
 0x1C0  "Multi-Interface Super File CSF"
-0x2C0  section table (entries look like u32 id/address/size/flags + CRC,
-       e.g. `0e 00 00 ff 03 23 00 00 ...`)
-0x6D0  raw ARM code (bootloader), then binary sections
+0x300  u16 record count, then 0x20-byte records
+       data start = 0x300 + count * 0x20 (A855 0x340, Z8 0x4C0)
+       payload = P2K code groups, separated by raw/compressed ranges
 ```
 
 **Additional samples (2026-12-05):** `Motorola_Droid_Archive` on archive.org has
@@ -157,12 +157,41 @@ R372_G_0E.20.9ER (29 165 391 B, `motofan.ru/downloads/100782/`) is the reference
 - `image.sbf` is **read-only**. SBF-Recalc 1.0.1 and Flash & Backup are the
   external oracles; `.smg` files are raw code-group payloads (no wrapper).
 
-**Android/Symbian SBF (`Multi-Interface` / `Multi-Interface Super File CSF`) is
-a different, still unsupported variant.** Its header is `0x300`, records are
-`0x20` bytes (Start @+0x0C, End @+0x10, Descriptor @+0x14, Size = End-Start),
-and the payload is a sparse flash image; RIZR Z8/A855 samples are on disk in
-`F:\TEMP\sbf`, but `.smg` splitting needs the address/data mapping. This is not
-needed for P2K phones.
+**Android/Symbian `Multi-Interface` SBF is implemented** (`image.sbf`, same
+plugin). The container is:
+
+```
+0x000  "Multi-Interface"
+0x1C0  "Multi-Interface Super File CSF"
+0x300  u16 record count, then 0x20-byte records
+       data start = 0x300 + count * 0x20
+```
+
+Record fields (little-endian):
+
+| Offset | Field |
+| --- | --- |
+| +0x08 | `u16` start address high word |
+| +0x0A | `u16` end address low word |
+| +0x0C | `u16` end address high word |
+| +0x0E | `u16` flags |
+| +0x16 | `u16` kind |
+| +0x18 | `u16` sub-kind |
+| +0x1E | `u16` checksum |
+
+The payload after the table is a sequence of P2K code groups (same 16-byte
+header as above), sometimes separated by raw/compressed ranges. A record is
+matched to a group when `start >> 16` equals `start_high` and the inclusive
+end address equals `(end_high << 16) | end_low`. The plugin exposes the raw
+`payload` plus matched `cgN_<address>` groups.
+
+- A855 `recovery-clockwork-2.5.0.1-sholes.sbf` (3 449 759 B): 2/2 records
+  matched; group 1 is an `ANDROID!` boot image and its ramdisk is detected as
+  the recovery rootfs.
+- RIZR Z8 `ESPOO_U_46.05.40I_mod_2013-08-13.sbf` (69 591 043 B): 11/14
+  records matched; records 4, 8 and 9 are raw/compressed ranges without a P2K
+  group header and stay inside `payload` (metadata is still reported).
+- Read-only; `.smg` splitting of the unmatched ranges is not implemented.
 
 ## Nokia NBU
 
@@ -199,8 +228,9 @@ as `.exe` self-extractors or `.dct`/`.bin` blobs.
 1. **Nokia NBU** is implemented (`image.nbu`, binary TOC + VMSG text); one real
    binary `.nbu` would be useful to validate section parsing and add per-file
    extraction for the FileSystem GUIDs.
-2. **Motorola P2K SBF** is done (`image.sbf`, E398 reference); only the newer
-   Android/Symbian `Multi-Interface` variant remains, if needed.
+2. **Motorola SBF** is done: P2K (E398) and Multi-Interface (A855, Z8) share
+   `image.sbf`; only raw/compressed Multi-Interface records without a P2K group
+   header remain opaque.
 3. **Sony Ericsson MBN/FBN**: BABE, K800 semcfs v26, K750 semcfs v23 and K850
    DB3150 are done; remaining SE work is only `xV4`/other exotic containers.
 4. **Nokia KaiOS 6300 4G** (`nokia-leo`) uses Qualcomm EDL/GPT + Android

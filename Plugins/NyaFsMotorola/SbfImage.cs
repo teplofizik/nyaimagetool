@@ -59,30 +59,8 @@ namespace NyaFsMotorola
             var Version = ReadAscii(Data, 0x100, 16);
             var BuildDate = ReadAscii(Data, 0x140, 64);
 
-            var Candidates = new List<Section>();
-            for (var I = 5; I + 11 <= Data.Length; I++)
-            {
-                if ((Data[I] != GroupMagic[0]) || (Data[I + 1] != GroupMagic[1]) ||
-                    (Data[I + 2] != GroupMagic[2]) || (Data[I + 3] != GroupMagic[3]))
-                    continue;
-
-                var Size = (Data[I + 4] << 16) | (Data[I + 5] << 8) | Data[I + 6];
-                var Address = ReadU32Be(Data, I + 7);
-                var DataOffset = I + 11;
-
-                if ((Size <= 0) || (DataOffset + (long)Size > Data.Length))
-                    continue;
-
-                Candidates.Add(new Section
-                {
-                    HeaderOffset = I - 5,
-                    DataOffset = DataOffset,
-                    Size = Size,
-                    Address = Address
-                });
-            }
-
-            if (Candidates.Count == 0)
+            var Candidates = ScanGroups(Data, 5, Data.Length);
+            if (Candidates.Length == 0)
                 return null;
 
             // Pick the longest chain that reaches EOF (allowing a small trailer).
@@ -130,6 +108,45 @@ namespace NyaFsMotorola
                 Best[I].Index = I;
 
             return new SbfImage(Data, Version, BuildDate, Best.ToArray());
+        }
+
+        /// <summary>
+        /// Scan a byte range for P2K code-group headers (without requiring the
+        /// "P2K Superfile" magic). Used by both the P2K and Multi-Interface SBF
+        /// readers; the caller decides how to chain/filter the candidates.
+        /// </summary>
+        public static Section[] ScanGroups(byte[] Data, int Start, int End)
+        {
+            if ((Data == null) || (Data.Length < 11))
+                return Array.Empty<Section>();
+
+            var From = Math.Max(0, Start);
+            var To = Math.Min(End, Data.Length);
+            var Result = new List<Section>();
+
+            for (var I = From; I + 11 <= To; I++)
+            {
+                if ((Data[I] != GroupMagic[0]) || (Data[I + 1] != GroupMagic[1]) ||
+                    (Data[I + 2] != GroupMagic[2]) || (Data[I + 3] != GroupMagic[3]))
+                    continue;
+
+                var Size = (Data[I + 4] << 16) | (Data[I + 5] << 8) | Data[I + 6];
+                var Address = ReadU32Be(Data, I + 7);
+                var DataOffset = I + 11;
+
+                if ((Size <= 0) || (DataOffset + (long)Size > To))
+                    continue;
+
+                Result.Add(new Section
+                {
+                    HeaderOffset = I - 5,
+                    DataOffset = DataOffset,
+                    Size = Size,
+                    Address = Address
+                });
+            }
+
+            return Result.ToArray();
         }
 
         private static string ReadAscii(byte[] Data, int Offset, int Length)
