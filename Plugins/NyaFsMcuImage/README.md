@@ -13,6 +13,9 @@ Read-only readers for MCU firmware containers:
   `firmware.bin`; gaps are filled with `0xFF`. Options: `records`, `base`,
   `size`, `entry`.
 
+`tohex` is a command plugin for producing Intel HEX from any raw image
+(handy after `store ... ramfs mpfs2|smartfs`).
+
 Both are container readers: `firmware.bin` goes through the normal pipeline
 (ELF, ARM64 `Image`, uImage, ...). The source is never modified; `store`
 passes the original file through unchanged.
@@ -26,6 +29,9 @@ extract firmware.uf2 firmware.bin out.bin
 
 inspect app.hex
 load app.hex all ihex
+
+# raw image -> Intel HEX (16-byte records, type 04 above 64 KiB)
+tohex firmware.bin firmware.hex 0x08000000
 ```
 
 ## Samples

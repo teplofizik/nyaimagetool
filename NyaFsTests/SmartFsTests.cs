@@ -1,4 +1,7 @@
 using NyaFs.ImageFormat;
+using NyaFs.Processor;
+using NyaFs.Processor.Scripting;
+using NyaFs.Processor.Scripting.Commands;
 using NyaFsMcuFs;
 using System;
 using System.IO;
@@ -83,6 +86,50 @@ namespace NyaFsTests
             Assert.True(Plugin.DetectFilesystem(new ImageData(Data, "smartfs.bin")));
             Assert.False(Plugin.DetectFilesystem(new ImageData(new byte[1024], "bad.bin")));
             Assert.NotNull(Plugin.GetFilesystemReader(Data));
+        }
+
+        [Fact]
+        public void Stores_And_Reloads_Image()
+        {
+            var Temp = Path.Combine(Path.GetTempPath(), "nyafs-smartfs-" + Guid.NewGuid().ToString("N") + ".bin");
+            var Out = Path.Combine(Path.GetTempPath(), "nyafs-smartfs-out-" + Guid.NewGuid().ToString("N") + ".bin");
+            File.WriteAllBytes(Temp, Fixture());
+
+            try
+            {
+                var Parser = new ScriptParser(new ScriptBaseAll());
+                var Proc = new ImageProcessor(Parser, new string[0]);
+                Proc.Plugins.Load(new SmartFsFilesystemPlugin());
+
+                Proc.Process(Parser.ParseScript("t", new[] { "load \"" + Temp + "\"" }));
+                var Fs = Proc.GetFs();
+                Assert.NotNull(Fs);
+                Assert.True(Fs.Loaded);
+                Assert.Equal("smartfs", Fs.FilesystemFormat);
+
+                var Result = new Store().Get(new ScriptArgs(1, new[] { Out, "ramfs", "smartfs" })).Exec(Proc);
+                Assert.Equal(ScriptStepStatus.Ok, Result.Status);
+
+                var Built = File.ReadAllBytes(Out);
+                var Image = SmartFsImage.TryParse(Built);
+                Assert.NotNull(Image);
+                Assert.True(Image.Complete);
+                Assert.Equal(6, Image.Entries.Length);
+                Assert.Equal(1024, Image.SectorSize);
+                Assert.Equal(16, Image.MaxNameLength);
+
+                var Reader = new SmartFsReader(Built);
+                Assert.Equal("Hello SMARTFS!", Encoding.ASCII.GetString(Reader.Read("hello.txt")));
+                Assert.Empty(Reader.Read("empty.txt"));
+                Assert.Equal(3000, Reader.Read("sub/data.bin").Length);
+                Assert.Equal((byte)((100 * 11 + 5) & 0xFF), Reader.Read("sub/data.bin")[100]);
+                Assert.Equal("SMARTFS nested file\r\n", Encoding.ASCII.GetString(Reader.Read("sub/notes.txt")));
+            }
+            finally
+            {
+                if (File.Exists(Temp)) File.Delete(Temp);
+                if (File.Exists(Out)) File.Delete(Out);
+            }
         }
     }
 }

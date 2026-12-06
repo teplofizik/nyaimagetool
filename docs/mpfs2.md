@@ -4,7 +4,7 @@ MPFS2 is the Microchip Proprietary File System used by the MLA / Harmony
 TCP/IP stack for web content on PIC and ARM MCUs.
 
 - Plugin: `fs.mpfs2` (aliases `mpfs`, `mpfs2`, `microchip-mpfs`,
-  `microchip-web`), **read-only**.
+  `microchip-web`), **read/write**.
 - Code: `Plugins/NyaFsMcuFs/Mpfs2{Image,Reader,FilesystemPlugin}.cs`.
 - Reference: <https://github.com/rene-d/mpfs2> (MIT).
 
@@ -43,10 +43,20 @@ inspect  F:\TEMP\Images\public\mcu\mpfs2.bin
 load     F:\TEMP\Images\public\mcu\mpfs2.bin
 ls
 export   F:\TEMP\out\mpfs2
+
+# Build a new image from the loaded filesystem
+store    F:\TEMP\out\mpfs2.bin ramfs mpfs2
 ```
 
-There is no writer: MPFS2 is generated offline by `MPFS2.jar` and flashed as a
-whole region.
+The writer emits an uncompressed MPFS2 2.1 image with exact size (no padding),
+implicit directories and timestamp 0. It does not create `HASINDEX` tables or
+gzip records; a loaded image that had them is rewritten as ordinary
+uncompressed files. The generated `.bin` can be flashed directly or converted
+to Intel HEX with `tohex` (see below).
+
+```text
+tohex F:\TEMP\out\mpfs2.bin F:\TEMP\out\mpfs2.hex 0x08000000
+```
 
 ## Samples
 

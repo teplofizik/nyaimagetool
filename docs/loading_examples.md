@@ -311,7 +311,21 @@ load F:\TEMP\Images\public\mcu\mpfs2.bin     # Microchip MPFS2 web content
 load F:\TEMP\Images\public\mcu\smartfs.bin   # NuttX SMARTFS
 ```
 
-See [mpfs2.md](mpfs2.md) and [smartfs.md](smartfs.md). Both are read-only.
+See [mpfs2.md](mpfs2.md) and [smartfs.md](smartfs.md). Both are read/write:
+
+```
+load F:\TEMP\Images\public\mcu\smartfs.bin
+set ramfs size 1M
+file /new.txt F:\TEMP\mcu_src\new.txt rw-r--r-- 0 0
+store F:\TEMP\out\smartfs.new.bin ramfs smartfs
+tohex F:\TEMP\out\smartfs.new.bin F:\TEMP\out\smartfs.new.hex 0x08000000
+
+load F:\TEMP\Images\public\mcu\mpfs2.bin
+store F:\TEMP\out\mpfs2.new.bin ramfs mpfs2
+```
+
+`tohex` (from `NyaFsMcuImage`) converts any raw image to 16-byte Intel HEX
+records, using type 04 for addresses above 64 KiB.
 
 ### Creating / modifying / converting MCU filesystems
 

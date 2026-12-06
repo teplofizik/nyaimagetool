@@ -4,7 +4,7 @@ SMARTFS (Sector Mapped Allocation for Really Tiny flash) is NuttX's
 sector-based filesystem for small SPI NOR/NAND devices.
 
 - Plugin: `fs.smartfs` (aliases `smartfs`, `nuttx-smartfs`, `smart`),
-  **read-only**.
+  **read/write**.
 - Code: `Plugins/NyaFsMcuFs/SmartFs{Image,Reader,FilesystemPlugin}.cs`.
 - References: NuttX `fs/smartfs`, <https://github.com/shizacat/smartfs-tools>
   (Apache-2.0).
@@ -51,10 +51,28 @@ inspect  F:\TEMP\Images\public\mcu\smartfs.bin
 load     F:\TEMP\Images\public\mcu\smartfs.bin
 ls
 export   F:\TEMP\out\smartfs
+
+# Build a new image (size from FsSize or rounded to erase blocks)
+set ramfs size 1M
+store F:\TEMP\out\smartfs.bin ramfs smartfs
 ```
 
-Read-only: creating a valid image requires SMARTFS allocation/sequence logic;
-the sample was generated with `smartfs-tools`.
+Writer options (set with `set ramfs smartfs.<option> <value>`, defaults shown):
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `smartfs.sector` | 1024 | sector size, 256..32768 (power of two) |
+| `smartfs.erase` | 4096 | erase block size, multiple of sector |
+| `smartfs.maxname` | 32 | maximum file name length, 1..255 |
+
+The writer produces a fresh image: logical sector == physical sector, root at
+logical 3, allocations from logical 12, no CRC (status CRC bit 0). It supports
+directories and regular files (no symlinks/devices) and preserves the loaded
+image size/geometry options when rewriting. Max volume is 65535 sectors.
+
+```text
+tohex F:\TEMP\out\smartfs.bin F:\TEMP\out\smartfs.hex 0x08000000
+```
 
 ## Samples
 
