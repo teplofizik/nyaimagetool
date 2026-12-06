@@ -304,6 +304,15 @@ export F:\TEMP\out\stfs
 
 See [stfs.md](stfs.md) for the on-disk layout.
 
+Other MCU filesystems:
+
+```
+load F:\TEMP\Images\public\mcu\mpfs2.bin     # Microchip MPFS2 web content
+load F:\TEMP\Images\public\mcu\smartfs.bin   # NuttX SMARTFS
+```
+
+See [mpfs2.md](mpfs2.md) and [smartfs.md](smartfs.md). Both are read-only.
+
 ### Creating / modifying / converting MCU filesystems
 
 `set ramfs size <n>` sets the filesystem size (`FsSize`); `store <out> ramfs littlefs|spiffs`
