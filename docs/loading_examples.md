@@ -311,6 +311,7 @@ load F:\TEMP\Images\public\mcu\mpfs2.bin     # Microchip MPFS2 web content
 load F:\TEMP\Images\public\mcu\smartfs.bin   # NuttX SMARTFS
 load F:\TEMP\Images\public\mcu\eefs-8k.bin   # NASA EEFS (EEPROM)
 load F:\TEMP\Images\public\mcu\eepromfs.bin  # EepromFS slot EEPROM
+load F:\TEMP\Images\public\mcu\mjolnfs.bin   # MjolnFS AT24C EEPROM
 ```
 
 See [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md), [eefs.md](eefs.md)
