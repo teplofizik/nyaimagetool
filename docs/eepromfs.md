@@ -28,6 +28,10 @@ The EEPROM is split into `N` equal slots:
 unused. There are no directories, no CRC and no timestamps. The library keeps
 one root and one open read/one open write file; names are up to 12 bytes.
 
+Detection requires the two header bytes after the magic and every slot's
+reserved bytes to be zero, which `format()` guarantees. Firmware blocks that
+merely start with `E` and contain printable strings are therefore rejected.
+
 ## Usage
 
 ```text
