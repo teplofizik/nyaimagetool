@@ -4,9 +4,9 @@ External plugin for legacy filesystems and wrappers. Supported formats:
 CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Macintosh File System
-(MFS, 1984), UNIX V6, RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum) and
-ANDOS (Elektronika BK-0010/0011), Disk Copy 4.2 images and StuffIt 1.x/3.x
-archives.
+(MFS, 1984), UNIX V6, RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
+ANDOS and MicroDOS (Elektronika BK-0010/0011), Disk Copy 4.2 images and
+StuffIt 1.x/3.x archives.
 
 ## TRS-80 DMK (CP/M)
 
@@ -166,6 +166,20 @@ ls /
 Reads ANDOS FAT12 volumes: 512-byte sectors, 4-sector clusters, 112-entry
 root directory, BK load address and flat numbered subdirectories. Read-only.
 
+## MicroDOS (BK-0010/0011)
+
+```text
+load F:\TEMP\Images\public\ancient\bk-mkdos-chekit.img
+ls /
+ls PROG
+```
+
+Reads the MicroDOS block format: the catalog lives in the first blocks,
+records are 24 bytes, files are contiguous and subdirectories are flat
+numbered records. The same layout is used by NORTON and MKDOS, so those
+disks are readable too; NORD and the AO-DOS extended format are left to
+their own readers. Read-only.
+
 ## StuffIt
 
 ```text
@@ -248,4 +262,4 @@ by the plugin format `cpm`.
 
 ## Samples
 
-- Validation disks: cpmtools test image `CPM QC.dmk` (CP/M), TRS-80/CoCo dumps (e.g. `Robert Rhythm`), ImageDisk `DISKUTIL IMPORTANT.imd`, WOZ/SCP ProDOS images, RT-11 v5.3 `rtv53_rl.dsk`, ZX Spectrum TR-DOS `.trd`, ANDOS `ANDOS.IMG`. Each format has its own test (`DmkCpmTests`, `CocoDosTests`, `WozTests`, `ScpTests`, `Rt11Tests`, `TrDosTests`, `AndosTests`, ...).
+- Validation disks: cpmtools test image `CPM QC.dmk` (CP/M), TRS-80/CoCo dumps (e.g. `Robert Rhythm`), ImageDisk `DISKUTIL IMPORTANT.imd`, WOZ/SCP ProDOS images, RT-11 v5.3 `rtv53_rl.dsk`, ZX Spectrum TR-DOS `.trd`, ANDOS `ANDOS.IMG`, MicroDOS/MKDOS `bk-mkdos-chekit.img` and NORTON `norton-102.bkd`. Each format has its own test (`DmkCpmTests`, `CocoDosTests`, `WozTests`, `ScpTests`, `Rt11Tests`, `TrDosTests`, `AndosTests`, `MicrodosTests`, ...).

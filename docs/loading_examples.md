@@ -307,7 +307,15 @@ load F:\TEMP\Images\public\ancient\andos-multi.img
 ls
 ```
 
-See [rt11.md](rt11.md), [trdos.md](trdos.md) and [andos.md](andos.md).
+MicroDOS uses the BK block format (also used by NORTON and MKDOS):
+
+```
+load F:\TEMP\Images\public\ancient\bk-mkdos-chekit.img
+ls PROG/RYNOK
+```
+
+See [rt11.md](rt11.md), [trdos.md](trdos.md), [andos.md](andos.md) and
+[microdos.md](microdos.md).
 
 ## MCU filesystems (littlefs / spiffs)
 
