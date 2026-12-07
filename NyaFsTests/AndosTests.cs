@@ -50,6 +50,30 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Builds_Subdirectory_Tree()
+        {
+            var Data = (byte[])Fixture().Clone();
+            const int Root = (1 + 2 * 2) * 512; // reserved=1, 2 FATs, 2 sectors each
+
+            // Turn the first free entry into subdirectory marker 1 / "SUB".
+            var Marker = Root + 4 * 32;
+            Array.Clear(Data, Marker, 32);
+            Buffer.BlockCopy(Encoding.ASCII.GetBytes("SUB"), 0, Data, Marker, 3);
+            Data[Marker + 11] = 0x10; // directory
+            Data[Marker + 20] = 1;    // this subdirectory number
+            Data[Marker + 21] = 0;    // parent = root
+
+            // Move HELLO into subdirectory 1.
+            Data[Root + 1 * 32 + 21] = 1;
+
+            var Reader = new AndosReader(Data);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("Hello ANDOS!", Encoding.ASCII.GetString(Reader.Read("SUB/HELLO")));
+            Assert.Contains(Reader.ReadDir("/"), E => E.Path == "SUB" && E.NodeType == NyaFs.Filesystem.Universal.Types.FilesystemItemType.Directory);
+            Assert.Contains(Reader.ReadDir("SUB"), E => E.Path == "HELLO" && E.Size == 12u);
+        }
+
+        [Fact]
         public void Rejects_Non_Andos_Images()
         {
             Assert.False(AndosReader.IsAndos(null));
