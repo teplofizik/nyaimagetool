@@ -69,6 +69,10 @@ namespace NyaFsAncientFs
             if ((DiskType < 22) || (DiskType > 25))
                 return false;
 
+            // The system sector is reserved up to the disk-information fields.
+            if (Data[DiskInfoOffset] != 0)
+                return false;
+
             int Blocks = Data.Length / SectorSize;
             int Files = 0;
             var SawEnd = false;

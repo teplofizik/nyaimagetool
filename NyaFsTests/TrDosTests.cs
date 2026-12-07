@@ -58,6 +58,10 @@ namespace NyaFsTests
             var Data = Fixture();
             Data[0x800 + 227] = 0;
             Assert.False(TrDosReader.IsTrDos(Data));
+
+            var Header = Fixture();
+            Header[0x800] = 0x59;
+            Assert.False(TrDosReader.IsTrDos(Header));
         }
 
         [Fact]
