@@ -1,6 +1,6 @@
-# Commodore DOS / .d64 / .d71 / .d81 (external plugin, read-only)
+# Commodore DOS / .d64 / .d71 / .d81 (external plugin, read/write)
 
-`NyaFsAncientFs` reads standard Commodore 1541/1571/1581 images:
+`NyaFsAncientFs` reads and writes standard Commodore 1541/1571/1581 images:
 
 ```text
 load cool.d64
@@ -8,6 +8,9 @@ load game.d71
 load disk.d81
 ls /
 export out/
+
+build layout.yaml fresh.d81
+store fresh.d64 ramfs cbm
 ```
 
 The BAM at track 18/sector 0 and the directory chain at 18/1 are used for
@@ -32,13 +35,50 @@ CBM DOS stores only a block count, not an exact byte length: a file is
 that block-granular length, like the existing `.d64` support; tools that trim
 the final zero padding can recover the original byte count.
 
+## Writer
+
+`CbmDosWriter` builds a fresh flat image. Geometry comes from `FsSize` when it
+is one of the standard sizes (174848 / 349696 / 819200), otherwise from the
+`cbm.geometry` option.
+
+- `set ramfs cbm.geometry d64|d71|d81` — image geometry for new images;
+- `set ramfs cbm.name "DISK NAME"` — disk name, up to 16 PETSCII characters
+  (default `NYAFS`);
+- `set ramfs cbm.id 00` — two-character disk id (default `00`);
+- `set ramfs cbm.filetype PRG|SEQ|USR|REL` — type recorded for all written
+  files (default `PRG`; the universal tree does not keep the original type).
+
+Layout details:
+
+- directory sectors hold 8 entries of 32 bytes; additional directory sectors
+  are chained with the classic `+3` sector interleave and the last one ends
+  with `0/0xFF`;
+- file data starts on track 1 and allocates upwards with interleave 10
+  (sequential on `.d81`), skipping the directory track and, for `.d71`,
+  track 53; BAM bitmaps and free counts are rebuilt from the allocation map;
+- `.d71` reserves the whole track 53 and stores the second-side bitmaps in
+  53/0, with the second-side free counts in 18/0 at `0xDD..0xFF`;
+- `.d81` writes the header at 40/0, BAM at 40/1-40/2 and directory from 40/3,
+  and never allocates data on track 40;
+- every sector holds 254 data bytes; the last sector's link byte 1 is the used
+  byte count plus one, so newly built files keep their exact length;
+- zero-length files are written with track/sector 0/0 and 0 blocks;
+- write-protected items (no write bits in the mode) get the `0x40` directory
+  flag; names are encoded to PETSCII with `0xA0` padding.
+
+Content read through `CbmDosReader` is block-padded (`blocks x 254`), so storing
+such an image back keeps that padded length; fresh builds from the universal
+tree preserve the real file sizes.
+
 ## Limitations
 
-- read-only;
 - G64/SCP flux images are not handled (only the logical `.d64/.d71/.d81` images);
-- REL side-sector files expose only the main data chain;
-- deleted entries and BAM free-block accounting are not exposed;
-- `.d71`/`.d81` are selected by extension; `.d64` may also be detected by size.
+- REL side-sector files expose only the main data chain, and the writer emits
+  REL as a plain chain without side sectors;
+- deleted entries and BAM free-block accounting are not exposed by the reader;
+- `.d71`/`.d81` are selected by extension; `.d64` may also be detected by size;
+- the writer always builds a fresh directory (no in-place edits), and the
+  directory track must have enough free sectors for 8 entries each.
 
 ## Verification
 
@@ -48,5 +88,9 @@ the final zero padding can recover the original byte count.
   `cc1541` 4.2;
 - names, protected flags and content SHA-256 match `cc1541 -X` for all three
   geometries (after trimming CBM block padding);
+- written images are listed and extracted by `cc1541` on all three geometries:
+  a 30000-byte file spanning many tracks and 21 files (three directory sectors)
+  extract byte-for-byte, and a follow-up `cc1541 -w` accepts the rebuilt BAM;
+- file sizes 0, 253, 254 and 508 round-trip exactly through `cc1541 -X`;
 - `CbmDosTests` checks directory listings, the `WORM` hash, protected files,
-  all three geometries and pipeline loading.
+  all three geometries, writer round-trips and pipeline loading.

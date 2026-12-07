@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace NyaFsAncientFs
 {
     /// <summary>
-    /// Read-only Commodore DOS reader for .d64 (1541), .d71 (1571) and .d81
+    /// Commodore DOS reader/writer for .d64 (1541), .d71 (1571) and .d81
     /// (1581) images.  CBM DOS is flat: all files live in the root namespace.
     ///
     /// A 1571 image is a 70-track logical disk (side 1 is tracks 36-70), and a
