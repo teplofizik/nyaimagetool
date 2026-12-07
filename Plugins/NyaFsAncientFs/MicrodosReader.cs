@@ -54,11 +54,6 @@ namespace NyaFsAncientFs
         private const int LengthBytesOffset = 22;
 
         private const byte DeletedFlag = 0x80;
-        private const byte DirectoryPrefix = 0x7F;
-
-        private const string Koi8RHigh =
-            "─│┌┐└┘├┤┬┴┼▀▄█▌▐░▒▓⌠■∙√≈≤≥\u00A0⌡°²·÷═║╒ё╓╔╕╖╗╘╙╚╛╜╝╞╟╠╡Ё╢╣╤╥╦╧╨╩╪╫╬©" +
-            "юабцдефгхийклмнопярстужвьызшэщчъЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧЪ";
 
         private sealed class Subdir
         {
@@ -159,7 +154,7 @@ namespace NyaFsAncientFs
                     continue;
                 }
 
-                bool IsDir = Data[Off + NameOffset] == DirectoryPrefix;
+                bool IsDir = Data[Off + NameOffset] == BkText.DirectoryPrefix;
                 int Start = ReadU16(Data, Off + StartBlockOffset);
                 int Length = ReadU16(Data, Off + LengthBlocksOffset);
 
@@ -229,10 +224,10 @@ namespace NyaFsAncientFs
                 if (((Status & DeletedFlag) != 0) || ((Parent & DeletedFlag) != 0))
                     continue;
 
-                bool IsDir = Data[Off + NameOffset] == DirectoryPrefix;
+                bool IsDir = Data[Off + NameOffset] == BkText.DirectoryPrefix;
                 int NameStart = Off + NameOffset + (IsDir ? 1 : 0);
                 int NameBytes = NameLength - (IsDir ? 1 : 0);
-                var Name = DecodeName(Data, NameStart, NameBytes);
+                var Name = BkText.DecodeName(Data, NameStart, NameBytes);
                 if (string.IsNullOrEmpty(Name))
                 {
                     IsComplete = false;
@@ -460,35 +455,10 @@ namespace NyaFsAncientFs
 
         private static bool HasPlausibleName(byte[] Data, int Offset)
         {
-            bool IsDir = Data[Offset + NameOffset] == DirectoryPrefix;
+            bool IsDir = Data[Offset + NameOffset] == BkText.DirectoryPrefix;
             int NameStart = Offset + NameOffset + (IsDir ? 1 : 0);
             int NameBytes = NameLength - (IsDir ? 1 : 0);
-            return !string.IsNullOrEmpty(DecodeName(Data, NameStart, NameBytes));
-        }
-
-        private static string DecodeName(byte[] Data, int Offset, int Length)
-        {
-            var Sb = new StringBuilder(Length);
-
-            for (var I = 0; I < Length; I++)
-            {
-                byte B = Data[Offset + I];
-                if (B == 0)
-                    break;
-                if (B < 0x20)
-                    return null;
-                if (B == DirectoryPrefix)
-                {
-                    Sb.Append('?');
-                    continue;
-                }
-
-                Sb.Append(B < 0x80 ? (char)B : Koi8RHigh[B - 0x80]);
-            }
-
-            var Name = Sb.ToString().TrimEnd(' ');
-            Name = Name.Replace('/', '_').Replace('\\', '_');
-            return Name;
+            return !string.IsNullOrEmpty(BkText.DecodeName(Data, NameStart, NameBytes));
         }
 
         private static ushort ReadU16(byte[] Data, int Offset) =>

@@ -314,8 +314,16 @@ load F:\TEMP\Images\public\ancient\bk-mkdos-chekit.img
 ls PROG/RYNOK
 ```
 
-See [rt11.md](rt11.md), [trdos.md](trdos.md), [andos.md](andos.md) and
-[microdos.md](microdos.md).
+NORD extends the same block format with end-of-catalog markers and logical
+disks:
+
+```
+load F:\TEMP\Images\public\ancient\nord-1.bkd
+ls DRIVERS
+```
+
+See [rt11.md](rt11.md), [trdos.md](trdos.md), [andos.md](andos.md),
+[microdos.md](microdos.md) and [nord.md](nord.md).
 
 ## MCU filesystems (littlefs / spiffs)
 
