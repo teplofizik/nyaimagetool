@@ -3,7 +3,9 @@ using NyaFs.Processor.Scripting;
 using NyaFsAncientFs;
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using Xunit;
 
 namespace NyaFsTests
@@ -76,6 +78,85 @@ namespace NyaFsTests
                 Assert.Equal("cbm", Fs.FilesystemFormat);
                 Assert.NotNull(Fs.GetElement("WORM"));
                 Assert.Equal(6096, Fs.GetElement("WORM").Size);
+            }
+            finally
+            {
+                File.Delete(Path);
+                NyaFs.ImageFormat.Plugins.PluginHost.SetCurrent(Previous);
+            }
+        }
+        private static byte[] Fixture(string Name)
+        {
+            var Path = System.IO.Path.Combine(AppContext.BaseDirectory, "Fixtures", "cbm", Name);
+            return File.Exists(Path) ? File.ReadAllBytes(Path) : null;
+        }
+
+        private static byte[] TrimZeros(byte[] Data)
+        {
+            int End = Data.Length;
+            while ((End > 0) && (Data[End - 1] == 0))
+                End--;
+            var Result = new byte[End];
+            Array.Copy(Data, Result, End);
+            return Result;
+        }
+
+        private static byte[] Pattern(int Length) =>
+            Enumerable.Range(0, Length).Select(I => (byte)((I * 7) & 0xFF)).ToArray();
+
+        [Theory]
+        [InlineData("d64-test.d64")]
+        [InlineData("d71-test.d71")]
+        [InlineData("d81-test.d81")]
+        public void CbmDos_ReadsImageVariants(string Name)
+        {
+            var Data = Fixture(Name);
+            if (Data == null)
+                return;
+
+            Assert.True(CbmDosReader.IsCbmDos(Data, Name));
+            var Reader = new CbmDosReader(Data, Name);
+            var Root = Reader.ReadDir("/");
+
+            Assert.Equal(3, Root.Length);
+            Assert.Contains(Root, E => E.ShortName == "HELLO");
+            Assert.Contains(Root, E => E.ShortName == "DATA");
+            Assert.Contains(Root, E => E.ShortName == "NOTES");
+
+            var DataEntry = Root.First(E => E.ShortName == "DATA");
+            Assert.Equal(0x124u, DataEntry.Mode); // write-protected
+            Assert.Equal(1016u, DataEntry.Size);  // 4 blocks x 254 data bytes
+
+            var Hello = Reader.Read("/HELLO");
+            Assert.Equal(254u, (uint)Hello.Length);
+            Assert.StartsWith("HELLO FROM CBM", Encoding.ASCII.GetString(Hello));
+            Assert.Equal(Pattern(1000), TrimZeros(Reader.Read("/DATA")));
+        }
+
+        [Fact]
+        public void CbmDos_Loads_D81_Via_Pipeline()
+        {
+            var Source = Fixture("d81-test.d81");
+            if (Source == null)
+                return;
+
+            var Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nyafs_cbm_d81.d81");
+            File.WriteAllBytes(Path, Source);
+            var Previous = NyaFs.ImageFormat.Plugins.PluginHost.Current;
+            try
+            {
+                var Parser = new ScriptParser(new ScriptBaseAll());
+                var Proc = new ImageProcessor(Parser, new string[0]);
+                Proc.Plugins.Load(new CbmDosFilesystemPlugin());
+
+                Proc.Process(Parser.ParseScript("t", new[] { "load \"" + Path + "\"" }));
+
+                var Fs = Proc.GetFs();
+                Assert.NotNull(Fs);
+                Assert.True(Fs.Loaded);
+                Assert.Equal("cbm", Fs.FilesystemFormat);
+                Assert.NotNull(Fs.GetElement("DATA"));
+                Assert.Equal(1016, Fs.GetElement("DATA").Size);
             }
             finally
             {
