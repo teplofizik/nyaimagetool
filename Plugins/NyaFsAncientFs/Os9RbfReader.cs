@@ -38,6 +38,7 @@ namespace NyaFsAncientFs
         private sealed class Node
         {
             public string Name;
+            public string Path;
             public bool Directory;
             public uint Mode;
             public uint User;
@@ -60,7 +61,7 @@ namespace NyaFsAncientFs
             if (!TryGetGeometry(this.Data, out SectorSize, out TotalSectors, out int RootLsn))
                 throw new InvalidOperationException("Not an OS-9 RBF filesystem");
 
-            Root = new Node { Name = "", Directory = true, Mode = 0x1ED };
+            Root = new Node { Name = "", Path = "", Directory = true, Mode = 0x1ED };
             Nodes[""] = Root;
 
             var RootFd = ReadFileDescriptor(RootLsn);
@@ -227,12 +228,17 @@ namespace NyaFsAncientFs
                 };
 
                 string Unique = Child.Name;
-                for (int Suffix = 2; Nodes.ContainsKey(Combine(Parent.Name, Unique)); Suffix++)
+                string FullPath = Combine(Parent.Path, Unique);
+                for (int Suffix = 2; Nodes.ContainsKey(FullPath); Suffix++)
+                {
                     Unique = Child.Name + "~" + Suffix;
+                    FullPath = Combine(Parent.Path, Unique);
+                }
                 Child.Name = Unique;
+                Child.Path = FullPath;
 
                 Parent.Children.Add(Child);
-                Nodes[Combine(Parent.Name, Unique)] = Child;
+                Nodes[FullPath] = Child;
 
                 if (IsDirectory && Visiting.Add(Lsn))
                     BuildDirectory(Child, Fd, Visiting, Depth + 1);
