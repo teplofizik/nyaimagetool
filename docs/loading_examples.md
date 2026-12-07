@@ -293,7 +293,14 @@ ls
 export F:\TEMP\out\rt11
 ```
 
-See [rt11.md](rt11.md).
+TR-DOS (ZX Spectrum `.trd`) is read-only too:
+
+```
+load F:\TEMP\Images\public\ancient\trdos-size-matters.trd
+ls
+```
+
+See [rt11.md](rt11.md) and [trdos.md](trdos.md).
 
 ## MCU filesystems (littlefs / spiffs)
 
