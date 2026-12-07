@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Xunit;
+using FsFile = NyaFs.Filesystem.Universal.Items.File;
 
 namespace NyaFsTests
 {
@@ -101,6 +102,66 @@ namespace NyaFsTests
             Assert.Equal(10244, Reader.Read("/FPBASIC").Length);
             Assert.Contains("DOS VERSION 3.3  SYSTEM MASTER",
                 Encoding.ASCII.GetString(Reader.Read("/HELLO")));
+        }
+
+        [Fact]
+        public void Dos33_WriterRoundTrip()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("HELLO", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("HELLO DOS 3.3 WRITER\n")));
+            Fs.Fs.Root.Items.Add(new FsFile("LOCKED", 0, 0, 0x124,
+                Encoding.ASCII.GetBytes("read only\n")));
+            Fs.SetFilesystemOption("dos33", "type", "T");
+
+            var Writer = new Dos33Writer();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(35 * 16 * 256, Image.Length);
+            Assert.Equal(35, Image[17 * 16 * 256 + 0x34]);
+            Assert.Equal(17, Image[17 * 16 * 256 + 0x01]);
+            Assert.Equal(15, Image[17 * 16 * 256 + 0x02]);
+
+            var Reader = new Dos33Reader(Image, "written.dsk");
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(2, Root.Length);
+            Assert.Equal("HELLO DOS 3.3 WRITER\n",
+                Encoding.ASCII.GetString(Reader.Read("/HELLO")));
+            Assert.Equal(0x124u, Root.First(E => E.Path == "LOCKED").Mode);
+            Assert.Equal("read only\n", Encoding.ASCII.GetString(Reader.Read("/LOCKED")));
+        }
+
+        [Fact]
+        public void Dos33_Writer40TracksAndBinary()
+        {
+            var Payload = Pattern(1000);
+            var Content = new byte[4 + Payload.Length];
+            Content[0] = 0x00;
+            Content[1] = 0x20;
+            Content[2] = 1000 & 0xFF;
+            Content[3] = (1000 >> 8) & 0xFF;
+            Array.Copy(Payload, 0, Content, 4, Payload.Length);
+
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("DATA", 0, 0, 0x1A4, Content));
+            Fs.FsSize = 40L * 16 * 256;
+            Fs.SetFilesystemOption("dos33", "type", "B");
+
+            var Writer = new Dos33Writer();
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(40 * 16 * 256, Image.Length);
+            Assert.Equal(40, Image[17 * 16 * 256 + 0x34]);
+
+            var Reader = new Dos33Reader(Image, "written40.dsk");
+            var Data = Reader.Read("/DATA");
+            Assert.Equal(1004, Data.Length);
+            Assert.Equal(0x2000, Data[0] | (Data[1] << 8));
+            Assert.Equal(1000, Data[2] | (Data[3] << 8));
+            Assert.Equal(Payload, Data.Skip(4).ToArray());
         }
 
         [Fact]

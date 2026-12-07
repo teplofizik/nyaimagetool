@@ -5,8 +5,9 @@ raw 5.25" disk: 256-byte sectors, 16 per track, usually 35 tracks (140 KiB) or
 40 tracks (160 KiB).
 
 - Plugin: `fs.dos33` (aliases `dos-3.3`, `a2dos`, `apple2-dos`, `dos33`),
-  **read-only**.
-- Code: `Plugins/NyaFsAncientFs/Dos33{Reader,FilesystemPlugin}.cs`.
+  **read/write**.
+- Code: `Plugins/NyaFsAncientFs/Dos33Reader.cs`, `Dos33Writer.cs`,
+  `Dos33FilesystemPlugin.cs`.
 - Extensions: `dsk`, `do`, `po` (detection is content-based).
 
 ## Layout
@@ -22,7 +23,8 @@ data sectors          one track/sector list (TS list) per file, then data
   bytes per sector (LE, 256) at `0x36`.
 - Catalog sector: next catalog track/sector at bytes 1/2; entries at `0x0B`,
   35 bytes each: first data track, first TS-list sector, type+flags, 30-byte
-  name (high bit set on the last character), sector count (LE).
+  name (high-ASCII: bit 7 set on every character, padded with `0xA0`), sector
+  count (LE).
 - Type byte: `0x80` = locked, low bits `0x00` text, `0x01` integer, `0x02`
   Applesoft, `0x04` binary, `0x08` SYS, `0x10` relocatable. `0xFF` first track
   marks a deleted entry.
@@ -50,14 +52,31 @@ reader.
   a sector count.
 - Locked files get mode `0444`, others `0644`.
 
+## Writer
+
+`Dos33Writer` builds a fresh image from a flat NyaFS root:
+
+- `set ramfs dos33.type T|I|A|B|S|R` — DOS type for all written files
+  (default `B`; note that the universal tree does not keep the original type);
+- `set ramfs dos33.volume 1..254` — VTOC volume number (default 254);
+- `set ramfs dos33.tracks 35|40` — image size, unless the loaded image already
+  has a 35/40-track size;
+- VTOC at 17/0, catalog at 17/15..1 (105 entries), allocation from the end of
+  the disk, TS lists chained every 122 data sectors;
+- track 0 and track 17 are reserved; locked files (no write bits) get the
+  `0x80` catalog flag;
+- zero-length files are rejected (DOS 3.3 has no representation for them).
+
 ## Limitations
 
-- read-only;
+- the writer emits a fresh flat image; it does not preserve original file types
+  (the universal tree has no DOS type) and does not support zero-length files;
 - 5.25" 16-sector disks only (13-sector DOS 3.2 is not supported);
 - flat namespace (DOS 3.3 has no subdirectories);
 - deleted entries are skipped; stale/garbage catalog slots are ignored;
-- file names with high-bit graphics characters are mapped to `_` (the last
-  high bit is dropped); duplicate names get a `~2`, `~3` suffix;
+- file names with high-bit graphics characters are mapped to `_` (bit 7 is
+  stripped, so non-ASCII graphics collapse); duplicate names get a `~2`, `~3`
+  suffix;
 - all-zero names (possible on real disks) become `FILE_<track><sector>`.
 
 ## Verification
