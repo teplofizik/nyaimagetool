@@ -300,7 +300,14 @@ load F:\TEMP\Images\public\ancient\trdos-size-matters.trd
 ls
 ```
 
-See [rt11.md](rt11.md) and [trdos.md](trdos.md).
+ANDOS (Elektronika BK-0010/0011) is read-only too:
+
+```
+load F:\TEMP\Images\public\ancient\andos-multi.img
+ls
+```
+
+See [rt11.md](rt11.md), [trdos.md](trdos.md) and [andos.md](andos.md).
 
 ## MCU filesystems (littlefs / spiffs)
 
