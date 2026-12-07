@@ -6,8 +6,9 @@ one side (40 or 80 tracks), `.dsd` images hold two sides interleaved per track
 (40 or 80 tracks, i.e. 204 800 or 409 600 bytes).
 
 - Plugin: `fs.dfs` (aliases `acorn-dfs`, `bbc`, `bbc-micro`, `ssd`, `dsd`),
-  **read-only**.
-- Code: `Plugins/NyaFsAncientFs/AcornDfs{Reader,FilesystemPlugin}.cs`.
+  **read/write** (writing produces a single-sided `.ssd`).
+- Code: `Plugins/NyaFsAncientFs/AcornDfsReader.cs`,
+  `AcornDfsWriter.cs`, `AcornDfsFilesystemPlugin.cs`.
 - Extensions: `ssd`, `dsd`.
 
 ## Catalogue
@@ -46,9 +47,31 @@ and `side1` (the second side may be blank/unformatted and is then omitted).
 
 Locked files get mode `0444`, unlocked files `0644`, directories `0755`.
 
+## Writer
+
+`AcornDfsWriter` builds a fresh single-sided image from the NyaFS tree:
+
+- disc title: `set ramfs dfs.title <name>` (up to 12 ASCII characters);
+- size: `set ramfs dfs.tracks 40|80`, or the loaded image's size (40/80T,
+  102 400/204 800 bytes);
+- one level of one-character DFS directories (`$`, `A`, ...); files directly in
+  the root go to `$`; at most 31 files;
+- files are allocated contiguously from the end of the disc, catalogue entries
+  are written in descending start-sector order, zero-length files use start
+  sector 2;
+- load/exec addresses are set to `&3FFFF` (sequential files);
+- files with no write permission are marked locked.
+
+```text
+load old.ssd
+set ramfs dfs.title MYDISC
+store new.ssd ramfs dfs
+```
+
 ## Limitations
 
-- read-only;
+- the writer emits single-sided `.ssd` only (40/80 tracks); rebuilding a
+  double-sided `.dsd` volume pair is not supported;
 - standard Acorn DFS only: Watford 62/ DDFS, Opus DDOS, ADFS and the Acorn
   System's space-directory variant are not parsed;
 - `.ssd` 40/80-track and `.dsd` 40/80-track images only (102 400, 204 800 or

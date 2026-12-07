@@ -93,6 +93,56 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void AcornDfs_WriterRoundTrip()
+        {
+            var Data = Fixture("dfs-test.ssd");
+            if (Data == null)
+                return;
+
+            var Plugin = new AcornDfsFilesystemPlugin();
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Plugin.GetFilesystemReader(Data).ReadToFs(Fs);
+
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(204800, Image.Length);
+            var Reader = new AcornDfsReader(Image);
+            Assert.Equal(3, Reader.ReadDir("/$").Length);
+            Assert.Equal(2, Reader.ReadDir("/A").Length);
+            Assert.Equal("HELLO FROM ACORN DFS\n",
+                Encoding.ASCII.GetString(Reader.Read("/$/HELLO")));
+            Assert.Equal(Pattern(3000), Reader.Read("/$/DATA"));
+            Assert.Equal(0x124u, Reader.ReadDir("/$").First(E => E.Path == "$/DATA").Mode);
+            Assert.Equal(0, Reader.Read("/A/EMPTY").Length);
+        }
+
+        [Fact]
+        public void AcornDfs_WriterHonoursTitleAndTracks()
+        {
+            var Data = Fixture("dfs-test.ssd");
+            if (Data == null)
+                return;
+
+            var Plugin = new AcornDfsFilesystemPlugin();
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Plugin.GetFilesystemReader(Data).ReadToFs(Fs);
+            Fs.FsSize = 40 * 10 * 256;
+            Fs.SetFilesystemOption("dfs", "title", "MYDISC");
+
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(102400, Image.Length);
+            Assert.Equal("MYDISC", Encoding.ASCII.GetString(Image, 0, 6));
+            Assert.Equal(40 * 10, Image[256 + 7] | ((Image[256 + 6] & 3) << 8));
+            Assert.Equal("HELLO FROM ACORN DFS\n",
+                Encoding.ASCII.GetString(new AcornDfsReader(Image).Read("/$/HELLO")));
+        }
+
+        [Fact]
         public void AcornDfs_PluginDetectsAndLoads()
         {
             var Data = Fixture("dfs-test.ssd");
