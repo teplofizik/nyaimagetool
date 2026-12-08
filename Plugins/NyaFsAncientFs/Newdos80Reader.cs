@@ -61,6 +61,7 @@ namespace NyaFsAncientFs
             public int CylinderCount;
             public int SectorsPerTrack;
             public int SectorsPerCylinder;
+            public int SectorsPerGranule;
             public int GranulesPerLump;
             public int DataStartSector;
             public int DirectorySector;
@@ -73,6 +74,7 @@ namespace NyaFsAncientFs
         private readonly int CylinderCount;
         private readonly int SectorsPerTrack;
         private readonly int SectorsPerCylinder;
+        private readonly int SectorsPerGranule;
         private readonly int GranulesPerLump;
         private readonly int DataStartSector;
         private readonly Dictionary<int, byte[]> EntriesByDec =
@@ -90,6 +92,7 @@ namespace NyaFsAncientFs
             CylinderCount = Image.CylinderCount;
             SectorsPerTrack = Image.SectorsPerTrack;
             SectorsPerCylinder = Image.SectorsPerCylinder;
+            SectorsPerGranule = Image.SectorsPerGranule;
             GranulesPerLump = Image.GranulesPerLump;
             DataStartSector = Image.DataStartSector;
             EntriesByDec = Image.Entries;
@@ -138,10 +141,210 @@ namespace NyaFsAncientFs
         {
             if (String.IsNullOrEmpty(SourceName))
                 return false;
-            if (!String.Equals(Path.GetExtension(SourceName), ".dmk",
+
+            if (String.Equals(Path.GetExtension(SourceName), ".dmk",
                     StringComparison.OrdinalIgnoreCase))
+                return TryRead(Data, out _);
+
+            return TryReadHardDisk(Data, SourceName, out _);
+        }
+
+        /// <summary>
+        /// Read a NEWDOS/80 hard disk partition: one head presented as a linear
+        /// volume of 32-sector tracks. The granules per lump and lump count come
+        /// from the partition's PDRIVE slot; the container passes them in
+        /// <paramref name="SourceName"/> as <c>newdos80:spg=N:gpl=N</c>. Without
+        /// that hint the layout is inferred, preferring the usual 8 granules per
+        /// lump.
+        /// </summary>
+        public static bool TryReadHardDisk(byte[] Data, string SourceName,
+            out Newdos80Reader Reader)
+        {
+            Reader = null;
+            if (TryParseHint(SourceName, out int SectorsPerGranule, out int GranulesPerLump))
+                return TryReadHardDisk(Data, SectorsPerGranule, GranulesPerLump, out Reader);
+
+            // No hint: try the largest granules-per-lump first, since real
+            // NEWDOS/80 hard disks use 8. The same lump size can match several
+            // (spg, gpl) pairs otherwise.
+            for (int Gpl = 8; Gpl >= 1; Gpl--)
+                for (int Spg = 1; Spg <= 32; Spg++)
+                    if (TryReadHardDisk(Data, Spg, Gpl, out Reader))
+                        return true;
+
+            return false;
+        }
+
+        public static bool TryReadHardDisk(byte[] Data, int SectorsPerGranule,
+            int GranulesPerLump, out Newdos80Reader Reader)
+        {
+            Reader = null;
+            if ((Data == null) || ((Data.Length % SectorSize) != 0) ||
+                (SectorsPerGranule < 1) || (SectorsPerGranule > 32) ||
+                (GranulesPerLump < 1) || (GranulesPerLump > 8))
                 return false;
-            return TryRead(Data, out _);
+
+            int CylinderCount = Data.Length / (32 * SectorSize);
+            if ((CylinderCount < 1) || (CylinderCount > 1024) ||
+                (Data.Length != CylinderCount * 32 * SectorSize))
+                return false;
+
+            var Boot = ReadLinear(Data, 0);
+            if ((Boot == null) || (Boot[0] != 0x00) || (Boot[1] != 0xFE))
+                return false;
+
+            int TotalSectors = CylinderCount * 32;
+            int SectorsPerLump = SectorsPerGranule * GranulesPerLump;
+            int LumpCount = (TotalSectors + SectorsPerLump - 1) / SectorsPerLump;
+            if ((LumpCount < 1) || (LumpCount > 0xCB))
+                return false;
+
+            int DirectoryLump = Boot[2];
+            if (DirectoryLump >= LumpCount)
+                return false;
+
+            int DirectorySector = DirectoryLump * SectorsPerLump;
+            if (DirectorySector + 2 >= TotalSectors)
+                return false;
+
+            var Gat = ReadLinear(Data, DirectorySector);
+            if ((Gat == null) || (Gat[0xCB] != 0x82))
+                return false;
+
+            // The rest of the fixed GAT is filler.
+            for (int I = LumpCount; I <= 0xCA; I++)
+                if (Gat[I] != 0xFF)
+                    return false;
+
+            var Hit = ReadLinear(Data, DirectorySector + 1);
+            if (Hit == null)
+                return false;
+
+            int DirectorySectors = 10 + Hit[0x1F];
+            for (int I = 0; I < 256; I++)
+            {
+                if ((I != 0x1F) && (Hit[I] != 0))
+                    DirectorySectors = Math.Max(DirectorySectors, (I & 0x1F) + 3);
+            }
+            if ((DirectorySectors < 3) || (DirectorySectors > 34) ||
+                (DirectorySector + DirectorySectors > TotalSectors))
+                return false;
+
+            int GranulesPerDir = (DirectorySectors + SectorsPerGranule - 1) /
+                SectorsPerGranule;
+            if ((GranulesPerDir < 1) || (GranulesPerDir > 8))
+                return false;
+            int DirectoryMask = (1 << GranulesPerDir) - 1;
+            if ((Gat[DirectoryLump] & DirectoryMask) != DirectoryMask)
+                return false;
+
+            var Entries = new Dictionary<int, byte[]>();
+            int Primaries = 0;
+            int Matches = 0;
+            for (int Block = 0; Block < DirectorySectors - 2; Block++)
+            {
+                var DataSector = ReadLinear(Data, DirectorySector + 2 + Block);
+                if (DataSector == null)
+                    continue;
+
+                for (int Index = 0; Index < 8; Index++)
+                {
+                    var Entry = new byte[32];
+                    Array.Copy(DataSector, Index * 32, Entry, 0, 32);
+                    int Dec = (Index << 5) | Block;
+                    Entries[Dec] = Entry;
+                    if (IsPrimaryEntry(Entry))
+                    {
+                        Primaries++;
+                        if (Hit[Dec] == HashEntryName(Entry))
+                            Matches++;
+                    }
+                }
+            }
+
+            if ((Primaries < 1) || (Matches != Primaries))
+                return false;
+
+            // DIR/SYS must own exactly the directory's granules.
+            bool DirectoryOwned = false;
+            foreach (var Pair in Entries)
+            {
+                if (!IsPrimaryEntry(Pair.Value))
+                    continue;
+                if ((DecodeField(Pair.Value, 5, 8) != "DIR") ||
+                    (DecodeField(Pair.Value, 13, 3) != "SYS"))
+                    continue;
+
+                int Lump = Pair.Value[22];
+                int Info = Pair.Value[23];
+                if ((Lump == DirectoryLump) && (((Info >> 5) & 0x07) == 0) &&
+                    (((Info & 0x1F) + 1) == GranulesPerDir))
+                    DirectoryOwned = true;
+            }
+            if (!DirectoryOwned)
+                return false;
+
+            var Tracks = new Dictionary<int, byte[]>[CylinderCount];
+            for (int Cylinder = 0; Cylinder < CylinderCount; Cylinder++)
+            {
+                var Track = new Dictionary<int, byte[]>();
+                for (int Sector = 0; Sector < 32; Sector++)
+                {
+                    var DataSector = ReadLinear(Data, Cylinder * 32 + Sector);
+                    if (DataSector != null)
+                        Track[Sector] = DataSector;
+                }
+                Tracks[Cylinder] = Track;
+            }
+
+            Reader = new Newdos80Reader(new Parsed
+            {
+                Tracks = Tracks,
+                PhysicalSides = 1,
+                CylinderCount = CylinderCount,
+                SectorsPerTrack = 32,
+                SectorsPerCylinder = 32,
+                SectorsPerGranule = SectorsPerGranule,
+                GranulesPerLump = GranulesPerLump,
+                DataStartSector = 0,
+                DirectorySector = DirectorySector,
+                DirectorySectors = DirectorySectors,
+                Entries = Entries
+            });
+            return true;
+        }
+
+        private static bool TryParseHint(string SourceName, out int SectorsPerGranule,
+            out int GranulesPerLump)
+        {
+            SectorsPerGranule = 0;
+            GranulesPerLump = 0;
+            if (String.IsNullOrEmpty(SourceName) ||
+                !SourceName.StartsWith("newdos80:", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            foreach (var Part in SourceName.Split(':'))
+            {
+                int Value;
+                if (Part.StartsWith("spg=", StringComparison.OrdinalIgnoreCase) &&
+                    Int32.TryParse(Part.Substring(4), out Value))
+                    SectorsPerGranule = Value;
+                else if (Part.StartsWith("gpl=", StringComparison.OrdinalIgnoreCase) &&
+                    Int32.TryParse(Part.Substring(4), out Value))
+                    GranulesPerLump = Value;
+            }
+            return (SectorsPerGranule > 0) && (GranulesPerLump > 0);
+        }
+
+        private static byte[] ReadLinear(byte[] Data, int AbsoluteSector)
+        {
+            long Offset = (long)AbsoluteSector * SectorSize;
+            if ((Offset < 0) || (Offset + SectorSize > Data.Length))
+                return null;
+
+            var Result = new byte[SectorSize];
+            Array.Copy(Data, Offset, Result, 0, SectorSize);
+            return Result;
         }
 
         public byte[] Read(string Path)
@@ -216,9 +419,9 @@ namespace NyaFsAncientFs
                 for (int Granule = 0; (Granule < Extent.GranuleCount) && (Written < Result.Length);
                      Granule++)
                 {
-                    int Sector = DataStartSector + (Start + Granule) * GranuleSectors;
+                    int Sector = DataStartSector + (Start + Granule) * SectorsPerGranule;
                     for (int Offset = 0;
-                         (Offset < GranuleSectors) && (Written < Result.Length);
+                         (Offset < SectorsPerGranule) && (Written < Result.Length);
                          Offset++)
                     {
                         var Data = ReadAbsoluteSector(Sector + Offset);
@@ -424,6 +627,7 @@ namespace NyaFsAncientFs
                 CylinderCount = CylinderCount,
                 SectorsPerTrack = SectorsPerTrack,
                 SectorsPerCylinder = Spt,
+                SectorsPerGranule = GranuleSectors,
                 GranulesPerLump = Gpl,
                 DataStartSector = DataStartSector,
                 DirectorySector = DirectorySector,

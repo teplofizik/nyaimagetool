@@ -110,6 +110,8 @@ namespace NyaFsAncientFs
                 }
             }
 
+            FindNewdos80Partitions(Image, Heads, CylinderCount, Found);
+
             if (Found.Count == 0)
                 return Array.Empty<ContainedImage>();
 
@@ -127,14 +129,21 @@ namespace NyaFsAncientFs
                 var Store = new HdvPartitionStore(BaseStore, Heads,
                     Partition.Cylinder, Partition.Head, Partition.Cylinders,
                     Partition.Heads);
-                var Data = new ImageData(Store, 0, Length, Names[Index]);
+                string SourceName = Partition.Newdos
+                    ? "newdos80:spg=" + Partition.SectorsPerGranule +
+                      ":gpl=" + Partition.GranulesPerLump
+                    : null;
+                var Data = new ImageData(Store, 0, Length, SourceName);
 
+                string Description = Partition.Newdos
+                    ? "NEWDOS/80 partition: cylinders 0-" +
+                      (Partition.Cylinders - 1) + ", head " + Partition.Head
+                    : "HDV partition: cylinders " + Partition.Cylinder + "-" +
+                      (Partition.Cylinder + Partition.Cylinders - 1) + ", heads " +
+                      Partition.Head + "-" + (Partition.Head + Partition.Heads - 1);
                 Result[Index] = new ContainedImage(Names[Index], ImageKind.Unknown,
                     null, Offset, Length, null, CompressionType.IH_COMP_NONE, null,
-                    "HDV partition: cylinders " + Partition.Cylinder + "-" +
-                    (Partition.Cylinder + Partition.Cylinders - 1) + ", heads " +
-                    Partition.Head + "-" + (Partition.Head + Partition.Heads - 1),
-                    null, false, false, Data);
+                    Description, null, false, false, Data);
             }
             return Result;
         }
@@ -251,6 +260,95 @@ namespace NyaFsAncientFs
             return (SectorsPerCylinder % Granules) == 0;
         }
 
+        /// <summary>
+        /// Find NEWDOS/80 partitions. Each is one head from cylinder 0, described
+        /// by a PDRIVE slot at cylinder 0, head 0, sector 2 (bit 6 of byte 13 and
+        /// SPT = 32). The slot gives the cylinder count and the granule layout;
+        /// the partition's own boot sector gives the directory lump. Heads that
+        /// an LDOS/LS-DOS partition already covers are left alone.
+        /// </summary>
+        private static void FindNewdos80Partitions(ImageData Image, int Heads,
+            int CylinderCount, List<HdvPartition> Found)
+        {
+            var Pdrive = ReadSector(Image, Heads, 0, 0, 2);
+            if (Pdrive == null)
+                return;
+
+            for (int Slot = 0; Slot < 10; Slot++)
+            {
+                int Offset = Slot * 16;
+                int DirectoryLump = Pdrive[Offset + 0];
+                int LumpCount = Pdrive[Offset + 1];
+                int SectorsPerGranule = Pdrive[Offset + 3];
+                int SectorsPerTrackValue = Pdrive[Offset + 4];
+                int GranulesPerLump = Pdrive[Offset + 5];
+                int HeadByte = Pdrive[Offset + 6];
+                int DirectoryLumpCopy = Pdrive[Offset + 8];
+                int InterfaceBits = Pdrive[Offset + 13];
+                int Cylinders = Pdrive[Offset + 14] | (Pdrive[Offset + 15] << 8);
+
+                bool IsHardDisk = (InterfaceBits & 0x40) != 0 &&
+                    SectorsPerTrackValue == 32;
+                bool InRange = (DirectoryLump == DirectoryLumpCopy) &&
+                    ((HeadByte & 0x07) == 0) &&
+                    (SectorsPerGranule >= 1) && (SectorsPerGranule <= 32) &&
+                    (GranulesPerLump >= 1) && (GranulesPerLump <= 8) &&
+                    (LumpCount >= 1) && (DirectoryLump < LumpCount) &&
+                    (Cylinders >= 1);
+                if (!IsHardDisk || !InRange)
+                    continue;
+
+                int Head = HeadByte >> 3;
+                if ((Head >= Heads) || (Cylinders > CylinderCount))
+                    continue;
+                if (HeadCovered(Found, Head))
+                    continue;
+
+                var Boot = ReadSector(Image, Heads, 0, Head, 0);
+                if ((Boot == null) || (Boot[0] != 0x00) || (Boot[1] != 0xFE))
+                    continue;
+
+                int DirectoryLumpNumber = Boot[2];
+                if (DirectoryLumpNumber >= LumpCount)
+                    continue;
+
+                int SectorsPerLump = SectorsPerGranule * GranulesPerLump;
+                int ExpectedLumps = (Cylinders * 32 + SectorsPerLump - 1) /
+                    SectorsPerLump;
+                if (ExpectedLumps != LumpCount)
+                    continue;
+
+                int DirectorySector = DirectoryLumpNumber * SectorsPerLump;
+                if (DirectorySector + 1 >= Cylinders * 32)
+                    continue;
+
+                var Gat = ReadSector(Image, Heads, DirectorySector / 32, Head,
+                    DirectorySector % 32);
+                if ((Gat == null) || (Gat[0xCB] != 0x82))
+                    continue;
+
+                Found.Add(new HdvPartition
+                {
+                    Cylinder = 0,
+                    Head = Head,
+                    Cylinders = Cylinders,
+                    Heads = 1,
+                    Newdos = true,
+                    SectorsPerGranule = SectorsPerGranule,
+                    GranulesPerLump = GranulesPerLump,
+                    Name = ReadDiskName(Gat)
+                });
+            }
+        }
+
+        private static bool HeadCovered(List<HdvPartition> Found, int Head)
+        {
+            foreach (var Other in Found)
+                if ((Head >= Other.Head) && (Head < Other.Head + Other.Heads))
+                    return true;
+            return false;
+        }
+
         private static string ReadDiskName(byte[] Gat)
         {
             var Chars = new char[8];
@@ -311,6 +409,9 @@ namespace NyaFsAncientFs
             public int Cylinders;
             public int Heads;
             public string Name;
+            public bool Newdos;
+            public int SectorsPerGranule;
+            public int GranulesPerLump;
         }
 
         /// <summary>

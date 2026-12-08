@@ -37,10 +37,20 @@ namespace NyaFsAncientFs
             Newdos80Reader.TryDetect(Image.Raw, Image.SourceName) ||
             TrsDosReader.TryDetect(Image.Raw, Image.SourceName);
 
-        public override NyaFs.ImageFormat.Elements.Fs.Reader.Reader GetFilesystemReader(byte[] Data)
+        public override NyaFs.ImageFormat.Elements.Fs.Reader.Reader GetFilesystemReader(byte[] Data) =>
+            CreateReader(Data, null);
+
+        public override NyaFs.ImageFormat.Elements.Fs.Reader.Reader GetFilesystemReader(ImageData Data) =>
+            CreateReader(Data.Materialize(), Data.SourceName);
+
+        private static NyaFs.ImageFormat.Elements.Fs.Reader.Reader CreateReader(
+            byte[] Data, string SourceName)
         {
             if (Newdos80Reader.TryRead(Data, out var Newdos))
                 return new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Unknown, Newdos, Newdos.VolumeBytes);
+
+            if (Newdos80Reader.TryReadHardDisk(Data, SourceName, out var HardDisk))
+                return new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Unknown, HardDisk, HardDisk.VolumeBytes);
 
             var Reader = new TrsDosReader(Data);
             return new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Unknown, Reader, Reader.VolumeBytes);

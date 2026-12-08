@@ -48,8 +48,8 @@ data disk, not a bootable system disk.
 The reader also decodes NEWDOS/80 (single and double density, single and
 double sided, via its PDRIVE lumps), TRSDOS 2.7DD/2.8, DOSPLUS 3.5/IV,
 MultiDOS 1.5/2.10, double-sided LDOS/LS-DOS images and LDOS/LS-DOS/DOSPLUS
-partitions inside HDV hard disks. TRSDOS 2.7SD and NEWDOS/80 hard disks are
-not supported.
+and NEWDOS/80 partitions inside HDV hard disks. TRSDOS 2.7SD and HDV writing
+are not supported.
 
 ## TRS-80 HDV hard disk
 
@@ -69,8 +69,10 @@ partitions, exposes each as a child (its GAT name, or `partitionN`), and maps
 it to the linear volume that LDOS sees: one side with `heads × 32` sectors per
 logical cylinder. LDOS 5, LS-DOS 6 and DOSPLUS 3 `GAT`/`HIT`/directory layouts
 are read, including head-split partitions (`heads = 1`) and partitions that
-start at a nonzero cylinder or head. Reads past a trimmed image return zeros.
-HDV images are read-only; NEWDOS/80 hard disks are not decoded yet.
+start at a nonzero cylinder or head. NEWDOS/80 partitions are one head each;
+their PDRIVE slots give the cylinder count, granules per lump and sectors per
+granule, and the partition's boot sector gives the directory lump. Reads past a
+trimmed image return zeros. HDV images are read-only.
 
 ## Tandy CoCo Disk BASIC
 

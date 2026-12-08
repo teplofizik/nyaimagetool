@@ -67,8 +67,17 @@ That covers cylinder-split and head-split partitions, single or multiple heads,
 and partitions that start at a nonzero cylinder or head. A trimmed HDV image
 reads missing sectors as zeros. The GAT/HIT/directory layouts are the same as
 on floppies, so the same 2.3-family decoder handles them (LDOS 5, LS-DOS 6 and
-DOSPLUS 3 hard disk partitions). Writing HDV images and NEWDOS/80 hard disks
-are not implemented.
+DOSPLUS 3 hard disk partitions).
+
+NEWDOS/80 hard disks are decoded too. Each partition is one head, from cylinder
+0. The PDRIVE table at cylinder 0, head 0, sector 2 describes it: bit 6 of byte
+13 and `SPT = 32` mark a hard disk slot, bytes 14-15 are the cylinder count,
+byte 3 the sectors per granule, byte 5 `GPL` (granules per lump) and byte 1 the
+lump count. The partition's own boot sector (`00 FE`) gives the directory lump.
+The directory is 33 sectors (GAT, HIT and 31 entry sectors; HIT byte `0x1F` is
+23), the GAT version is `0x82` with one byte per lump, and the rest of the GAT
+is `0xFF`. The reader validates the GAT, the HIT hashes and the `DIR/SYS`
+extent before accepting the partition. Writing HDV images is not implemented.
 
 ## Writer
 
@@ -123,8 +132,8 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 - 10- or 18-sector, 256-byte DMK images; mixed-density boot tracks are
   supported for reading (TRSDOS 2.7DD and NEWDOS/80);
 - TRSDOS 2.7SD is not validated (2.7DD and 2.8 are);
-- HDV hard disks are read-only; NEWDOS/80 hard disk partitions and DBLBIT
-  (two physical cylinders per logical one) are not supported;
+- HDV hard disks are read-only; DBLBIT (two physical cylinders per logical one)
+  is not supported;
 - writers exist only for the LS-DOS 6 and TRSDOS 1.3 rule sets; writing
   NEWDOS/80, DOSPLUS or MultiDOS with their own flags/GAT is not implemented;
 - the 1.3 writer emits data disks (no SYS0..SYS14 system files); the reader
@@ -151,10 +160,20 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   `BOOT.SYS` size runs past its granules (clipped the same way as the
   reference) — the partition-to-linear-volume mapping and the files are
   compared byte-for-byte;
+- NEWDOS/80 hard disks from the FreHD CD (`FreHDCD.zip`): `M1 Floppy Boot
+  images/Newdos80-25/hard4-0` (840 cylinders × 6 heads, 18-sector granules) and
+  `M1 Auto Boot images/newdos25` (head 0: 128 cylinders, 5-sector granules;
+  heads 1-5: 1024 cylinders, 22-sector granules) — every partition is found,
+  the unformatted head 7 slot is skipped, and partitions 1 and 2 extract
+  byte-for-byte identically to `trs80-tool`. The committed
+  `newdos80.hdv` fixture is the first 12 cylinders of `newdos25` head 0 (with
+  the PDRIVE slot and GAT filler adjusted) and passes `trs80-tool check`;
 - disks written by both writers pass `trs80-tool info/check/dir/extract`;
   `disk add` can add a file to them, which this reader then sees;
 - `TrsDosTests` covers the real 1.3, 2.3, 2.7, NEWDOS/80, DOSPLUS and MultiDOS
   disks, double-sided images, both writers, the 128/80-entry and
   116/233-granule limits, empty and read-only files, and the pipeline;
 - `HdvTests` covers the HDV plugin, single- and multi-head partitions,
-  head-split partitions, the linear-volume mapping and the pipeline.
+  head-split partitions, the linear-volume mapping and the pipeline;
+- `Newdos80HdTests` covers the real NEWDOS/80 hard disks, the PDRIVE slots,
+  the small fixture and the pipeline.
