@@ -19,16 +19,29 @@ Reads the standard 40-track, 18-sector, 256-byte TRS-80 Model 4 CP/M layout:
 DMK track headers/IDAMs are unpacked into a CP/M sector image (2 reserved
 tracks, 2 KiB blocks, 128 directory entries, skew 2).
 
-## TRS-80 DMK (TRSDOS/LDOS)
+## TRS-80 DMK (TRSDOS 2.3 family / LS-DOS)
 
 ```text
 load "CHURCH DATA.dmk"
 ls /
+export out/
+
+store fresh.dmk ramfs trsdos
 ```
 
-Scans the Model III/4 directory at track 20 (falling back to track 17) using
-32-byte entries, and follows 3-sector granules from the extent list. System
-files such as `BOOT.SYS` and `DIR.SYS` are exposed like ordinary files.
+Reads TRSDOS 2.3, TRSDOS 6, LDOS 5 and LS-DOS 6 disks: the directory cylinder
+is read from the boot sector (normally 20, falling back to 17), sector 0 holds
+the granule allocation table, sector 1 the hash index table and sectors 2-17
+the 128 directory entries. Data is allocated in six-sector granules (three per
+cylinder), sizes come from the sector count and EOF offset, and FXDE
+continuation entries are followed. `BOOT.SYS` and `DIR.SYS` are exposed like
+ordinary files.
+
+`store` rebuilds a fresh 40-cylinder LS-DOS 6.3 data disk with the GAT, HIT,
+128 entries, per-cylinder extents and FXDEs. `BOOT.SYS`/`DIR.SYS` are
+regenerated; the boot sector only records the directory cylinder, so the
+result is a data disk, not a bootable system disk. TRSDOS 1.3 (48-byte
+entries, three-sector granules, 1-based sector numbers) is not supported.
 
 ## Tandy CoCo Disk BASIC
 
