@@ -1,7 +1,7 @@
 # TRS-80 TRSDOS family (external plugin, read/write)
 
 `NyaFsAncientFs` reads the TRS-80 TRSDOS family on DMK images and writes
-fresh TRSDOS 1.3, LS-DOS 6, NEWDOS/80 and DOSPLUS 3.5 data disks:
+fresh TRSDOS 1.3, LS-DOS 6, NEWDOS/80, DOSPLUS 3.5 and MultiDOS 1.6 data disks:
 
 ```text
 load "CHURCH DATA.dmk"
@@ -103,6 +103,11 @@ Four layouts are available through the `layout` option:
   entries in cylinder 20, GAT version `0x35`, `0xCD = 0`, the blank password
   hash `E0 42`, free GAT bytes `0xFC` (DOSPLUS reserves the third granule of
   every cylinder) and the lockout table `0xF8`.
+- `multidos`: a fresh 40-cylinder, single-sided, 10-sector MultiDOS 1.6 data
+  disk. Five-sector granules (two per cylinder), the GAT/HIT and 64 directory
+  entries in cylinder 17, GAT version `0x16`, the counts form `0xCC = 0xCD =
+  40`, and FORMAT's `NoDOS/Ind` marker at DEC 2. The DMK uses the 10-sector
+  single-density track length (`0xCC0`).
 
 The writers emit a DMK with the IDAM pointer table, `A1` sync bytes and valid
 IDAM/data CRCs, write exact sizes and blank passwords, map unreadable
@@ -114,7 +119,7 @@ Options (set in the layout `options:` or with `set ramfs trsdos.<name>`):
 
 | option | values | default |
 | --- | --- | --- |
-| `layout` | `lsdos`, `1.3`, `newdos80`, `dosplus` | `lsdos` |
+| `layout` | `lsdos`, `1.3`, `newdos80`, `dosplus`, `multidos` | `lsdos` |
 | `name` | up to 8 letters/digits | `NYAIMAGE` |
 | `date` | `MM/DD/YY` | `01/01/80` |
 
@@ -145,8 +150,8 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 - TRSDOS 2.7SD is not validated (2.7DD and 2.8 are);
 - HDV hard disks are read-only; DBLBIT (two physical cylinders per logical one)
   is not supported;
-- writers exist for LS-DOS 6, TRSDOS 1.3, NEWDOS/80 and DOSPLUS 3.5; writing
-  MultiDOS or HDV images is not implemented;
+- writers exist for LS-DOS 6, TRSDOS 1.3, NEWDOS/80, DOSPLUS 3.5 and
+  MultiDOS 1.6; writing HDV images is not implemented;
 - the 1.3 writer emits data disks (no SYS0..SYS14 system files); the reader
   exposes the system files of a real 1.3 disk;
 - file dates and passwords are not written.
@@ -193,8 +198,12 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   `trs80-tool` names a disk after banners in its files, so rebuilding a NEWDOS/80
   system disk in the DOSPLUS layout makes it say NEWDOS/80 — the layout itself
   is DOSPLUS;
+- disks written by the MultiDOS 1.6 writer are identified by `trs80-tool` as
+  MultiDOS 1.6 (`Rules: MultiDOS 1.x and 2.00`), pass `check`, extract every
+  file byte-for-byte, and accept a file added by `disk add`, which this reader
+  then sees;
 - `TrsDosTests` covers the real 1.3, 2.3, 2.7, NEWDOS/80, DOSPLUS and MultiDOS
-  disks, double-sided images, all four writers, the 128/80/144-entry and
+  disks, double-sided images, all five writers, the 128/80/144/64-entry and
   116/233-granule limits, empty and read-only files, and the pipeline;
 - `HdvTests` covers the HDV plugin, single- and multi-head partitions,
   head-split partitions, the linear-volume mapping and the pipeline;
