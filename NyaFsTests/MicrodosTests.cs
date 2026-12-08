@@ -6,6 +6,8 @@ using NyaFs.Filesystem.Universal.Types;
 using NyaFs.ImageFormat;
 using NyaFsAncientFs;
 using Xunit;
+using FsDir = NyaFs.Filesystem.Universal.Items.Dir;
+using FsFile = NyaFs.Filesystem.Universal.Items.File;
 
 namespace NyaFsTests
 {
@@ -161,6 +163,221 @@ namespace NyaFsTests
                 Assert.Equal(34, Reader.ReadDir("/").Length);
                 Assert.Equal(3584, Reader.Read("NORTON1.02.SYS").Length);
             }
+        }
+
+        private static int Le16(byte[] Data, int Offset) =>
+            Data[Offset] | (Data[Offset + 1] << 8);
+
+        private static int RecordOffset(byte[] Image, string Name)
+        {
+            for (int I = 0; I < 157; I++)
+            {
+                int Offset = 0x140 + I * 24;
+                if ((Image[Offset] == 0) && (Image[Offset + 1] == 0) &&
+                    (Image[Offset + 2] == 0))
+                    break;
+
+                bool Directory = Image[Offset + 2] == 0x7F;
+                int Start = Offset + 2 + (Directory ? 1 : 0);
+                int Length = 14 - (Directory ? 1 : 0);
+                string Text = Encoding.ASCII.GetString(Image, Start, Length);
+                Text = Text.Split('\0')[0].TrimEnd(' ');
+                if (Text == Name)
+                    return Offset;
+            }
+            return -1;
+        }
+
+        private static void ImportTree(MicrodosReader Reader, FsDir Target, string Path)
+        {
+            foreach (var Entry in Reader.ReadDir(Path))
+            {
+                if (Entry.NodeType == FilesystemItemType.Directory)
+                {
+                    var Child = new FsDir(Entry.ShortName, Entry.User, Entry.Group, Entry.Mode);
+                    Target.Items.Add(Child);
+                    ImportTree(Reader, Child, Entry.Path);
+                }
+                else
+                {
+                    Target.Items.Add(new FsFile(Entry.ShortName, Entry.User, Entry.Group,
+                        Entry.Mode, Reader.Read(Entry.Path)));
+                }
+            }
+        }
+
+        [Fact]
+        public void Writer_RoundTrip()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("HELLO", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("Hello MicroDOS!")));
+            Fs.Fs.Root.Items.Add(new FsFile("DATA", 0, 0, 0x1A4,
+                Enumerable.Range(0, 3000).Select(I => (byte)((I * 7 + 3) & 0xFF)).ToArray()));
+            Fs.Fs.Root.Items.Add(new FsFile("BIG", 0, 0, 0x1A4,
+                Enumerable.Range(0, 70000).Select(I => (byte)((I * 13) & 0xFF)).ToArray()));
+            Fs.Fs.Root.Items.Add(new FsFile("EMPTY", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new FsFile("RO", 0, 0, 0x124, new byte[] { 1, 2, 3 }));
+            Fs.Fs.Root.Items.Add(new FsFile("ЗАРПЛАТА", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("cyrillic name\n")));
+
+            var Sub = new FsDir("SUB", 0, 0, 0x1ED);
+            Sub.Items.Add(new FsFile("NESTED", 0, 0, 0x1A4,
+                Enumerable.Range(0, 100).Select(I => (byte)(I * 3)).ToArray()));
+            Fs.Fs.Root.Items.Add(Sub);
+            Fs.FsSize = 819200;
+            Fs.SetFilesystemOption("microdos", "label", "NYAFS");
+
+            var Writer = new MicrodosWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(819200, Image.Length);
+            Assert.Equal(0xA72E, Le16(Image, 0x100));
+            Assert.Equal(1600, Le16(Image, 0x136));
+            Assert.Equal(8, Le16(Image, 0x18));
+            Assert.Equal(167, Le16(Image, 0x1A));
+            Assert.Equal("NYAFS", Encoding.ASCII.GetString(Image, 4, 5));
+
+            int Big = RecordOffset(Image, "BIG");
+            Assert.Equal(137, Le16(Image, Big + 18));
+            Assert.Equal(70000 & 0xFFFF, Le16(Image, Big + 22));
+
+            int Ro = RecordOffset(Image, "RO");
+            Assert.Equal(1, Image[Ro + 0]);
+
+            int SubOffset = RecordOffset(Image, "SUB");
+            Assert.Equal(0x7F, Image[SubOffset + 2]);
+            Assert.Equal(1, Image[SubOffset + 0]);
+            Assert.Equal(0, Image[SubOffset + 1]);
+            Assert.Equal(0, Le16(Image, SubOffset + 18));
+
+            int Nested = RecordOffset(Image, "NESTED");
+            Assert.Equal(1, Image[Nested + 1]);
+
+            var Reader = new MicrodosReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(7, Reader.ReadDir("/").Length);
+            Assert.Equal("Hello MicroDOS!", Encoding.ASCII.GetString(Reader.Read("HELLO")));
+            Assert.Equal(70000, Reader.Read("BIG").Length);
+            Assert.Equal("cyrillic name\n",
+                Encoding.ASCII.GetString(Reader.Read("ЗАРПЛАТА")));
+            Assert.Equal(100, Reader.Read("SUB/NESTED").Length);
+            Assert.Equal(0, Reader.Read("EMPTY").Length);
+            Assert.Equal(0x124u, Reader.ReadDir("/").First(E => E.Path == "RO").Mode);
+        }
+
+        [Fact]
+        public void Writer_RebuildsMkdosFixture()
+        {
+            var Reader = new MicrodosReader(Fixture("bk-mkdos-chekit.img"));
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.FsSize = 819200;
+            ImportTree(Reader, Fs.Fs.Root, "/");
+
+            var Writer = new MicrodosWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(95, Le16(Image, 0x18));
+            Assert.Equal(1146, Le16(Image, 0x1A));
+
+            var Rebuilt = new MicrodosReader(Image);
+            Assert.Equal(8, Rebuilt.ReadDir("/").Length);
+            Assert.Equal(7396, Rebuilt.Read("PROG/RYNOK/PICK_OUT").Length);
+            Assert.Equal(9712, Rebuilt.Read("PROG/XEROX").Length);
+            Assert.Equal(Reader.Read("ALMIC/ЗАРПЛАТА"), Rebuilt.Read("ALMIC/ЗАРПЛАТА"));
+        }
+
+        [Fact]
+        public void Writer_RebuildsNortonFixture()
+        {
+            var Reader = new MicrodosReader(Fixture("norton-102.bkd"));
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.FsSize = 727552;
+            ImportTree(Reader, Fs.Fs.Root, "/");
+
+            var Writer = new MicrodosWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(34, Le16(Image, 0x18));
+            Assert.Equal(1421, Le16(Image, 0x136));
+
+            var Rebuilt = new MicrodosReader(Image);
+            Assert.Equal(34, Rebuilt.ReadDir("/").Length);
+            Assert.Equal(Reader.Read("NORTON1.02.SYS"), Rebuilt.Read("NORTON1.02.SYS"));
+            Assert.Equal(Reader.Read("LONG_KILLER++"), Rebuilt.Read("LONG_KILLER++"));
+        }
+
+        [Fact]
+        public void Writer_RecordLimits()
+        {
+            var Full = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 157; I++)
+                Full.Fs.Root.Items.Add(new FsFile("F" + I.ToString("D3"), 0, 0, 0x1A4,
+                    new[] { (byte)I }));
+            Full.FsSize = 819200;
+            var Writer = new MicrodosWriter();
+            Assert.True(Writer.CheckFilesystem(Full));
+            Writer.WriteFs(Full);
+            Assert.Equal(0xFFFF, Le16(Writer.RawStream, 0x18));
+            Assert.Equal(157, new MicrodosReader(Writer.RawStream).ReadDir("/").Length);
+
+            var Over = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 158; I++)
+                Over.Fs.Root.Items.Add(new FsFile("F" + I.ToString("D3"), 0, 0, 0x1A4,
+                    new[] { (byte)I }));
+            Assert.False(Writer.CheckFilesystem(Over));
+
+            var Dirs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 127; I++)
+                Dirs.Fs.Root.Items.Add(new FsDir("D" + I.ToString("D3"), 0, 0, 0x1ED));
+            Assert.True(Writer.CheckFilesystem(Dirs));
+            Writer.WriteFs(Dirs);
+            Assert.Equal(127, new MicrodosReader(Writer.RawStream).ReadDir("/").Length);
+
+            var TooManyDirs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 128; I++)
+                TooManyDirs.Fs.Root.Items.Add(new FsDir("D" + I.ToString("D3"), 0, 0, 0x1ED));
+            Assert.False(Writer.CheckFilesystem(TooManyDirs));
+        }
+
+        [Fact]
+        public void Writer_EmptyVolume()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.FsSize = 819200;
+
+            var Writer = new MicrodosWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+
+            Assert.Equal(0, Le16(Writer.RawStream, 0x18));
+            Assert.Equal(20, Le16(Writer.RawStream, 0x1A));
+            Assert.Empty(new MicrodosReader(Writer.RawStream).ReadDir("/"));
+        }
+
+        [Fact]
+        public void Writer_RejectsInvalidNamesAndLabels()
+        {
+            var Long = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Long.Fs.Root.Items.Add(new FsFile("123456789012345", 0, 0, 0x1A4, new byte[1]));
+            Assert.False(new MicrodosWriter().CheckFilesystem(Long));
+
+            var Duplicate = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Duplicate.Fs.Root.Items.Add(new FsFile("FILE", 0, 0, 0x1A4, new byte[1]));
+            Duplicate.Fs.Root.Items.Add(new FsFile("FILE", 0, 0, 0x1A4, new byte[1]));
+            Assert.False(new MicrodosWriter().CheckFilesystem(Duplicate));
+
+            var Label = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Label.Fs.Root.Items.Add(new FsFile("FILE", 0, 0, 0x1A4, new byte[1]));
+            Label.FsSize = 819200;
+            Label.SetFilesystemOption("microdos", "label", "NORD TEST");
+            Assert.Throws<InvalidOperationException>(() => new MicrodosWriter().WriteFs(Label));
         }
 
         private static byte[] BuildSyntheticImage()

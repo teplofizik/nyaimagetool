@@ -5,8 +5,8 @@ Soviet Elektronika BK-0010/BK-0011 home computers. Its block format became the
 basis of a whole family: NORTON, MKDOS and AO-DOS use the same catalog layout.
 
 - Plugin: `fs.microdos` (aliases `mdos`, `micro-dos`, `bk-microdos`, `mkdos`,
-  `norton`), **read-only**.
-- Code: `Plugins/NyaFsAncientFs/Microdos{Reader,FilesystemPlugin}.cs`.
+  `norton`), **read/write**.
+- Code: `Plugins/NyaFsAncientFs/Microdos{Reader,Writer,FilesystemPlugin}.cs`.
 - References: `bkdecmd` (`BKParseImage.cpp`, `imgos/BKFloppyImage_MicroDos.cpp`),
   <https://github.com/nzeemin/bkdecmd>, and the BK documentation chapter 21
   (`prcoder-1/bk0010-01-docs`).
@@ -65,6 +65,29 @@ spaces are trimmed. Duplicate names are allowed by the format; the first record
 wins, because the universal filesystem model cannot hold two files with the
 same path.
 
+## Writer
+
+`MicrodosWriter` builds a fresh volume:
+
+- the size comes from the filesystem size when it is a multiple of 512 bytes,
+  otherwise from `microdos.blocks` (default `1600`, an 800 KiB disk);
+- `set ramfs microdos.label "VOLUME"` — label in the boot area, up to
+  20 KOI8-R characters (default `NYAFS`; it must not start with `NORD`, which
+  would trigger NORD detection);
+- `set ramfs microdos.address 496` — load address recorded for files
+  (default `0x01F0`).
+
+The writer fills the catalog header (`0x18` record count, `0x1A` used blocks
+including the reserved first 20, `0x100` signature `0xA72E`, `0x136` disk size),
+places data contiguously from block 20 (track 0 is reserved for the boot area
+and catalog), and stores up to 157 records.  Names are encoded to KOI8-R and
+padded to 14 bytes; subdirectories use a `0x7F` prefix, 13 name bytes, a
+sequential number in the status byte and the first data block of the directory.
+Read-only files get status 1, empty files have zero blocks, and the exact length
+is stored in the low 16 bits of byte 22.  Limits: 157 records, 127 directories,
+65535 blocks.  No boot code is generated, so the volume is readable but not
+bootable.
+
 ## Family
 
 The same block layout is used by:
@@ -88,6 +111,19 @@ ls
 ls PROG
 ls PROG/RYNOK
 export  F:\TEMP\out\bk
+
+build   layout.yaml fresh.img
+store   fresh.img ramfs microdos
+```
+
+A layout for a fresh 800 KiB volume:
+
+```yaml
+schema: 1
+format: microdos
+size: 800K
+options: { label: "NYAFS" }
+content: { dir: inputs }
 ```
 
 ## Samples
@@ -102,3 +138,12 @@ export  F:\TEMP\out\bk
 - Corpus: `public/ancient/bk-mkdos-chekit.img`,
   `public/ancient/bk-norton-102.bkd`.
 - Tests: `NyaFsTests/MicrodosTests.cs`.
+- The real MKDOS disk rebuilt with `store` keeps the same catalog count (95)
+  and used-block count (1146), with all 86 files and 9 directories; the NORTON
+  rebuild keeps its 34 visible files.
+- Written volumes pass an independent header/catalog/content checker
+  (signature, disk size, record/used counts, contiguous starts, sizes, markers,
+  KOI8-R names, free areas).
+- Extra checks: 157 records (count `0xFFFF`), 158 rejected, 127 directories,
+  128 rejected, empty volume, read-only files, a 70 000-byte file and
+  KOI8-R names.
