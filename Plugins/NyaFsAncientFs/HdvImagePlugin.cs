@@ -1,5 +1,6 @@
 using NyaFs.Filesystem.Universal;
 using NyaFs.ImageFormat;
+using NyaFs.ImageFormat.Plugins;
 using NyaFs.ImageFormat.Plugins.Base;
 using NyaFs.ImageFormat.Types;
 using System;
@@ -62,17 +63,15 @@ namespace NyaFsAncientFs
             return Image.Length >= HeaderSize + (long)Heads * SectorsPerTrack * SectorSize;
         }
 
-        public override ContainedImage[] GetImages(ImageData Image)
+        private static List<HdvPartition> FindPartitions(ImageData Image, out int Heads,
+            out int CylinderCount)
         {
-            if (!DetectImage(Image))
-                return Array.Empty<ContainedImage>();
-
-            int Heads = ReadHeads(Image);
-            int CylinderCount = ReadCylinderCount(Image, Heads);
-            if ((CylinderCount < 1) || (Heads < 1))
-                return Array.Empty<ContainedImage>();
-
+            Heads = ReadHeads(Image);
+            CylinderCount = ReadCylinderCount(Image, Heads);
             var Found = new List<HdvPartition>();
+            if ((CylinderCount < 1) || (Heads < 1))
+                return Found;
+
             for (int Cylinder = 0; Cylinder < CylinderCount; Cylinder++)
             {
                 for (int Head = 0; Head < Heads; Head++)
@@ -111,8 +110,16 @@ namespace NyaFsAncientFs
             }
 
             FindNewdos80Partitions(Image, Heads, CylinderCount, Found);
+            return Found;
+        }
 
-            if (Found.Count == 0)
+        public override ContainedImage[] GetImages(ImageData Image)
+        {
+            if (!DetectImage(Image))
+                return Array.Empty<ContainedImage>();
+
+            var Found = FindPartitions(Image, out int Heads, out int CylinderCount);
+            if ((Found.Count == 0) || (CylinderCount < 1) || (Heads < 1))
                 return Array.Empty<ContainedImage>();
 
             var BaseStore = Image.ToStore();
@@ -146,6 +153,132 @@ namespace NyaFsAncientFs
                     Description, null, false, false, Data);
             }
             return Result;
+        }
+
+        public override bool SupportWrite => true;
+
+        /// <summary>
+        /// Rebuild the HDV image after a partition's filesystem was edited. The
+        /// header and every untouched partition are copied byte for byte; the
+        /// edited LDOS/LS-DOS partition is rebuilt with its original geometry.
+        /// </summary>
+        public override byte[] Build(BaseImageBlob Blob, PluginRegistry Plugins,
+            out string Error)
+        {
+            Error = null;
+            var Plan = Blob?.BuildPlan;
+            if ((Plan?.Root?.Raw == null) || !DetectImage(new ImageData(Plan.Root.Raw)))
+            {
+                Error = "HDV rebuild needs the original image bytes";
+                return null;
+            }
+
+            var Original = (byte[])Plan.Root.Raw.Clone();
+            var Image = new ImageData(Original);
+            var Found = FindPartitions(Image, out int DiskHeads, out _);
+            var Names = MakeNames(Found);
+
+            var Children = new Dictionary<string, ImageBuildNode>(StringComparer.Ordinal);
+            foreach (var Child in Plan.Root.Children)
+                if (!String.IsNullOrEmpty(Child.Name))
+                    Children[Child.Name] = Child;
+
+            bool Changed = false;
+            for (int Index = 0; Index < Found.Count; Index++)
+            {
+                var Partition = Found[Index];
+                if (!Children.TryGetValue(Names[Index], out var Child) || !Child.Dirty)
+                    continue;
+
+                var Source = Child.Raw;
+                if ((Child.Fs == null) || (Source == null))
+                {
+                    Error = "The " + Names[Index] + " HDV partition cannot be written";
+                    return null;
+                }
+
+                int DirectoryCylinder = Source[2] & 0x7F;
+                long GatOffset = (long)DirectoryCylinder * Partition.Heads *
+                    SectorsPerTrack * SectorSize;
+                if (GatOffset + 256 > Source.Length)
+                {
+                    Error = "The " + Names[Index] + " HDV partition has no directory";
+                    return null;
+                }
+
+                // Only the LDOS/LS-DOS media block is written; NEWDOS/80
+                // partitions are read-only.
+                if ((Source[GatOffset + 0xF5] != 3) ||
+                    (Source[GatOffset + 0xF6] != (byte)'R') ||
+                    (Source[GatOffset + 0xF7] != (byte)'S') ||
+                    (Source[GatOffset + 0xF8] != (byte)'H'))
+                {
+                    Error = "The " + Names[Index] + " partition is not an LDOS/LS-DOS " +
+                        "partition with a media data block; NEWDOS/80 and DOSPLUS 3 " +
+                        "hard disk partitions are read-only";
+                    return null;
+                }
+
+                int Granules = (Source[GatOffset + 0xFE] >> 5) + 1;
+                int SectorsPerGranule = (Source[GatOffset + 0xFE] & 0x1F) + 1;
+
+                // Keep the partition's original label and date.
+                string PartitionName = Encoding.ASCII.GetString(Source,
+                    (int)GatOffset + 0xD0, 8).TrimEnd();
+                string PartitionDate = Encoding.ASCII.GetString(Source,
+                    (int)GatOffset + 0xD8, 8).TrimEnd();
+                if (!String.IsNullOrEmpty(PartitionName))
+                    Child.Fs.SetFilesystemOption("trsdos", "name", PartitionName);
+                if (!String.IsNullOrEmpty(PartitionDate))
+                    Child.Fs.SetFilesystemOption("trsdos", "date", PartitionDate);
+
+                if ((Partition.Cylinders < 2) || (Partition.Cylinders > 203) ||
+                    (Partition.Heads < 1) || (Partition.Heads > 16))
+                {
+                    Error = "The " + Names[Index] + " partition is larger than an HDV " +
+                        "partition can be";
+                    return null;
+                }
+
+                var Writer = new TrsDosHardDiskWriter(Partition.Cylinders,
+                    Partition.Heads, DirectoryCylinder, Granules, SectorsPerGranule,
+                    Source[GatOffset + 0xCB], Partition.Cylinder, Partition.Head,
+                    Source);
+                if (!Writer.CheckFilesystem(Child.Fs))
+                {
+                    Error = "The modified partition does not fit the HDV geometry";
+                    return null;
+                }
+
+                Writer.WriteFs(Child.Fs);
+                var NewPartition = Writer.RawStream;
+                if (CopyPartition(Original, NewPartition, Partition, DiskHeads))
+                    Changed = true;
+            }
+
+            return Changed ? Original : (byte[])Plan.Root.Raw.Clone();
+        }
+
+        private static bool CopyPartition(byte[] Original, byte[] Partition,
+            HdvPartition Location, int DiskHeads)
+        {
+            int Heads = Location.Heads;
+            int TrackBytes = SectorsPerTrack * SectorSize;
+            for (int Cylinder = 0; Cylinder < Location.Cylinders; Cylinder++)
+            {
+                for (int Head = 0; Head < Heads; Head++)
+                {
+                    long Source = ((long)Cylinder * Heads + Head) * TrackBytes;
+                    long Destination = HeaderSize +
+                        (((long)Location.Cylinder + Cylinder) * DiskHeads +
+                         Location.Head + Head) * TrackBytes;
+                    if ((Source + TrackBytes > Partition.Length) ||
+                        (Destination + TrackBytes > Original.Length))
+                        continue;
+                    Array.Copy(Partition, Source, Original, Destination, TrackBytes);
+                }
+            }
+            return true;
         }
 
         public override string ReadDescription(ImageData Image)

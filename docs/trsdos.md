@@ -78,7 +78,23 @@ lump count. The partition's own boot sector (`00 FE`) gives the directory lump.
 The directory is 33 sectors (GAT, HIT and 31 entry sectors; HIT byte `0x1F` is
 23), the GAT version is `0x82` with one byte per lump, and the rest of the GAT
 is `0xFF`. The reader validates the GAT, the HIT hashes and the `DIR/SYS`
-extent before accepting the partition. Writing HDV images is not implemented.
+extent before accepting the partition.
+
+### HDV writer
+
+`store out.hdv all hdv` rebuilds every edited LDOS/LS-DOS partition in place and
+copies the 256-byte header and all other partitions byte-for-byte. A partition
+is written with its original geometry from the media data block (heads, granules
+per cylinder, sectors per granule, directory cylinder, GAT version) and keeps
+its boot sector, label and date. The GAT has one allocation byte per cylinder
+(at most 203 cylinders, one partition per file), free granules are `0x00`, the
+boot granule and the directory cylinder's granules are allocated, and the media
+data block (`03 RSH`) records the partition's start cylinder/head and shape. The
+directory holds 34 sectors (GAT, HIT and 32 entry sectors, 256 entries); files
+go to free granules, extents never cross a cylinder, FXDEs chain beyond four
+extents, and `BOOT.SYS`/`DIR.SYS` are synthesized. NEWDOS/80 hard disk
+partitions stay read-only: editing one makes `store` fail instead of silently
+dropping the edit.
 
 ## Writer
 
@@ -157,10 +173,11 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 - 10- or 18-sector, 256-byte DMK images; mixed-density boot tracks are
   supported for reading (TRSDOS 2.7DD and NEWDOS/80);
 - TRSDOS 2.7SD is not validated (2.7DD and 2.8 are);
-- HDV hard disks are read-only; DBLBIT (two physical cylinders per logical one)
+- HDV hard disks: LDOS/LS-DOS partitions are rebuilt in place, NEWDOS/80 hard
+  disk partitions are read-only; DBLBIT (two physical cylinders per logical one)
   is not supported;
-- writers exist for LS-DOS 6, TRSDOS 1.3, NEWDOS/80, DOSPLUS 3.5 and
-  MultiDOS 1.6/2.10; MultiDOS 4.x and HDV images are not written;
+- writers exist for LS-DOS 6, TRSDOS 1.3, NEWDOS/80, DOSPLUS 3.5, MultiDOS
+  1.6/2.10 and LDOS/LS-DOS HDV partitions; MultiDOS 4.x is not written;
 - the MultiDOS writers start from resident templates embedded from real 1.5SK
   and 2.10 disks, so those disks keep their system files; other DOSes' system
   files are not invented;
@@ -220,6 +237,13 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   normal), keep `Command/DOL`, `ERROR/BOL` and `DIR/SYS`, extract every user
   file byte-for-byte, and accept a file added by `disk add`, which this reader
   then sees;
+- HDV images rebuilt by this writer pass `trs80-tool info/check/dir` on 35×1,
+  80×1, 70×2, 70×4 and 512×4 disks (the last has three partitions starting at
+  cylinders 0, 170 and 340, so the media block's 10-bit start cylinder is
+  exercised); the header and the untouched partitions stay byte-for-byte
+  identical and the edited partition lists and extracts exactly the expected
+  files. Loading and storing real 840×6 and 1024×6 NEWDOS/80 disks leaves them
+  byte-for-byte identical, and editing a NEWDOS/80 partition is refused;
 - MultiDOS 1.x disks have no `BOOT.SYS`/`DIR.SYS` entry; the reader accepts the
   2.3-family layout when the HIT matches every primary entry, so they load
   through the normal pipeline;
@@ -227,6 +251,8 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   disks, double-sided images, all six writers, the 128/80/144/64-entry and
   116/233-granule limits, empty and read-only files, and the pipeline;
 - `HdvTests` covers the HDV plugin, single- and multi-head partitions,
-  head-split partitions, the linear-volume mapping and the pipeline;
+  head-split partitions, the linear-volume mapping, the hard disk writer
+  (round-trip and geometry limits), the in-place rebuild (only the edited
+  partition changes, NEWDOS/80 edits are refused) and the pipeline;
 - `Newdos80HdTests` covers the real NEWDOS/80 hard disks, the PDRIVE slots,
   the small fixture and the pipeline.
