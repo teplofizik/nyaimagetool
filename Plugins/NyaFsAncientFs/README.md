@@ -43,8 +43,12 @@ extents, 3-sector granules and 1-based sector numbers; the 2.3 family uses
 `store`, for a TRSDOS 1.3 data disk (80 entries, 3-sector granules). The
 `name` and `date` options set the disk label. System entries are regenerated
 and the boot sector only records the directory cylinder, so the result is a
-data disk, not a bootable system disk. NEWDOS/80, DOSPLUS and TRSDOS 2.7/2.8
-are not supported.
+data disk, not a bootable system disk.
+
+The reader also decodes single-sided NEWDOS/80 (single density), DOSPLUS 3.5,
+DOSPLUS IV and MultiDOS 1.5/2.10 disks through the same 2.3-family code.
+TRSDOS 2.7/2.8, double-sided images (including double-sided NEWDOS/80),
+NEWDOS/80 double-density lumps and HDV hard disks are not supported.
 
 ## Tandy CoCo Disk BASIC
 

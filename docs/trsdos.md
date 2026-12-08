@@ -26,6 +26,11 @@ remaining sectors the directory entries. The GAT's unused high bits identify
 the layout (set for the 2.3 family, clear for 1.3), and the HIT is checked
 against the one-byte name hash.
 
+The same 2.3-family reader also decodes NEWDOS/80 (single density),
+DOSPLUS 3.5 and DOSPLUS IV, and MultiDOS 1.5/2.10: their directory and
+extent layout is TRSDOS 2.3's or LDOS's, and the reader has been checked
+byte-for-byte against real disks of all of them.
+
 Reader features:
 
 - exact sizes: the 2.3 family counts a partly filled last sector in the
@@ -90,8 +95,15 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 
 ## Limitations
 
-- single-sided, 10- or 18-sector, 256-byte DMK images only;
-- NEWDOS/80, DOSPLUS, TRSDOS 2.7/2.8 and hard disks are not supported;
+- single-sided, 10- or 18-sector, 256-byte DMK images only; double-sided
+  images (including double-sided NEWDOS/80) are not read;
+- TRSDOS 2.7/2.8 (1-based sectors with 32-byte entries and their own system
+  file table) is not supported;
+- NEWDOS/80 double-density disks use NEWDOS/80's five-sector lumps and are
+  not supported (single-density NEWDOS/80 is);
+- hard disks (HDV) are not supported;
+- writers exist only for the LS-DOS 6 and TRSDOS 1.3 rule sets; writing
+  NEWDOS/80, DOSPLUS or MultiDOS with their own flags/GAT is not implemented;
 - the 1.3 writer emits data disks (no SYS0..SYS14 system files); the reader
   exposes the system files of a real 1.3 disk;
 - file dates and passwords are not written.
@@ -103,8 +115,12 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   template, TRSDOS 2.3 Model I, LDOS 5.3.1 Model I/III and TRSDOS 6.2.1
   Model 4 templates, including the 15 synthesized `SYS*.SYS` files of the
   1.3 system disk;
+- real NEWDOS/80 v2.0 and v2.5 (single density), DOSPLUS 3.5 (single and
+  double density), DOSPLUS IV 1.0 and MultiDOS 1.5/2.10 system disks from
+  David Keil's TRS-80 DOS archive extract byte-for-byte identically too
+  (35, 36, 38, 83, 24, 12 and 49 files respectively);
 - disks written by both writers pass `trs80-tool info/check/dir/extract`;
   `disk add` can add a file to them, which this reader then sees;
-- `TrsDosTests` covers the real 1.3 and single-density 2.3 disks, both
-  writers, the 128/80-entry and 116/233-granule limits, empty and read-only
-  files, and the pipeline.
+- `TrsDosTests` covers the real 1.3, single-density 2.3 and the
+  NEWDOS/80/DOSPLUS/MultiDOS variants, both writers, the 128/80-entry and
+  116/233-granule limits, empty and read-only files, and the pipeline.

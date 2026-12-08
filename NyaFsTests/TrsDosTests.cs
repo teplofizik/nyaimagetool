@@ -323,6 +323,35 @@ namespace NyaFsTests
                 Convert.ToHexString(SHA256.HashData(Reader.Read("/FORMAT.CMD"))).ToLowerInvariant());
         }
 
+        [Theory]
+        [InlineData("newdos80-m1.dmk", 35, "BOOT.SYS", 1280,
+            "558368bf628479c62e94c1b9e3afdd2cc863b67a19ebc4a75139d7f23f9ed322")]
+        [InlineData("dosplus35a.dmk", 38, "BOOT.SYS", 1280,
+            "afbe78f1f068be37c3d92df3e5710841df0c6c965dbac43a0b45a6496b63bd63")]
+        [InlineData("dosplus35b.dmk", 83, "BOOT.SYS", 1536,
+            "c2a074d41e9e18d449250ad16d4dec40ad78790f19ba157d2e7a04ca70637a52")]
+        [InlineData("dosplus4.dmk", 24, "BOOT.SYS", 1536,
+            "3f208da023796af11e2f91c9adc8adc89e6c65ae0bbb1ec39c8c4674409e8af8")]
+        [InlineData("multidos15.dmk", 12, "ERROR.sys", 1280,
+            "96cfe9a721ca58c331264b21d63ce9f53105a05aadfb98a4af18b38b2db327c4")]
+        [InlineData("multidos210.dmk", 49, "T4.CMD", 4319,
+            "4f39b20aa3fc96b4d268d15643176bbd25af0da1dbb83db018f7c83abbe18194")]
+        public void TrsDos_ReadOtherDosVariants(string Name, int Count,
+            string FileName, int Size, string Hash)
+        {
+            var Path = Sample(Name);
+            if (Path == null)
+                return;
+
+            var Reader = new TrsDosReader(File.ReadAllBytes(Path));
+            Assert.Equal(Count, Reader.ReadDir("/").Length);
+
+            var Data = Reader.Read("/" + FileName);
+            Assert.NotNull(Data);
+            Assert.Equal(Size, Data.Length);
+            Assert.Equal(Hash, Convert.ToHexString(SHA256.HashData(Data)).ToLowerInvariant());
+        }
+
         [Fact]
         public void TrsDos13_WriterRoundTrip()
         {
