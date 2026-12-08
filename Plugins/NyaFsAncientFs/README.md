@@ -50,9 +50,11 @@ entries, PDRIVE table in cylinder 0 sector 2); `layout: "dosplus"` builds a
 disk (5-sector granules, 2 per cylinder, directory cylinder 17, 64 entries,
 `NoDOS/Ind` marker); `layout: "multidos210"` builds a 40-cylinder,
 single-sided, 18-sector MultiDOS 2.10 data disk (6-sector granules, 3 per
-cylinder, directory cylinder 17, 128 entries, GAT version 0xFF). The `name` and `date` options set the disk label. System
-entries are regenerated and the boot sector only records the directory
-location, so the result is a data disk, not a bootable system disk.
+cylinder, directory cylinder 17, 128 entries, GAT version 0xFF). Both MultiDOS
+layouts start from the real resident templates embedded in the plugin, so the
+system files (`DOS/SYS`, `Command/DOL`, `DIR/SYS`, ...) are preserved and the
+result is a full system disk, not just a data disk. The `name` and `date`
+options set the disk label; user files are added without touching the resident.
 
 The reader also decodes NEWDOS/80 (single and double density, single and
 double sided, via its PDRIVE lumps), TRSDOS 2.7DD/2.8, DOSPLUS 3.5/IV,

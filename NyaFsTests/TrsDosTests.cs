@@ -338,12 +338,10 @@ namespace NyaFsTests
             Assert.Equal(0x00, Boot[0]);
             Assert.Equal(0xFE, Boot[1]);
             Assert.Equal(17, Boot[2]);
-            Assert.Equal(0xCD, Boot[3]);
-            Assert.Equal(0x0B, Boot[4]);
 
             var Gat = ReadSector(Image, 17, 0);
             Assert.NotNull(Gat);
-            Assert.Equal(0x16, Gat[0xCB]);
+            Assert.Equal(0x00, Gat[0xCB]); // the resident 1.5SK template's GAT
             Assert.Equal(40, Gat[0xCC]);
             Assert.Equal(40, Gat[0xCD]);
             Assert.Equal(0xE0, Gat[0xCE]);
@@ -353,14 +351,13 @@ namespace NyaFsTests
             var Hit = ReadSector(Image, 17, 1);
             Assert.NotNull(Hit);
             Assert.Equal(0, Hit[0x1F]);
-            Assert.Equal(0xA2, Hit[0]);
-            Assert.Equal(0x2C, Hit[1]);
-            Assert.Equal(0x94, Hit[2]);
+            Assert.Equal(0xAD, Hit[0]); // the template's "Index" entry
 
             var Reader = new TrsDosReader(Image);
             var Root = Reader.ReadDir("/");
-            Assert.Equal(8, Root.Length); // five files, BOOT.SYS, DIR.SYS and NoDOS.Ind
-            Assert.Contains(Root, E => E.ShortName == "NoDOS.Ind");
+            Assert.Contains(Root, E => E.ShortName == "Index");
+            Assert.Contains(Root, E => E.ShortName == "CSn.sys");
+            Assert.Contains(Root, E => E.ShortName == "HELLO.TXT");
             Assert.Equal("Hello MultiDOS!\n", Encoding.ASCII.GetString(Reader.Read("/HELLO.TXT")));
             Assert.Equal(40000, Reader.Read("/BIG.BIN").Length);
             Assert.Equal(Pattern(40000), Reader.Read("/BIG.BIN"));
@@ -368,8 +365,6 @@ namespace NyaFsTests
             Assert.Equal(10, Reader.Read("/RO.TXT").Length);
             Assert.Equal(0x124u, Reader.ReadDir("/").First(E => E.ShortName == "RO.TXT").Mode);
             Assert.Equal(Pattern(1536), Reader.Read("/SIX.BIN"));
-            Assert.Equal(1280, Reader.Read("/BOOT.SYS").Length);
-            Assert.Equal(2560, Reader.Read("/DIR.SYS").Length);
         }
 
         [Fact]
@@ -397,10 +392,8 @@ namespace NyaFsTests
             var Boot = ReadSector(Image, 0, 0);
             Assert.NotNull(Boot);
             Assert.Equal(0x00, Boot[0]);
-            Assert.Equal(0xFE, Boot[1]);
+            Assert.Equal(0x00, Boot[1]); // the resident 2.10 template's boot
             Assert.Equal(17, Boot[2]);
-            Assert.Equal(0x3A, Boot[3]);
-            Assert.Equal(0x03, Boot[4]);
 
             var Gat = ReadSector(Image, 17, 0);
             Assert.NotNull(Gat);
@@ -414,13 +407,13 @@ namespace NyaFsTests
             var Hit = ReadSector(Image, 17, 1);
             Assert.NotNull(Hit);
             Assert.Equal(0, Hit[0x1F]);
-            Assert.Equal(0xC4, Hit[0]);
-            Assert.Equal(0x94, Hit[1]);
+            Assert.Equal(0x32, Hit[0]); // the template's "Command DOL" entry
 
             var Reader = new TrsDosReader(Image);
             var Root = Reader.ReadDir("/");
-            Assert.Equal(7, Root.Length); // five files, DIR.SYS and NoDOS.Ind
-            Assert.Contains(Root, E => E.ShortName == "NoDOS.Ind");
+            Assert.Contains(Root, E => E.ShortName == "Command.DOL");
+            Assert.Contains(Root, E => E.ShortName == "ERROR.BOL");
+            Assert.Contains(Root, E => E.ShortName == "HELLO.TXT");
             Assert.Equal("Hello MultiDOS 2.10!\n",
                 Encoding.ASCII.GetString(Reader.Read("/HELLO.TXT")));
             Assert.Equal(40000, Reader.Read("/BIG.BIN").Length);
@@ -430,6 +423,39 @@ namespace NyaFsTests
             Assert.Equal(0x124u, Reader.ReadDir("/").First(E => E.ShortName == "RO.TXT").Mode);
             Assert.Equal(Pattern(1536), Reader.Read("/SIX.BIN"));
             Assert.Equal(4608, Reader.Read("/DIR.SYS").Length);
+        }
+
+        [Fact]
+        public void TrsDos_LoadsMultiDosViaPipeline()
+        {
+            var Source = Sample("multidos15.dmk");
+            if (Source == null)
+                return;
+
+            var Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "nyafs_multidos15.dmk");
+            File.Copy(Source, Path, true);
+            var Previous = NyaFs.ImageFormat.Plugins.PluginHost.Current;
+            try
+            {
+                var Parser = new ScriptParser(new ScriptBaseAll());
+                var Proc = new ImageProcessor(Parser, new string[0]);
+                Proc.Plugins.Load(new TrsDosFilesystemPlugin());
+
+                Proc.Process(Parser.ParseScript("t", new[] { "load \"" + Path + "\"" }));
+
+                var Fs = Proc.GetFs();
+                Assert.NotNull(Fs);
+                Assert.True(Fs.Loaded);
+                Assert.Equal("trsdos", Fs.FilesystemFormat);
+                Assert.NotNull(Fs.GetElement("BASIC.CMD"));
+                Assert.NotNull(Fs.GetElement("Index"));
+            }
+            finally
+            {
+                File.Delete(Path);
+                NyaFs.ImageFormat.Plugins.PluginHost.SetCurrent(Previous);
+            }
         }
 
         [Fact]

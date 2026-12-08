@@ -104,22 +104,25 @@ Four layouts are available through the `layout` option:
   entries in cylinder 20, GAT version `0x35`, `0xCD = 0`, the blank password
   hash `E0 42`, free GAT bytes `0xFC` (DOSPLUS reserves the third granule of
   every cylinder) and the lockout table `0xF8`.
-- `multidos`: a fresh 40-cylinder, single-sided, 10-sector MultiDOS 1.6 data
-  disk. Five-sector granules (two per cylinder), the GAT/HIT and 64 directory
-  entries in cylinder 17, GAT version `0x16`, the counts form `0xCC = 0xCD =
-  40`, and FORMAT's `NoDOS/Ind` marker at DEC 2. The DMK uses the 10-sector
+- `multidos`: a full MultiDOS 1.5SK/1.6 system disk. It starts from the real 1.5SK
+  resident template embedded in the plugin (40 cylinders, single-sided,
+  10-sector, five-sector granules, two per cylinder, GAT/HIT and 64 entries in
+  cylinder 17), then adds user files without touching `Index`, `ERROR.sys`,
+  `CS*.sys` and the other resident entries. The DMK uses the 10-sector
   single-density track length (`0xCC0`).
-- `multidos210`: a fresh 40-cylinder, single-sided, 18-sector MultiDOS 2.10
-  data disk. Six-sector granules (three per cylinder), the GAT/HIT and 128
-  directory entries in cylinder 17, GAT version `0xFF`, `0xCC = 5`,
-  `0xCD = 0x42`, `DIR/SYS` at DEC 0 and the `NoDOS/Ind` marker at DEC 1. The
-  boot sector carries the 1.7-2.10 data-disk stub.
+- `multidos210`: a full MultiDOS 2.10 system disk. It starts from the real
+  2.10 resident template (40 cylinders, single-sided, 18-sector, six-sector
+  granules, three per cylinder, GAT/HIT and 128 entries in cylinder 17), keeps
+  `Command/DOL`, `ERROR/BOL`, `DIR/SYS` and the rest, and adds user files in
+  the free slots. GAT version `0xFF`, `0xCC = 5`, `0xCD = 0x42`.
 
 The writers emit a DMK with the IDAM pointer table, `A1` sync bytes and valid
 IDAM/data CRCs, write exact sizes and blank passwords, map unreadable
-(read-only) modes to protection level READ, regenerate the system entries
-(`BOOT.SYS`/`DIR.SYS`; none for 1.3) and record only the directory location in
-the boot sector: the result is a data disk, not a bootable system disk.
+(read-only) modes to protection level READ, regenerate or preserve the system
+entries (`BOOT.SYS`/`DIR.SYS` for LS-DOS/DOSPLUS, the real resident for
+MultiDOS, none for 1.3), and record only the directory location in the boot
+sector. LS-DOS/TRSDOS/NEWDOS/DOSPLUS are data disks; MultiDOS keeps its real
+resident and is a full system disk.
 
 Options (set in the layout `options:` or with `set ramfs trsdos.<name>`):
 
@@ -157,7 +160,10 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 - HDV hard disks are read-only; DBLBIT (two physical cylinders per logical one)
   is not supported;
 - writers exist for LS-DOS 6, TRSDOS 1.3, NEWDOS/80, DOSPLUS 3.5 and
-  MultiDOS 1.6/2.10; writing HDV images is not implemented;
+  MultiDOS 1.6/2.10; MultiDOS 4.x and HDV images are not written;
+- the MultiDOS writers start from resident templates embedded from real 1.5SK
+  and 2.10 disks, so those disks keep their system files; other DOSes' system
+  files are not invented;
 - the 1.3 writer emits data disks (no SYS0..SYS14 system files); the reader
   exposes the system files of a real 1.3 disk;
 - file dates and passwords are not written.
@@ -204,14 +210,19 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   `trs80-tool` names a disk after banners in its files, so rebuilding a NEWDOS/80
   system disk in the DOSPLUS layout makes it say NEWDOS/80 — the layout itself
   is DOSPLUS;
-- disks written by the MultiDOS 1.6 writer are identified by `trs80-tool` as
-  MultiDOS 1.6 (`Rules: MultiDOS 1.x and 2.00`), pass `check`, extract every
-  file byte-for-byte, and accept a file added by `disk add`, which this reader
-  then sees;
+- disks written by the MultiDOS 1.x writer are identified by `trs80-tool` as
+  MultiDOS 1.5SK (`Rules: MultiDOS 1.x and 2.00`), pass `check`, keep the real
+  resident (`Index`, `ERROR.sys`, `CS*.sys`), extract every user file
+  byte-for-byte, and accept a file added by `disk add`, which this reader then
+  sees;
 - disks written by the MultiDOS 2.10 writer are identified by `trs80-tool` as
   MultiDOS 2.10 (`Rules: MultiDOS 2.10`), pass `check` (the boot granule note is
-  normal), extract every file byte-for-byte, and accept a file added by `disk
-  add`, which this reader then sees;
+  normal), keep `Command/DOL`, `ERROR/BOL` and `DIR/SYS`, extract every user
+  file byte-for-byte, and accept a file added by `disk add`, which this reader
+  then sees;
+- MultiDOS 1.x disks have no `BOOT.SYS`/`DIR.SYS` entry; the reader accepts the
+  2.3-family layout when the HIT matches every primary entry, so they load
+  through the normal pipeline;
 - `TrsDosTests` covers the real 1.3, 2.3, 2.7, NEWDOS/80, DOSPLUS and MultiDOS
   disks, double-sided images, all six writers, the 128/80/144/64-entry and
   116/233-granule limits, empty and read-only files, and the pipeline;

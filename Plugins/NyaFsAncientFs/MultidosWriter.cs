@@ -5,7 +5,11 @@ using NyaFs.ImageFormat.Elements.Fs;
 using NyaFs.ImageFormat.Elements.Fs.Writer;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
 using System.Text;
+using FsFile = NyaFs.Filesystem.Universal.Items.File;
 
 namespace NyaFsAncientFs
 {
@@ -81,18 +85,163 @@ namespace NyaFsAncientFs
         {
             if (!TryPlan(Fs, out var Items))
                 throw new InvalidOperationException(
-                    "MultiDOS supports a flat 8.3 directory, 64 entries and 77 data granules");
+                    "MultiDOS supports a flat 8.3 directory, 64 entries and the free granules on the resident template");
 
             DiskName = SanitizeGatText(
                 Fs.GetFilesystemOption("trsdos", "name", "NYAIMAGE") ?? "NYAIMAGE", 8, true);
             DiskDate = SanitizeGatText(
                 Fs.GetFilesystemOption("trsdos", "date", "01/01/80") ?? "01/01/80", 8, false);
 
-            var Raw = new byte[(long)Tracks * SectorsPerTrack * SectorSize];
-            WriteBootStub(Raw);
+            // Start from the real MultiDOS 1.6 resident disk, then add the user
+            // files without touching the system entries.
+            var Raw = (byte[])LoadTemplate().Clone();
+            WriteNameDate(Raw);
             WriteFileData(Raw, Items);
-            WriteDirectory(Raw, Items);
+            WriteUserEntries(Raw, Items);
             FsData = WrapDmk(Raw);
+        }
+
+        private static byte[] Template;
+
+        private static byte[] LoadTemplate()
+        {
+            if (Template != null)
+                return Template;
+
+            using var Stream = typeof(MultidosWriter).Assembly.GetManifestResourceStream(
+                "NyaFsAncientFs.multidos16.raw.gz");
+            if (Stream == null)
+                throw new InvalidOperationException("MultiDOS 1.6 template resource is missing");
+
+            using var Gzip = new GZipStream(Stream, CompressionMode.Decompress);
+            using var Memory = new MemoryStream();
+            Gzip.CopyTo(Memory);
+            Template = Memory.ToArray();
+            if (Template.Length != Tracks * SectorsPerTrack * SectorSize)
+                throw new InvalidOperationException("MultiDOS 1.6 template has an unexpected size");
+            return Template;
+        }
+
+        private static long GatOffset => (long)DirectoryTrack * SectorsPerTrack * SectorSize;
+        private static long HitOffset => GatOffset + SectorSize;
+
+        private void WriteNameDate(byte[] Raw)
+        {
+            // The GAT name and date are set on the template.
+            Array.Copy(Encoding.ASCII.GetBytes(DiskName), 0, Raw, GatOffset + 0xD0, 8);
+            Array.Copy(Encoding.ASCII.GetBytes(DiskDate), 0, Raw, GatOffset + 0xD8, 8);
+        }
+
+        private static void WriteUserEntries(byte[] Raw, List<Item> Items)
+        {
+            foreach (var Item in Items)
+            {
+                int Next = 0;
+                for (int Group = 0; Group * ExtentsPerEntry < Math.Max(1, Item.Extents.Count);
+                     Group++)
+                {
+                    int First = Group * ExtentsPerEntry;
+                    int Count = Math.Min(ExtentsPerEntry, Math.Max(0,
+                        Item.Extents.Count - First));
+                    int Locator = Item.Locators[Next];
+                    int NextLocator = (Next + 1 < Item.Locators.Count) ? Item.Locators[Next + 1] : -1;
+                    var Entry = Group == 0
+                        ? EncodePrimary(Item, First, Count, NextLocator)
+                        : EncodeExtended(Item.Locators[Next - 1], Item, First, Count, NextLocator);
+                    WriteEntryAt(Raw, Locator, Entry);
+                    Raw[HitOffset + Locator] = HashItem(Item);
+                    Next++;
+                }
+
+                foreach (var Extent in Item.Extents)
+                    for (int Granule = 0; Granule < Extent.GranuleCount; Granule++)
+                        Raw[GatOffset + Extent.Cylinder] |=
+                            (byte)(1 << (Extent.GranuleOffset + Granule));
+            }
+        }
+
+        private static void WriteEntryAt(byte[] Raw, int Locator, byte[] Entry)
+        {
+            int Sector = 2 + (Locator & 0x1F);
+            long Offset = ((long)DirectoryTrack * SectorsPerTrack + Sector) * SectorSize +
+                (Locator >> 5) * EntrySize;
+            Array.Copy(Entry, 0, Raw, Offset, EntrySize);
+        }
+
+        private static byte HashItem(Item Item)
+        {
+            var Name = new byte[11];
+            for (int I = 0; I < 8; I++)
+                Name[I] = (byte)(I < Item.Base.Length ? Item.Base[I] : ' ');
+            for (int I = 0; I < 3; I++)
+                Name[8 + I] = (byte)(I < Item.Ext.Length ? Item.Ext[I] : ' ');
+            return TrsDosReader.HashName(Name);
+        }
+
+        private static bool TryReadTemplate(out bool[] Used, out List<int> Slots,
+            out HashSet<string> SystemNames)
+        {
+            Used = null;
+            Slots = null;
+            SystemNames = null;
+            var Raw = LoadTemplate();
+            Used = new bool[Tracks * GranulesPerTrack];
+            for (int Lump = 0; Lump < Tracks; Lump++)
+                for (int Granule = 0; Granule < GranulesPerTrack; Granule++)
+                    if ((Raw[GatOffset + Lump] & (1 << Granule)) != 0)
+                        Used[Lump * GranulesPerTrack + Granule] = true;
+
+            Slots = new List<int>();
+            SystemNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int EntrySectors = DirectorySectors - 2;
+            for (int Sector = 0; Sector < EntrySectors; Sector++)
+            {
+                for (int Entry = 0; Entry < EntriesPerSector; Entry++)
+                {
+                    long Offset = ((long)DirectoryTrack * SectorsPerTrack + 2 + Sector) *
+                        SectorSize + Entry * EntrySize;
+                    byte Attr = Raw[Offset];
+                    if ((Attr & 0x10) != 0)
+                    {
+                        var Name = new string(new[] {
+                            (char)Raw[Offset + 5], (char)Raw[Offset + 6], (char)Raw[Offset + 7],
+                            (char)Raw[Offset + 8], (char)Raw[Offset + 9], (char)Raw[Offset + 10],
+                            (char)Raw[Offset + 11], (char)Raw[Offset + 12], (char)Raw[Offset + 13],
+                            (char)Raw[Offset + 14], (char)Raw[Offset + 15] });
+                        SystemNames.Add(Name);
+                    }
+                    else if (Entry >= 2)
+                    {
+                        Slots.Add((Entry << 5) | Sector);
+                    }
+                }
+            }
+            return true;
+        }
+
+        private static string RawName(string Base, string Ext)
+        {
+            var Chars = new char[11];
+            for (int I = 0; I < 8; I++)
+                Chars[I] = I < Base.Length ? Base[I] : ' ';
+            for (int I = 0; I < 3; I++)
+                Chars[8 + I] = I < Ext.Length ? Ext[I] : ' ';
+            return new string(Chars);
+        }
+
+        private static void AssignLocators(List<Item> Items, List<int> Slots)
+        {
+            int Next = 0;
+            foreach (var Item in Items)
+            {
+                int Count = EntriesFor(Item.Extents.Count);
+                for (int I = 0; I < Count; I++)
+                {
+                    if (Next >= Slots.Count)
+                        throw new InvalidOperationException("MultiDOS directory is full");
+                    Item.Locators.Add(Slots[Next++]);
+                }
+            }
         }
 
         private static void WriteBootStub(byte[] Raw)
@@ -111,6 +260,9 @@ namespace NyaFsAncientFs
             if ((Fs == null) || (Fs.Fs?.Root == null))
                 return false;
 
+            if (!TryReadTemplate(out var Used, out var Slots, out var SystemNames))
+                return false;
+
             var Collected = new List<Item>();
             var Names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var Element in Fs.Fs.Root.Items)
@@ -123,8 +275,10 @@ namespace NyaFsAncientFs
                     return false;
 
                 string Full = Base + "." + Ext;
-                // System files are rebuilt by the writer itself.
+                // System files are already on the resident template.
                 if ((Full == "BOOT.SYS") || (Full == "DIR.SYS"))
+                    continue;
+                if (SystemNames.Contains(RawName(Base, Ext)))
                     continue;
 
                 if (!Names.Add(Full))
@@ -139,12 +293,7 @@ namespace NyaFsAncientFs
                 });
             }
 
-            var Used = new bool[Tracks * GranulesPerTrack];
-            Used[0] = true;
-            for (int Granule = 0; Granule < GranulesPerTrack; Granule++)
-                Used[DirectoryTrack * GranulesPerTrack + Granule] = true;
-
-            int Entries = 3; // BOOT/SYS, DIR/SYS and the NoDOS/Ind marker
+            int Entries = 0;
             foreach (var Item in Collected)
             {
                 int Needed = (Item.Content.Length + BytesPerGranule - 1) / BytesPerGranule;
@@ -159,11 +308,11 @@ namespace NyaFsAncientFs
                 }
 
                 Entries += EntriesFor(Item.Extents.Count);
-                if (Entries > DirectoryEntries)
+                if (Entries > Slots.Count)
                     return false;
             }
 
-            AssignLocators(Collected);
+            AssignLocators(Collected, Slots);
             Items = Collected;
             return true;
         }
@@ -489,7 +638,7 @@ namespace NyaFsAncientFs
 
         private static byte[] GetContent(FilesystemItem Item)
         {
-            if (Item is File File)
+            if (Item is FsFile File)
                 return File.Content ?? Array.Empty<byte>();
             if (Item is SymLink Link)
                 return Encoding.ASCII.GetBytes(Link.Target ?? "");

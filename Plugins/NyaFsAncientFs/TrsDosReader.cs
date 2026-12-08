@@ -264,7 +264,24 @@ namespace NyaFsAncientFs
                         String.Equals(FullName, "DIR.SYS", StringComparison.Ordinal))
                         return true;
                 }
-                return false;
+
+                // MultiDOS data disks have no BOOT.SYS/DIR.SYS entry; accept
+                // them when the HIT agrees with every primary entry.
+                var MultiHit = Image.Source.ReadSector(Image.DirectoryTrack, 0, HitSector);
+                if (MultiHit == null)
+                    return false;
+
+                int MultiPrimaries = 0;
+                int MultiMatches = 0;
+                foreach (var Pair in Image.Entries)
+                {
+                    if (!IsPrimaryEntry(Pair.Value, Image.Layout.EntrySize))
+                        continue;
+                    MultiPrimaries++;
+                    if (MultiHit[Pair.Key] == HashEntryName(Pair.Value))
+                        MultiMatches++;
+                }
+                return (MultiPrimaries > 0) && (MultiMatches == MultiPrimaries);
             }
 
             // TRSDOS 1.3 and 2.7 keep their system files in the HIT table, so
