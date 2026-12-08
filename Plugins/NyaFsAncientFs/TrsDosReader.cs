@@ -7,22 +7,26 @@ using System.IO;
 namespace NyaFsAncientFs
 {
     /// <summary>
-    /// Read-only TRSDOS/LDOS directory reader for TRS-80 DMK images. The
-    /// directory is scanned from track 20 (Model III/4) or track 17 (Model I),
-    /// and file data is allocated in 3-sector granules on 18-sector disks.
+    /// Reader for the TRSDOS 2.3 family (TRSDOS 2.3, TRSDOS 6, LDOS 5 and
+    /// LS-DOS 6) on TRS-80 DMK images. Tracks hold 18 double-density sectors
+    /// of 256 bytes, data is allocated in granules of 6 sectors (3 per
+    /// cylinder), directory cylinder 20 holds the GAT in sector 0, the HIT in
+    /// sector 1 and 16 directory sectors of eight 32-byte entries each.
     /// </summary>
     public sealed class TrsDosReader : IFilesystemReader
     {
         private const int HeaderSize = 16;
         private const int TrackHeaderSize = 128;
         private const int SectorSize = 256;
-        private const int SectorsPerGranule = 3;
-        private const int GranulesPerTrack = 6;
-        private const int Model34DirectoryTrack = 20;
-        private const int Model1DirectoryTrack = 17;
-        private const int DirectoryFirstSector = 2;
-        private const int DirectoryLastSector = 17;
+        private const int SectorsPerTrack = 18;
         private const int EntrySize = 32;
+        private const int DirectoryFirstSector = 2;
+        private const int DirectorySectorCount = 16;
+        private const int DefaultDirectoryTrack = 20;
+        private const int LegacyDirectoryTrack = 17;
+        private const int GatFlagsOffset = 0xCD;
+        private const int GatCylinderCountOffset = 0xCC;
+        private const int HitSector = 1;
 
         private sealed class FileEntry
         {
@@ -31,12 +35,22 @@ namespace NyaFsAncientFs
             public uint Size;
             public uint Mode;
             public byte[] Raw;
+            public List<Extent> Extents;
         }
 
-        private readonly Dictionary<int, byte[]>[] Tracks;
-        private readonly int TrackCount;
-        private readonly Node Root;
-        private readonly Dictionary<string, FileEntry> Files = new Dictionary<string, FileEntry>(StringComparer.Ordinal);
+        private readonly struct Extent
+        {
+            public readonly int Cylinder;
+            public readonly int GranuleOffset;
+            public readonly int GranuleCount;
+
+            public Extent(int Cylinder, int GranuleOffset, int GranuleCount)
+            {
+                this.Cylinder = Cylinder;
+                this.GranuleOffset = GranuleOffset;
+                this.GranuleCount = GranuleCount;
+            }
+        }
 
         private sealed class Node
         {
@@ -49,17 +63,27 @@ namespace NyaFsAncientFs
             public readonly List<Node> Children = new List<Node>();
         }
 
+        private readonly Dictionary<int, byte[]>[] Tracks;
+        private readonly int TrackCount;
+        private readonly int GranulesPerTrack;
+        private readonly int SectorsPerGranule;
+        private readonly int DirectoryTrack;
+        private readonly Dictionary<int, byte[]> EntriesByLocator =
+            new Dictionary<int, byte[]>();
+        private readonly Dictionary<string, FileEntry> Files =
+            new Dictionary<string, FileEntry>(StringComparer.Ordinal);
+        private readonly Node Root;
+
         public long VolumeBytes { get; }
 
         public TrsDosReader(byte[] Data)
         {
-            if (!TryParse(Data, out var Tracks, out var TrackCount, out var DirectoryTrack))
-                throw new InvalidOperationException("Not a supported TRS-80 TRSDOS/LDOS DMK image");
+            if (!TryReadImage(Data, out Tracks, out TrackCount, out GranulesPerTrack,
+                    out SectorsPerGranule, out DirectoryTrack, out EntriesByLocator))
+                throw new InvalidOperationException(
+                    "Not a supported TRS-80 TRSDOS 2.3/LS-DOS DMK image");
 
-            this.Tracks = Tracks;
-            this.TrackCount = TrackCount;
-            VolumeBytes = (long)TrackCount * 18 * SectorSize;
-
+            VolumeBytes = (long)TrackCount * SectorsPerTrack * SectorSize;
             Root = new Node
             {
                 Name = "",
@@ -68,54 +92,12 @@ namespace NyaFsAncientFs
                 Mode = 0x1ED
             };
 
-            var Entries = ReadDirectory(DirectoryTrack);
-            foreach (var Entry in Entries)
+            foreach (var Pair in EntriesByLocator)
             {
-                var File = BuildFile(Entry);
-                if (File == null)
+                if (!IsPrimaryEntry(Pair.Value))
                     continue;
 
-                var Node = new Node
-                {
-                    Name = File.Name,
-                    Path = File.Path,
-                    Type = FilesystemItemType.File,
-                    Size = File.Size,
-                    Mode = File.Mode,
-                    File = File
-                };
-                Files[Node.Path] = File;
-                Root.Children.Add(Node);
-            }
-        }
-
-        public static bool TryDetect(byte[] Data, string SourceName)
-        {
-            if (!HasDmkExtension(SourceName))
-                return false;
-            if (!TryParse(Data, out var Tracks, out var TrackCount, out var DirectoryTrack))
-                return false;
-
-            var Reader = new TrsDosReader(Tracks, TrackCount, DirectoryTrack);
-            return Reader.Files.ContainsKey("BOOT.SYS") || Reader.Files.ContainsKey("DIR.SYS");
-        }
-
-        private TrsDosReader(Dictionary<int, byte[]>[] Tracks, int TrackCount, int DirectoryTrack)
-        {
-            this.Tracks = Tracks;
-            this.TrackCount = TrackCount;
-            VolumeBytes = (long)TrackCount * 18 * SectorSize;
-            Root = new Node
-            {
-                Name = "",
-                Path = "",
-                Type = FilesystemItemType.Directory,
-                Mode = 0x1ED
-            };
-
-            foreach (var Entry in ReadDirectory(DirectoryTrack))
-            {
-                var File = BuildFile(Entry);
+                var File = BuildFile(Pair.Value, Pair.Key);
                 if (File == null)
                     continue;
 
@@ -130,6 +112,27 @@ namespace NyaFsAncientFs
                     File = File
                 });
             }
+        }
+
+        public static bool TryDetect(byte[] Data, string SourceName)
+        {
+            if (!HasDmkExtension(SourceName))
+                return false;
+            if (!TryReadImage(Data, out _, out _, out _, out _, out _, out var Entries))
+                return false;
+
+            foreach (var Entry in Entries.Values)
+            {
+                if (!IsPrimaryEntry(Entry))
+                    continue;
+                string Name = DecodeField(Entry, 5, 8);
+                string Extension = DecodeField(Entry, 13, 3);
+                string FullName = Extension.Length == 0 ? Name : Name + "." + Extension;
+                if (String.Equals(FullName, "BOOT.SYS", StringComparison.Ordinal) ||
+                    String.Equals(FullName, "DIR.SYS", StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
         }
 
         public byte[] Read(string Path)
@@ -171,27 +174,7 @@ namespace NyaFsAncientFs
             return true;
         }
 
-        private List<byte[]> ReadDirectory(int Track)
-        {
-            var Result = new List<byte[]>();
-            for (int Sector = DirectoryFirstSector; Sector <= DirectoryLastSector; Sector++)
-            {
-                var Data = ReadSector(Track, Sector);
-                if (Data == null)
-                    continue;
-
-                for (int Offset = 0; Offset + EntrySize <= Data.Length; Offset += EntrySize)
-                {
-                    var Entry = new byte[EntrySize];
-                    Array.Copy(Data, Offset, Entry, 0, EntrySize);
-                    if (IsValidEntry(Entry))
-                        Result.Add(Entry);
-                }
-            }
-            return Result;
-        }
-
-        private FileEntry BuildFile(byte[] Entry)
+        private FileEntry BuildFile(byte[] Entry, int Locator)
         {
             var Name = DecodeField(Entry, 5, 8);
             var Extension = DecodeField(Entry, 13, 3);
@@ -199,21 +182,17 @@ namespace NyaFsAncientFs
                 return null;
 
             var FullName = Extension.Length == 0 ? Name : Name + "." + Extension;
-            var Extents = ReadExtents(Entry);
-            int AllocatedSectors = 0;
-            foreach (var Extent in Extents)
-                AllocatedSectors += (Extent.Value & 0xFF) * SectorsPerGranule;
-
-            uint Size = ReadSize(Entry, AllocatedSectors);
-            uint Mode = ((Entry[0] & 0x40) != 0) ? 0x124u : 0x1A4u;
+            int Level = Entry[0] & 0x07;
+            uint Mode = Level >= 5 ? 0x124u : 0x1A4u;
 
             return new FileEntry
             {
                 Name = Sanitize(FullName),
                 Path = Sanitize(FullName),
-                Size = Size,
+                Size = ReadSize(Entry),
                 Mode = Mode,
-                Raw = Entry
+                Raw = Entry,
+                Extents = ReadExtents(Entry, Locator)
             };
         }
 
@@ -221,25 +200,29 @@ namespace NyaFsAncientFs
         {
             var Result = new byte[File.Size];
             int Written = 0;
-            foreach (var Extent in ReadExtents(File.Raw))
-            {
-                int Track = Extent.Key;
-                int FirstGranule = (Extent.Value >> 8) & 0xFF;
-                int Count = Extent.Value & 0xFF;
 
-                for (int Granule = 0; Granule < Count; Granule++)
+            foreach (var Extent in File.Extents)
+            {
+                int Linear = Extent.Cylinder * GranulesPerTrack + Extent.GranuleOffset;
+                for (int Granule = 0; (Granule < Extent.GranuleCount) && (Written < Result.Length);
+                     Granule++)
                 {
-                    int StartSector = (FirstGranule + Granule) * SectorsPerGranule;
-                    for (int SectorOffset = 0; SectorOffset < SectorsPerGranule; SectorOffset++)
+                    int Index = Linear + Granule;
+                    int Track = Index / GranulesPerTrack;
+                    int GranuleInTrack = Index % GranulesPerTrack;
+                    if (Track >= TrackCount)
+                        break;
+
+                    int FirstSector = GranuleInTrack * SectorsPerGranule;
+                    for (int SectorOffset = 0;
+                         (SectorOffset < SectorsPerGranule) && (Written < Result.Length);
+                         SectorOffset++)
                     {
-                        var Data = ReadSector(Track, StartSector + SectorOffset);
+                        var Data = ReadSector(Track, FirstSector + SectorOffset);
                         if (Data == null)
                             continue;
 
                         int Copy = Math.Min(Data.Length, Result.Length - Written);
-                        if (Copy <= 0)
-                            return Result;
-
                         Array.Copy(Data, 0, Result, Written, Copy);
                         Written += Copy;
                     }
@@ -248,60 +231,65 @@ namespace NyaFsAncientFs
             return Result;
         }
 
-        private List<KeyValuePair<int, int>> ReadExtents(byte[] Entry)
+        private List<Extent> ReadExtents(byte[] Entry, int Locator)
         {
-            var Result = new List<KeyValuePair<int, int>>();
-            for (int Index = 0; Index < 5; Index++)
+            var Result = new List<Extent>();
+            var Visited = new HashSet<int>();
+            var Current = Entry;
+            int CurrentLocator = Locator;
+
+            while ((Current != null) && Visited.Add(CurrentLocator))
             {
-                int Offset = 22 + Index * 2;
-                int Track = Entry[Offset];
-                int Info = Entry[Offset + 1];
-                if (Track >= 0xFF)
-                    break;
-                if ((Track >= TrackCount) || (Track == 0xFF))
+                bool Extended = (Current[0] & 0x80) != 0;
+                int Limit = Extended ? 4 : 5;
+                for (int Index = 0; Index < Limit; Index++)
+                {
+                    int Offset = 22 + Index * 2;
+                    int Cylinder = Current[Offset];
+                    int Info = Current[Offset + 1];
+                    if ((Cylinder == 0xFF) || (Cylinder == 0xFE))
+                        break;
+
+                    Result.Add(new Extent(Cylinder, (Info >> 5) & 0x07,
+                        (Info & 0x1F) + 1));
+                }
+
+                // Bytes 30-31 of a primary or extended entry link to the next
+                // extended directory entry of the same file.
+                if (Current[30] != 0xFE)
                     break;
 
-                int FirstGranule = (Info >> 5) & 0x07;
-                int Count = (Info & 0x1F) + 1;
-                if (FirstGranule + Count > GranulesPerTrack)
-                    Count = Math.Max(1, GranulesPerTrack - FirstGranule);
-
-                Result.Add(new KeyValuePair<int, int>(Track, (FirstGranule << 8) | Count));
+                int Next = Current[31];
+                if ((Next == 0xFF) || !EntriesByLocator.TryGetValue(Next, out Current))
+                    break;
+                CurrentLocator = Next;
             }
             return Result;
         }
 
-        private static uint ReadSize(byte[] Entry, int AllocatedSectors)
+        private static uint ReadSize(byte[] Entry)
         {
-            byte EofLow = Entry[3];
-            int EofMid = Entry[20];
-            int EofHigh = Entry[21];
+            int SectorCount = Entry[20] | (Entry[21] << 8);
+            int EofOffset = Entry[3];
+            int Size = SectorCount * SectorSize + EofOffset;
 
-            if (EofLow == 0)
-            {
-                if (AllocatedSectors == 0)
-                    return 0;
+            // Model I/III/4 count a partly filled last sector in the sector
+            // count; byte 3 holds the number of bytes used in that sector.
+            if (EofOffset > 0)
+                Size -= SectorSize;
 
-                int LastOffset = (EofHigh << 8) | EofMid;
-                return (uint)((AllocatedSectors - 1) * SectorSize + LastOffset + 1);
-            }
-
-            int RawEof = (EofHigh << 16) | (EofMid << 8) | EofLow;
-            return (uint)(RawEof >= 255 ? RawEof - 255 : RawEof);
+            return (uint)(Size > 0 ? Size : 0);
         }
 
-        private static bool IsValidEntry(byte[] Entry)
+        private static bool IsPrimaryEntry(byte[] Entry)
         {
             int Attr = Entry[0];
-            if ((Attr == 0) || (Attr == 0xFF) || ((Attr & 0x80) != 0))
+            if ((Attr & 0x10) == 0)
+                return false;
+            if ((Attr & 0x80) != 0)
                 return false;
 
-            for (int I = 5; I < 13; I++)
-            {
-                if ((Entry[I] < 32) || (Entry[I] > 126))
-                    return false;
-            }
-            for (int I = 13; I < 16; I++)
+            for (int I = 5; I < 16; I++)
             {
                 if ((Entry[I] < 32) || (Entry[I] > 126))
                     return false;
@@ -318,19 +306,116 @@ namespace NyaFsAncientFs
             return Tracks[Track].TryGetValue(Sector, out var Data) ? Data : null;
         }
 
-        private static bool TryParse(byte[] Data, out Dictionary<int, byte[]>[] Tracks,
-            out int TrackCount, out int DirectoryTrack)
+        private static bool TryReadImage(byte[] Data,
+            out Dictionary<int, byte[]>[] Tracks, out int TrackCount,
+            out int GranulesPerTrack, out int SectorsPerGranule,
+            out int DirectoryTrack, out Dictionary<int, byte[]> Entries)
         {
             Tracks = null;
             TrackCount = 0;
+            GranulesPerTrack = 0;
+            SectorsPerGranule = 0;
             DirectoryTrack = 0;
+            Entries = null;
+
+            if (!TryReadTracks(Data, out Tracks, out TrackCount))
+                return false;
+
+            // Build 2.3-family sector-numbered tracks. The boot sector names the
+            // directory cylinder in byte 2; TRSDOS 6/LS-DOS 6 use cylinder 20.
+            int Candidate = DefaultDirectoryTrack;
+            if (Tracks[0].TryGetValue(0, out var Boot) &&
+                (Boot[2] >= 0) && (Boot[2] < TrackCount) && HasDirectory(Tracks, Boot[2]))
+                Candidate = Boot[2];
+            else if (!HasDirectory(Tracks, DefaultDirectoryTrack))
+            {
+                if (HasDirectory(Tracks, LegacyDirectoryTrack))
+                    Candidate = LegacyDirectoryTrack;
+                else
+                    return false;
+            }
+
+            DirectoryTrack = Candidate;
+
+            if (!Tracks[DirectoryTrack].TryGetValue(0, out var Gat) ||
+                !Tracks[DirectoryTrack].TryGetValue(HitSector, out var Hit))
+                return false;
+
+            int Flags = Gat[GatFlagsOffset];
+            int Granules = (Flags & 0x07) + 1;
+            bool DoubleSided = (Flags & 0x20) != 0;
+            bool DoubleDensity = (Flags & 0x40) != 0;
+            if ((Granules < 1) || (Granules > 8) || (SectorsPerTrack % Granules != 0) ||
+                DoubleSided || !DoubleDensity)
+                return false;
+
+            // The GAT marks unused high bits above the granules-per-cylinder
+            // count: that is the 2.3 family's fingerprint, while TRSDOS 1.3
+            // leaves them clear.
+            int Mask = (0xFF << Granules) & 0xFF;
+            for (int Cylinder = 0; Cylinder < TrackCount; Cylinder++)
+            {
+                if ((Gat[Cylinder] & Mask) != Mask)
+                    return false;
+            }
+
+            int ReportedCylinders = Gat[GatCylinderCountOffset] + 35;
+            if ((ReportedCylinders < TrackCount) || (ReportedCylinders > 96))
+                return false;
+
+            int Sectors = SectorsPerTrack / Granules;
+            var Found = new Dictionary<int, byte[]>();
+            int HashMatches = 0;
+
+            for (int Sector = DirectoryFirstSector;
+                 Sector < DirectoryFirstSector + DirectorySectorCount; Sector++)
+            {
+                if (!Tracks[DirectoryTrack].TryGetValue(Sector, out var DirectorySector))
+                    continue;
+
+                for (int Index = 0; Index < SectorsPerTrack; Index++)
+                {
+                    int Offset = Index * EntrySize;
+                    if (Offset + EntrySize > DirectorySector.Length)
+                        break;
+
+                    var Entry = new byte[EntrySize];
+                    Array.Copy(DirectorySector, Offset, Entry, 0, EntrySize);
+                    int Locator = (Index << 5) | (Sector - DirectoryFirstSector);
+                    Found[Locator] = Entry;
+
+                    if (IsPrimaryEntry(Entry) && (Hit[Locator] == HashEntryName(Entry)))
+                        HashMatches++;
+                }
+            }
+
+            int Primaries = 0;
+            foreach (var Entry in Found.Values)
+                if (IsPrimaryEntry(Entry))
+                    Primaries++;
+
+            if ((Primaries < 2) || (HashMatches == 0))
+                return false;
+
+            GranulesPerTrack = Granules;
+            SectorsPerGranule = Sectors;
+            Entries = Found;
+            return true;
+        }
+
+        private static bool TryReadTracks(byte[] Data,
+            out Dictionary<int, byte[]>[] Tracks, out int TrackCount)
+        {
+            Tracks = null;
+            TrackCount = 0;
 
             if ((Data == null) || (Data.Length < HeaderSize + TrackHeaderSize))
                 return false;
 
             TrackCount = Data[1];
             int TrackLength = ReadLe16(Data, 2);
-            if ((TrackCount <= 0) || (TrackCount > 100) || (TrackLength < TrackHeaderSize + SectorSize))
+            if ((TrackCount <= 0) || (TrackCount > 100) ||
+                (TrackLength < TrackHeaderSize + SectorSize))
                 return false;
             if (Data.Length < HeaderSize + (long)TrackCount * TrackLength)
                 return false;
@@ -343,11 +428,9 @@ namespace NyaFsAncientFs
                     return false;
             }
 
-            if (HasDirectory(Tracks, Model34DirectoryTrack))
-                DirectoryTrack = Model34DirectoryTrack;
-            else if (HasDirectory(Tracks, Model1DirectoryTrack))
-                DirectoryTrack = Model1DirectoryTrack;
-            else
+            // TRSDOS 1.3 records 1-based sector numbers; only the 2.3 family's
+            // zero-based tracks are supported here.
+            if (!Tracks[0].ContainsKey(0))
                 return false;
 
             return true;
@@ -359,7 +442,8 @@ namespace NyaFsAncientFs
                 return false;
 
             int Entries = 0;
-            for (int Sector = DirectoryFirstSector; Sector <= DirectoryLastSector; Sector++)
+            for (int Sector = DirectoryFirstSector;
+                 Sector < DirectoryFirstSector + DirectorySectorCount; Sector++)
             {
                 if (!Tracks[Track].TryGetValue(Sector, out var Data))
                     continue;
@@ -368,7 +452,7 @@ namespace NyaFsAncientFs
                 {
                     var Entry = new byte[EntrySize];
                     Array.Copy(Data, Offset, Entry, 0, EntrySize);
-                    if (IsValidEntry(Entry))
+                    if (IsPrimaryEntry(Entry))
                         Entries++;
                 }
             }
@@ -393,7 +477,7 @@ namespace NyaFsAncientFs
                     continue;
 
                 int Size = 128 << SizeCode;
-                int DataMark = FindDataMark(Data, Idam + 7, Math.Min(TrackEnd, Idam + 7 + 96));
+                int DataMark = FindDataMark(Data, Idam + 7, Math.Min(TrackEnd, Idam + 7 + 128));
                 if ((DataMark < 0) || (DataMark + 1 + Size > TrackEnd))
                     continue;
 
@@ -417,6 +501,28 @@ namespace NyaFsAncientFs
                     return Offset;
             }
             return -1;
+        }
+
+        /// <summary>
+        /// The one-byte HIT hash of an 11-byte padded TRSDOS name: XOR the
+        /// character with the running hash and rotate the byte left.
+        /// </summary>
+        public static byte HashName(byte[] Name)
+        {
+            int Hash = 0;
+            for (int I = 0; I < 11; I++)
+            {
+                Hash ^= Name[I];
+                Hash = ((Hash << 1) | (Hash >> 7)) & 0xFF;
+            }
+            return (byte)(Hash == 0 ? 1 : Hash);
+        }
+
+        private static byte HashEntryName(byte[] Entry)
+        {
+            var Name = new byte[11];
+            Array.Copy(Entry, 5, Name, 0, 11);
+            return HashName(Name);
         }
 
         private static string DecodeField(byte[] Data, int Offset, int Length)
@@ -444,7 +550,8 @@ namespace NyaFsAncientFs
         {
             if (String.IsNullOrEmpty(SourceName))
                 return false;
-            return String.Equals(Path.GetExtension(SourceName), ".dmk", StringComparison.OrdinalIgnoreCase);
+            return String.Equals(Path.GetExtension(SourceName), ".dmk",
+                StringComparison.OrdinalIgnoreCase);
         }
 
         private static string Sanitize(string Name) =>

@@ -2,7 +2,7 @@
 
 `NyaFsAncientFs` reads and writes TRS-80 DMK images whose payload is a CP/M
 2.2 filesystem. TRSDOS/LDOS payloads are handled by the [trsdos.md](trsdos.md)
-reader.
+reader/writer.
 
 ```text
 load "CPM QC.dmk"

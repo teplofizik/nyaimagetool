@@ -4,16 +4,16 @@ using NyaFs.ImageFormat.Plugins.Base;
 
 namespace NyaFsAncientFs
 {
-    /// <summary>Read-only TRS-80 TRSDOS/LDOS image inside a DMK container.</summary>
+    /// <summary>TRS-80 TRSDOS 2.3/LS-DOS 6 image inside a DMK container.</summary>
     public class TrsDosFilesystemPlugin : FilesystemPlugin
     {
-        public TrsDosFilesystemPlugin() : base("fs.trsdos", "trsdos", true, false, false)
+        public TrsDosFilesystemPlugin() : base("fs.trsdos", "trsdos", true, true, false)
         {
         }
 
-        public override string DisplayName => "TRS-80 TRSDOS/LDOS (DMK)";
+        public override string DisplayName => "TRS-80 TRSDOS/LS-DOS (DMK)";
 
-        public override string[] Aliases => new[] { "ldos", "lsdos", "newdos", "trs80-trsdos" };
+        public override string[] Aliases => new[] { "ldos", "lsdos", "trs80-trsdos" };
 
         public override string[] Extensions => new[] { "dmk" };
 
@@ -25,5 +25,8 @@ namespace NyaFsAncientFs
             var Reader = new TrsDosReader(Data);
             return new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Unknown, Reader, Reader.VolumeBytes);
         }
+
+        public override NyaFs.ImageFormat.Elements.Fs.Writer.Writer GetFilesystemWriter(
+            NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs) => new TrsDosWriter();
     }
 }
