@@ -4,8 +4,8 @@ NORD is a disk operating system for the Elektronika BK-0010/BK-0011 family.
 It uses the MicroDOS block format, but adds its own catalog header fields,
 NORD 2.x/3.5 end-of-catalog markers and logical disks.
 
-- Plugin: `fs.nord` (aliases `nord-bk`, `bk-nord`, `nord-os`), **read-only**.
-- Code: `Plugins/NyaFsAncientFs/Nord{Reader,FilesystemPlugin}.cs`.
+- Plugin: `fs.nord` (aliases `nord-bk`, `bk-nord`, `nord-os`), **read/write**.
+- Code: `Plugins/NyaFsAncientFs/Nord{Reader,Writer,FilesystemPlugin}.cs`.
 - References: `bkdecmd` (`BKParseImage.cpp`, `imgos/BKFloppyImage_NORD.cpp`),
   <https://github.com/nzeemin/bkdecmd>, and the NORD documentation chapter 23.2
   (`prcoder-1/bk0010-01-docs`).
@@ -83,6 +83,31 @@ Names are KOI8-R. NORD keeps all versions of a same-named file (the latest is
 loaded), but the universal filesystem model has one entry per path, so the
 first record wins here.
 
+## Writer
+
+`NordWriter` builds a fresh volume:
+
+- the image size comes from the filesystem size when it is a multiple of
+  512 bytes, otherwise from `nord.blocks` (default `1600`, an 800 KiB disk);
+  the header size is capped at 1600 blocks (the 2.11 image is 1620 blocks with
+  a 1600-block header);
+- `set ramfs nord.label "NORD v3.5"` — header label (up to 20 KOI8-R
+  characters).  It must start with `NORD `; byte 6 = `3` selects the NORD 3.5
+  end marker, otherwise the 2.x `-?` marker is written;
+- `set ramfs nord.address 512` — load address recorded for files
+  (default `0x0200`).
+
+The writer fills the header (`0x16` catalog sector 0, `0x18` record count,
+`0x1A` first free block, `0x24` = 3 for two catalog copies, `0x100` signature,
+`0x136` disk size, `0x138` data start 20), writes the 10-sector catalog to
+sectors 0-9 **and** 10-19, and allocates data contiguously from block 20.
+Directories are `0x7F` markers with sequential numbers; files store the parent
+number, read-only files use status 4, empty files have zero blocks, and the
+exact length is in the low 16 bits.  Directory names ending in `.F_`/`.N_`
+are written back with a colon (`ДИСК_СТРУК.F:`) to preserve NORD logical disks.
+Limits: 157 records and 127 directories.  No boot code is generated, so the
+volume is readable but not bootable.
+
 ## Usage
 
 ```text
@@ -92,6 +117,19 @@ ls
 ls DRIVERS
 ls PASCAL
 export  F:\TEMP\out\nord
+
+build   layout.yaml fresh.bkd
+store   fresh.bkd ramfs nord
+```
+
+A layout for a fresh 800 KiB NORD 3.5 volume:
+
+```yaml
+schema: 1
+format: nord
+size: 800K
+options: { label: "NORD v3.5" }
+content: { dir: inputs }
 ```
 
 ## Samples
@@ -105,3 +143,14 @@ export  F:\TEMP\out\nord
 - Corpus: `public/ancient/nord-1.bkd`,
   `public/ancient/nord-bk10-v211.bkd`.
 - Tests: `NyaFsTests/NordTests.cs`.
+- The NORD 3.5 fixture rebuilds with the same 144 records, 123 files,
+  21 directories and 1502 allocated blocks; the 2.11 fixture rebuilds 77
+  files / 9 directories with its 1600-block header inside a 1620-block image
+  and the 2.x `-?` end marker.
+- Written volumes pass an independent header/catalog/content checker:
+  signature, label, two identical catalog copies, record/first-free counts,
+  contiguous data from block 20, sizes, markers, KOI8-R names and logical-disk
+  colons.
+- Extra checks: 157 records, 158 rejected, 127 directories, 128 rejected,
+  empty volume, read-only files, a 70 000-byte file and `.F_` -> `.F:`
+  conversion.

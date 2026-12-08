@@ -6,6 +6,8 @@ using NyaFs.Filesystem.Universal.Types;
 using NyaFs.ImageFormat;
 using NyaFsAncientFs;
 using Xunit;
+using FsDir = NyaFs.Filesystem.Universal.Items.Dir;
+using FsFile = NyaFs.Filesystem.Universal.Items.File;
 
 namespace NyaFsTests
 {
@@ -95,6 +97,253 @@ namespace NyaFsTests
             Assert.Contains(Reader.ReadDir("documents"), E => E.Path == "documents/sysdoc");
             Assert.Contains(Reader.ReadDir("documents"), E => E.Path == "documents/focaldoc");
             Assert.Equal(6, Reader.ReadDir("documents/sysdoc").Length);
+        }
+
+        private static int Le16(byte[] Data, int Offset) =>
+            Data[Offset] | (Data[Offset + 1] << 8);
+
+        private static int RecordOffset(byte[] Image, string Name)
+        {
+            for (int I = 0; I < 157; I++)
+            {
+                int Offset = 0x140 + I * 24;
+                if ((Image[Offset] == 0) && (Image[Offset + 2] == 0))
+                    break;
+
+                bool Directory = Image[Offset + 2] == 0x7F;
+                int Start = Offset + 2 + (Directory ? 1 : 0);
+                int Length = 14 - (Directory ? 1 : 0);
+                string Text = Encoding.ASCII.GetString(Image, Start, Length);
+                Text = Text.Split('\0')[0].TrimEnd(' ');
+                if (Text == Name)
+                    return Offset;
+            }
+            return -1;
+        }
+
+        private static string EndMarker(byte[] Image)
+        {
+            for (int I = 0; I < 157; I++)
+            {
+                int Offset = 0x140 + I * 24;
+                if ((Image[Offset] == 0) && (Image[Offset + 2] == 0))
+                    return "0";
+                if ((Image[Offset] == 0xFF) && (Image[Offset + 1] == 0xFF) &&
+                    (Image[Offset + 2] == (byte)'-') && (Image[Offset + 3] == (byte)'?'))
+                    return "2";
+                if ((Image[Offset] == 0xFF) &&
+                    (Le16(Image, Offset + 18) == 0xFFFF) &&
+                    (Le16(Image, Offset + 20) == 0xFFFF) &&
+                    (Le16(Image, Offset + 22) == 0xFFFF))
+                    return "35";
+            }
+            return "";
+        }
+
+        private static void ImportTree(NordReader Reader, FsDir Target, string Path)
+        {
+            foreach (var Entry in Reader.ReadDir(Path))
+            {
+                if (Entry.NodeType == FilesystemItemType.Directory)
+                {
+                    var Child = new FsDir(Entry.ShortName, Entry.User, Entry.Group, Entry.Mode);
+                    Target.Items.Add(Child);
+                    ImportTree(Reader, Child, Entry.Path);
+                }
+                else
+                {
+                    Target.Items.Add(new FsFile(Entry.ShortName, Entry.User, Entry.Group,
+                        Entry.Mode, Reader.Read(Entry.Path)));
+                }
+            }
+        }
+
+        [Fact]
+        public void Writer_RoundTrip()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("HELLO", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("Hello NORD!")));
+            Fs.Fs.Root.Items.Add(new FsFile("DATA", 0, 0, 0x1A4,
+                Enumerable.Range(0, 3000).Select(I => (byte)((I * 7 + 3) & 0xFF)).ToArray()));
+            Fs.Fs.Root.Items.Add(new FsFile("BIG", 0, 0, 0x1A4,
+                Enumerable.Range(0, 70000).Select(I => (byte)((I * 13) & 0xFF)).ToArray()));
+            Fs.Fs.Root.Items.Add(new FsFile("EMPTY", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new FsFile("RO", 0, 0, 0x124, new byte[] { 1, 2, 3 }));
+
+            var Logical = new FsDir("ДИСК_СТРУК.F_", 0, 0, 0x1ED);
+            Logical.Items.Add(new FsFile("NESTED", 0, 0, 0x1A4,
+                Enumerable.Range(0, 100).Select(I => (byte)(I * 3)).ToArray()));
+            Fs.Fs.Root.Items.Add(Logical);
+            Fs.FsSize = 819200;
+            Fs.SetFilesystemOption("nord", "label", "NORD v3.5");
+
+            var Writer = new NordWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(819200, Image.Length);
+            Assert.Equal(0xA72E, Le16(Image, 0x100));
+            Assert.Equal(3, Le16(Image, 0x24));
+            Assert.Equal(1600, Le16(Image, 0x136));
+            Assert.Equal(20, Le16(Image, 0x138));
+            Assert.Equal(7, Le16(Image, 0x18));
+            Assert.Equal(166, Le16(Image, 0x1A));
+            Assert.Equal("NORD v3.5", Encoding.ASCII.GetString(Image, 4, 9));
+            Assert.Equal(Image[0..5120], Image[5120..10240]);
+            Assert.Equal("35", EndMarker(Image));
+
+            int Big = RecordOffset(Image, "BIG");
+            Assert.Equal(137, Le16(Image, Big + 18));
+            Assert.Equal(70000 & 0xFFFF, Le16(Image, Big + 22));
+
+            int Ro = RecordOffset(Image, "RO");
+            Assert.Equal(4, Image[Ro + 0]);
+
+            bool SawColon = false;
+            for (int I = 0; I < 157; I++)
+            {
+                int Offset = 0x140 + I * 24;
+                if (Image[Offset + 2] == 0x7F)
+                {
+                    SawColon = Image[Offset + 3 + (14 - 1) - 1] == (byte)':';
+                    break;
+                }
+            }
+            Assert.True(SawColon);
+
+            var Reader = new NordReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(6, Reader.ReadDir("/").Length);
+            Assert.Equal("Hello NORD!", Encoding.ASCII.GetString(Reader.Read("HELLO")));
+            Assert.Equal(70000, Reader.Read("BIG").Length);
+            Assert.Equal(100, Reader.Read("ДИСК_СТРУК.F_/NESTED").Length);
+            Assert.Equal(0, Reader.Read("EMPTY").Length);
+            Assert.Equal(0x124u, Reader.ReadDir("/").First(E => E.Path == "RO").Mode);
+        }
+
+        [Fact]
+        public void Writer_RebuildsNord35Fixture()
+        {
+            var Reader = new NordReader(Fixture("nord-1.bkd"));
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.FsSize = 819200;
+            ImportTree(Reader, Fs.Fs.Root, "/");
+            Fs.SetFilesystemOption("nord", "label", "NORD v3.5");
+
+            var Writer = new NordWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(144, Le16(Image, 0x18));
+            Assert.Equal(1600, Le16(Image, 0x136));
+            Assert.Equal(1522, Le16(Image, 0x1A));
+            Assert.Equal("35", EndMarker(Image));
+
+            var Rebuilt = new NordReader(Image);
+            Assert.Equal(12, Rebuilt.ReadDir("/").Length);
+            Assert.Equal(8, Rebuilt.ReadDir("/").Count(E => E.NodeType == FilesystemItemType.Directory));
+            Assert.Equal(300, Rebuilt.Read("1.BAT").Length);
+            Assert.Equal(1138, Rebuilt.Read("MENU.BAT").Length);
+            Assert.Equal(0x124u, Rebuilt.ReadDir("/").First(E => E.Path == "NORD-10-11v3.5").Mode);
+            Assert.Equal(Reader.Read("DRIVERS/SDVIG-12.COM"), Rebuilt.Read("DRIVERS/SDVIG-12.COM"));
+        }
+
+        [Fact]
+        public void Writer_RebuildsNord211Fixture()
+        {
+            var Reader = new NordReader(Fixture("nord-bk10-v211.bkd"));
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.FsSize = 829440;
+            ImportTree(Reader, Fs.Fs.Root, "/");
+            Fs.SetFilesystemOption("nord", "label", "NORD v2.11");
+
+            var Writer = new NordWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(829440, Image.Length);
+            Assert.Equal(1600, Le16(Image, 0x136));
+            Assert.Equal(86, Le16(Image, 0x18));
+            Assert.Equal(905, Le16(Image, 0x1A));
+            Assert.Equal("2", EndMarker(Image));
+
+            var Rebuilt = new NordReader(Image);
+            Assert.Equal(10, Rebuilt.ReadDir("/").Length);
+            Assert.Equal(3042, Rebuilt.Read("AUTOEXEC.BAT").Length);
+            Assert.Equal(23830, Rebuilt.Read("HELP_NORDv2.11").Length);
+            Assert.Equal(Reader.Read("NORD2.12copy10"), Rebuilt.Read("NORD2.12copy10"));
+        }
+
+        [Fact]
+        public void Writer_RecordLimits()
+        {
+            var Full = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 157; I++)
+                Full.Fs.Root.Items.Add(new FsFile("F" + I.ToString("D3"), 0, 0, 0x1A4,
+                    new[] { (byte)I }));
+            Full.FsSize = 819200;
+            var Writer = new NordWriter();
+            Assert.True(Writer.CheckFilesystem(Full));
+            Writer.WriteFs(Full);
+            Assert.Equal(157, new NordReader(Writer.RawStream).ReadDir("/").Length);
+
+            var Over = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 158; I++)
+                Over.Fs.Root.Items.Add(new FsFile("F" + I.ToString("D3"), 0, 0, 0x1A4,
+                    new[] { (byte)I }));
+            Assert.False(Writer.CheckFilesystem(Over));
+
+            var Dirs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 127; I++)
+                Dirs.Fs.Root.Items.Add(new FsDir("D" + I.ToString("D3"), 0, 0, 0x1ED));
+            Assert.True(Writer.CheckFilesystem(Dirs));
+            Writer.WriteFs(Dirs);
+            Assert.Equal(127, new NordReader(Writer.RawStream).ReadDir("/").Length);
+
+            var TooManyDirs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 128; I++)
+                TooManyDirs.Fs.Root.Items.Add(new FsDir("D" + I.ToString("D3"), 0, 0, 0x1ED));
+            Assert.False(Writer.CheckFilesystem(TooManyDirs));
+        }
+
+        [Fact]
+        public void Writer_EmptyVolume()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.FsSize = 819200;
+            Fs.SetFilesystemOption("nord", "label", "NORD v3.5");
+
+            var Writer = new NordWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+
+            Assert.Equal(0, Le16(Writer.RawStream, 0x18));
+            Assert.Equal(20, Le16(Writer.RawStream, 0x1A));
+            Assert.Equal("35", EndMarker(Writer.RawStream));
+            Assert.Empty(new NordReader(Writer.RawStream).ReadDir("/"));
+        }
+
+        [Fact]
+        public void Writer_RejectsBadLabelAndInvalidNames()
+        {
+            var Label = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Label.Fs.Root.Items.Add(new FsFile("FILE", 0, 0, 0x1A4, new byte[1]));
+            Label.FsSize = 819200;
+            Label.SetFilesystemOption("nord", "label", "NYAFS");
+            Assert.Throws<InvalidOperationException>(() => new NordWriter().WriteFs(Label));
+
+            var Long = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Long.Fs.Root.Items.Add(new FsFile("123456789012345", 0, 0, 0x1A4, new byte[1]));
+            Assert.False(new NordWriter().CheckFilesystem(Long));
+
+            var Duplicate = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Duplicate.Fs.Root.Items.Add(new FsFile("FILE", 0, 0, 0x1A4, new byte[1]));
+            Duplicate.Fs.Root.Items.Add(new FsFile("FILE", 0, 0, 0x1A4, new byte[1]));
+            Assert.False(new NordWriter().CheckFilesystem(Duplicate));
         }
 
         [Fact]
