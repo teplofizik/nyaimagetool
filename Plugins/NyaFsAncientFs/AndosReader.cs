@@ -368,16 +368,19 @@ namespace NyaFsAncientFs
 
             if (FilesByDir.TryGetValue(P, out var FilesHere))
                 foreach (var File in FilesHere)
-                    Result.Add(new FilesystemEntry(FilesystemItemType.File, File.Name,
+                    Result.Add(new FilesystemEntry(FilesystemItemType.File, Combine(P, File.Name),
                         0, 0, File.Mode, (uint)File.Content.Length));
 
             if (ChildDirs.TryGetValue(P, out var DirsHere))
                 foreach (var DirPath in DirsHere)
                     Result.Add(new FilesystemEntry(FilesystemItemType.Directory,
-                        DirPath.Substring(DirPath.LastIndexOf('/') + 1), 0, 0, 0x1EDu, 0));
+                        DirPath, 0, 0, 0x1EDu, 0));
 
             return Result.ToArray();
         }
+
+        private static string Combine(string Parent, string Name) =>
+            String.IsNullOrEmpty(Parent) ? Name : Parent + "/" + Name;
 
         public static string Normalize(string Path)
         {
