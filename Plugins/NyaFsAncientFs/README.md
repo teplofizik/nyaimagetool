@@ -47,8 +47,30 @@ data disk, not a bootable system disk.
 
 The reader also decodes NEWDOS/80 (single and double density, single and
 double sided, via its PDRIVE lumps), TRSDOS 2.7DD/2.8, DOSPLUS 3.5/IV,
-MultiDOS 1.5/2.10 and double-sided LDOS/LS-DOS images. TRSDOS 2.7SD and HDV
-hard disks are not supported.
+MultiDOS 1.5/2.10, double-sided LDOS/LS-DOS images and LDOS/LS-DOS/DOSPLUS
+partitions inside HDV hard disks. TRSDOS 2.7SD and NEWDOS/80 hard disks are
+not supported.
+
+## TRS-80 HDV hard disk
+
+```text
+load "m3-ldos531.hdv"
+ls /
+
+load.sub "m4-lsdos631.hdv" "PART-1"
+ls /
+```
+
+Reads the HDV container used by xtrs, FreHD and sdltrs: a 256-byte header
+(`56 CB`, version `10`/`11`) followed by 256-byte sectors in cylinder order,
+head by head. Partitions are not listed in a table; each one starts with a
+boot sector (`00 FE`) and its GAT names the shape. The plugin finds the
+partitions, exposes each as a child (its GAT name, or `partitionN`), and maps
+it to the linear volume that LDOS sees: one side with `heads × 32` sectors per
+logical cylinder. LDOS 5, LS-DOS 6 and DOSPLUS 3 `GAT`/`HIT`/directory layouts
+are read, including head-split partitions (`heads = 1`) and partitions that
+start at a nonzero cylinder or head. Reads past a trimmed image return zeros.
+HDV images are read-only; NEWDOS/80 hard disks are not decoded yet.
 
 ## Tandy CoCo Disk BASIC
 

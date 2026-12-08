@@ -51,6 +51,25 @@ Reader features:
 - read-only files when the protection level is READ or higher;
 - flat namespace.
 
+## HDV hard disks
+
+HDV images are read as well (`image.hdv`). The file is a 256-byte header plus
+256-byte sectors in cylinder order, head by head. There is no partition table:
+the plugin scans every cylinder/head for a boot sector (`00 FE`, byte 2 is the
+directory cylinder) and validates the GAT it points to. The media data block
+(`03 RSH` at `GAT[0xF5]`, bytes from the drive control table) gives the
+partition's cylinder count, head count and granules; without it, the GAT
+version (`0x50-0x63` LDOS/LS-DOS, `0x31-0x35` DOSPLUS 3) and `GAT[0xCC]` give
+the cylinder count and `GAT[0xCD]` the granule count. Each partition is exposed
+as a child named after the GAT label (or `partitionN`), mapped to the linear
+volume LDOS sees: one side whose logical cylinders hold `heads × 32` sectors.
+That covers cylinder-split and head-split partitions, single or multiple heads,
+and partitions that start at a nonzero cylinder or head. A trimmed HDV image
+reads missing sectors as zeros. The GAT/HIT/directory layouts are the same as
+on floppies, so the same 2.3-family decoder handles them (LDOS 5, LS-DOS 6 and
+DOSPLUS 3 hard disk partitions). Writing HDV images and NEWDOS/80 hard disks
+are not implemented.
+
 ## Writer
 
 Two layouts are available through the `layout` option:
@@ -104,7 +123,8 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 - 10- or 18-sector, 256-byte DMK images; mixed-density boot tracks are
   supported for reading (TRSDOS 2.7DD and NEWDOS/80);
 - TRSDOS 2.7SD is not validated (2.7DD and 2.8 are);
-- hard disks (HDV) are not supported;
+- HDV hard disks are read-only; NEWDOS/80 hard disk partitions and DBLBIT
+  (two physical cylinders per logical one) are not supported;
 - writers exist only for the LS-DOS 6 and TRSDOS 1.3 rule sets; writing
   NEWDOS/80, DOSPLUS or MultiDOS with their own flags/GAT is not implemented;
 - the 1.3 writer emits data disks (no SYS0..SYS14 system files); the reader
@@ -125,8 +145,16 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   identically;
 - double-sided LDOS 5.3 and LS-DOS 6.3.1 images (including an LS-DOS image
   that uses only one side of two) extract byte-for-byte identically;
+- HDV hard disks: LDOS 5.3 and LS-DOS 6.3 images made by `trs80-tool` (35
+  cylinders, one and two heads) extract byte-for-byte identically, including
+  a head-split partition that starts on head 1 and a partition whose declared
+  `BOOT.SYS` size runs past its granules (clipped the same way as the
+  reference) — the partition-to-linear-volume mapping and the files are
+  compared byte-for-byte;
 - disks written by both writers pass `trs80-tool info/check/dir/extract`;
   `disk add` can add a file to them, which this reader then sees;
 - `TrsDosTests` covers the real 1.3, 2.3, 2.7, NEWDOS/80, DOSPLUS and MultiDOS
   disks, double-sided images, both writers, the 128/80-entry and
-  116/233-granule limits, empty and read-only files, and the pipeline.
+  116/233-granule limits, empty and read-only files, and the pipeline;
+- `HdvTests` covers the HDV plugin, single- and multi-head partitions,
+  head-split partitions, the linear-volume mapping and the pipeline.

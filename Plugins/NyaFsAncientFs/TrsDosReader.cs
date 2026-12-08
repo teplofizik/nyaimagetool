@@ -7,6 +7,19 @@ using System.IO;
 namespace NyaFsAncientFs
 {
     /// <summary>
+    /// A sector source for the TRSDOS family: a volume of cylinders, sides and
+    /// sectors, such as a DMK floppy or an HDV partition.
+    /// </summary>
+    public interface ITrsdosSectorSource
+    {
+        int CylinderCount { get; }
+        int PhysicalSides { get; }
+        int SectorsPerTrack { get; }
+        int SectorBase { get; }
+        byte[] ReadSector(int Cylinder, int Side, int Sector);
+    }
+
+    /// <summary>
     /// Reader for the TRS-80 TRSDOS family on DMK images:
     /// TRSDOS 2.3/6, LDOS 5 and LS-DOS 6 (0-based sectors, 5- or 6-sector
     /// granules, 32-byte entries); TRSDOS 1.3 (1-based sectors, 3-sector
@@ -83,27 +96,92 @@ namespace NyaFsAncientFs
 
         private sealed class ParsedImage
         {
-            public Dictionary<int, byte[]>[] Tracks;
-            public int TrackCount;
-            public int SectorBase;
+            public ITrsdosSectorSource Source;
             public int SectorsPerTrack;
             public int CylinderCount;
             public int PhysicalSides;
             public int AllocationSides;
             public int DirectoryTrack;
+            public int DirectoryEntrySectors;
             public Layout Layout;
             public Dictionary<int, byte[]> Entries;
         }
 
-        private readonly Dictionary<int, byte[]>[] Tracks;
-        private readonly int TrackCount;
-        private readonly int SectorBase;
+        private sealed class DmkSectorSource : ITrsdosSectorSource
+        {
+            private readonly Dictionary<int, byte[]>[] Tracks;
+
+            public int CylinderCount { get; }
+            public int PhysicalSides { get; }
+            public int SectorsPerTrack { get; }
+            public int SectorBase { get; }
+
+            public DmkSectorSource(Dictionary<int, byte[]>[] Tracks, int CylinderCount,
+                int PhysicalSides, int SectorsPerTrack, int SectorBase)
+            {
+                this.Tracks = Tracks;
+                this.CylinderCount = CylinderCount;
+                this.PhysicalSides = PhysicalSides;
+                this.SectorsPerTrack = SectorsPerTrack;
+                this.SectorBase = SectorBase;
+            }
+
+            public byte[] ReadSector(int Cylinder, int Side, int Sector)
+            {
+                int Track = Cylinder * PhysicalSides + Side;
+                if ((Track < 0) || (Track >= Tracks.Length))
+                    return null;
+                return Tracks[Track].TryGetValue(Sector + SectorBase, out var Data) ? Data : null;
+            }
+        }
+
+        /// <summary>
+        /// A hard disk partition laid out as one long logical side: logical cylinder
+        /// <c>c</c> holds <c>sectorsPerCylinder</c> consecutive sectors.
+        /// </summary>
+        private sealed class LinearSectorSource : ITrsdosSectorSource
+        {
+            private readonly byte[] Data;
+            private readonly int SectorsPerCylinder;
+
+            public int CylinderCount { get; }
+            public int PhysicalSides => 1;
+            public int SectorsPerTrack => SectorsPerCylinder;
+            public int SectorBase => 0;
+
+            public LinearSectorSource(byte[] Data, int SectorsPerCylinder)
+            {
+                this.Data = Data;
+                this.SectorsPerCylinder = SectorsPerCylinder;
+                CylinderCount = SectorsPerCylinder > 0
+                    ? Data.Length / (SectorsPerCylinder * SectorSize)
+                    : 0;
+            }
+
+            public byte[] ReadSector(int Cylinder, int Side, int Sector)
+            {
+                if ((Side != 0) || (Cylinder < 0) || (Cylinder >= CylinderCount) ||
+                    (Sector < 0) || (Sector >= SectorsPerCylinder))
+                    return null;
+
+                long Offset = ((long)Cylinder * SectorsPerCylinder + Sector) * SectorSize;
+                if (Offset + SectorSize > Data.Length)
+                    return null;
+
+                var Result = new byte[SectorSize];
+                Array.Copy(Data, Offset, Result, 0, SectorSize);
+                return Result;
+            }
+        }
+
+        private readonly ITrsdosSectorSource Source;
         private readonly int GranulesPerTrack;
         private readonly int GranulesPerLump;
         private readonly int SectorsPerGranule;
         private readonly int PhysicalSides;
         private readonly int AllocationSides;
         private readonly int CylinderCount;
+        private readonly int DirectoryEntrySectors;
         private readonly Layout L;
         private readonly int DirectoryTrack;
         private readonly Dictionary<int, byte[]> EntriesByLocator =
@@ -116,13 +194,11 @@ namespace NyaFsAncientFs
 
         public TrsDosReader(byte[] Data)
         {
-            if (!TryReadImage(Data, out var Image))
+            if (!TryReadDmk(Data, out var Image) && !TryReadHardDisk(Data, out Image))
                 throw new InvalidOperationException(
-                    "Not a supported TRS-80 TRSDOS/LS-DOS DMK image");
+                    "Not a supported TRS-80 TRSDOS/LS-DOS image");
 
-            Tracks = Image.Tracks;
-            TrackCount = Image.TrackCount;
-            SectorBase = Image.SectorBase;
+            Source = Image.Source;
             L = Image.Layout;
             GranulesPerTrack = L.GranulesPerTrack;
             GranulesPerLump = L.GranulesPerLump;
@@ -131,6 +207,7 @@ namespace NyaFsAncientFs
             AllocationSides = Image.AllocationSides;
             CylinderCount = Image.CylinderCount;
             DirectoryTrack = Image.DirectoryTrack;
+            DirectoryEntrySectors = Image.DirectoryEntrySectors;
             EntriesByLocator = Image.Entries;
             VolumeBytes = (long)CylinderCount * PhysicalSides * Image.SectorsPerTrack * SectorSize;
 
@@ -170,8 +247,8 @@ namespace NyaFsAncientFs
         public static bool TryDetect(byte[] Data, string SourceName)
         {
             if (!HasDmkExtension(SourceName))
-                return false;
-            if (!TryReadImage(Data, out var Image))
+                return TryReadHardDisk(Data, out _);
+            if (!TryReadDmk(Data, out var Image))
                 return false;
 
             if (Image.Layout.Variant == Variant.LsDos)
@@ -196,7 +273,9 @@ namespace NyaFsAncientFs
             // as some copiers write it).
             int Primaries = 0;
             int Matches = 0;
-            var Hit = Image.Tracks[Image.DirectoryTrack * Image.PhysicalSides][Image.SectorBase + HitSector];
+            var Hit = Image.Source.ReadSector(Image.DirectoryTrack, 0, HitSector);
+            if (Hit == null)
+                return false;
             foreach (var Pair in Image.Entries)
             {
                 if (!IsPrimaryEntry(Pair.Value, Image.Layout.EntrySize))
@@ -265,14 +344,26 @@ namespace NyaFsAncientFs
             int Level = Entry[0] & 0x07;
             uint Mode = Level >= 5 ? 0x124u : 0x1A4u;
 
+            var Extents = ReadExtents(Entry, Locator);
+            uint Size = ReadSize(Entry);
+
+            // Some formatters write a sector count that runs one sector past the
+            // file's own granules (the 1-head hard disk BOOT.SYS does); the
+            // reference tools clip to the allocated space, so do the same.
+            long Allocated = 0;
+            foreach (var Extent in Extents)
+                Allocated += (long)Extent.GranuleCount * SectorsPerGranule * SectorSize;
+            if ((Extents.Count > 0) && (Size > Allocated))
+                Size = (uint)Allocated;
+
             return new FileEntry
             {
                 Name = Sanitize(FullName),
                 Path = Sanitize(FullName),
-                Size = ReadSize(Entry),
+                Size = Size,
                 Mode = Mode,
                 Raw = Entry,
-                Extents = ReadExtents(Entry, Locator)
+                Extents = Extents
             };
         }
 
@@ -395,15 +486,10 @@ namespace NyaFsAncientFs
             return (First != ' ') && (First != '\0');
         }
 
-        private byte[] ReadSector(int Cylinder, int Side, int Sector)
-        {
-            int Track = Cylinder * PhysicalSides + Side;
-            if ((Track < 0) || (Track >= TrackCount))
-                return null;
-            return Tracks[Track].TryGetValue(Sector + SectorBase, out var Data) ? Data : null;
-        }
+        private byte[] ReadSector(int Cylinder, int Side, int Sector) =>
+            Source.ReadSector(Cylinder, Side, Sector);
 
-        private static bool TryReadImage(byte[] Data, out ParsedImage Image)
+        private static bool TryReadDmk(byte[] Data, out ParsedImage Image)
         {
             Image = null;
 
@@ -428,6 +514,10 @@ namespace NyaFsAncientFs
                 Candidates.Add(20);
             if (!Candidates.Contains(17))
                 Candidates.Add(17);
+
+            var SectorSource = new DmkSectorSource(Tracks, CylinderCount, PhysicalSides,
+                SectorsPerTrack, SectorBase);
+            int EntrySectors = Math.Min(SectorsPerTrack - 2, 32);
 
             foreach (int DirectoryTrack in Candidates)
             {
@@ -457,8 +547,8 @@ namespace NyaFsAncientFs
                     if (!CheckLayout(Layout, Boot, Gat, DirectoryTrack, CylinderCount))
                         continue;
 
-                    var Entries = ReadDirectoryEntries(Tracks[DirectoryTrackIndex], SectorBase,
-                        SectorsPerTrack, Layout, out int Primaries);
+                    var Entries = ReadDirectoryEntries(SectorSource, DirectoryTrack,
+                        EntrySectors, Layout, out int Primaries);
                     int Matches = CountHashMatches(Entries, Layout, Hit);
                     int Score = Matches * 10 + Primaries;
                     // Prefer the side count that the disk's own flags name,
@@ -481,14 +571,13 @@ namespace NyaFsAncientFs
 
                 Image = new ParsedImage
                 {
-                    Tracks = Tracks,
-                    TrackCount = TrackCount,
-                    SectorBase = SectorBase,
+                    Source = SectorSource,
                     SectorsPerTrack = SectorsPerTrack,
                     CylinderCount = CylinderCount,
                     PhysicalSides = PhysicalSides,
                     AllocationSides = AllocationSides,
                     DirectoryTrack = DirectoryTrack,
+                    DirectoryEntrySectors = EntrySectors,
                     Layout = Best,
                     Entries = BestEntries
                 };
@@ -496,6 +585,166 @@ namespace NyaFsAncientFs
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Parse a hard disk partition that is presented as one long logical side
+        /// (<c>heads * 32</c> sectors per logical cylinder), as an HDV partition is.
+        /// The layout comes from the GAT's media data block (RSH driver) or, without
+        /// it, from the LDOS/LS-DOS/DOSPLUS version bytes.
+        /// </summary>
+        private static bool TryReadHardDisk(byte[] Data, out ParsedImage Image)
+        {
+            Image = null;
+            if ((Data == null) || (Data.Length < 2 * SectorSize) ||
+                ((Data.Length % SectorSize) != 0))
+                return false;
+
+            var Boot = ReadLinearSector(Data, 0, 0, 32);
+            if ((Boot == null) || (Boot[1] != 0xFE))
+                return false;
+
+            int DirectoryTrack = Boot[2] & 0x7F;
+
+            for (int Heads = 1; Heads <= 8; Heads++)
+            {
+                int SectorsPerCylinder = Heads * 32;
+                long CylinderBytes = (long)SectorsPerCylinder * SectorSize;
+                if ((Data.Length % CylinderBytes) != 0)
+                    continue;
+
+                int CylinderCount = (int)(Data.Length / CylinderBytes);
+                if ((CylinderCount < 2) || (DirectoryTrack >= CylinderCount))
+                    continue;
+
+                var Gat = ReadLinearSector(Data, DirectoryTrack, 0, SectorsPerCylinder);
+                if (Gat == null)
+                    continue;
+
+                if (!TryHardDiskLayout(Gat, Heads, CylinderCount, DirectoryTrack,
+                        out int Granules, out int SectorsPerGranule))
+                    continue;
+
+                var Layout = new Layout
+                {
+                    Variant = Variant.LsDos,
+                    EntrySize = 32,
+                    GranulesPerTrack = Granules,
+                    GranulesPerLump = Granules,
+                    SectorsPerGranule = SectorsPerGranule,
+                    AllocationSides = 1,
+                    ExtentsPerEntry = 5,
+                    CountBasis = 1,
+                    HasChain = true,
+                    LinearHit = false,
+                    SystemTableOffset = 0,
+                    SystemFileCount = 0,
+                    SystemUsesSectorCounts = false
+                };
+
+                int EntrySectors = Math.Min(SectorsPerCylinder - 2, 32);
+                var Source = new LinearSectorSource(Data, SectorsPerCylinder);
+                var Entries = ReadDirectoryEntries(Source, DirectoryTrack, EntrySectors,
+                    Layout, out int Primaries);
+                var Hit = ReadLinearSector(Data, DirectoryTrack, 1, SectorsPerCylinder);
+                if (Hit == null)
+                    continue;
+
+                int Matches = CountHashMatches(Entries, Layout, Hit);
+                if ((Primaries < 1) || (Matches != Primaries))
+                    continue;
+
+                Image = new ParsedImage
+                {
+                    Source = Source,
+                    SectorsPerTrack = SectorsPerCylinder,
+                    CylinderCount = CylinderCount,
+                    PhysicalSides = 1,
+                    AllocationSides = 1,
+                    DirectoryTrack = DirectoryTrack,
+                    DirectoryEntrySectors = EntrySectors,
+                    Layout = Layout,
+                    Entries = Entries
+                };
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryHardDiskLayout(byte[] Gat, int Heads, int CylinderCount,
+            int DirectoryTrack, out int Granules, out int SectorsPerGranule)
+        {
+            Granules = 0;
+            SectorsPerGranule = 0;
+            int SectorsPerCylinder = Heads * 32;
+
+            if ((Gat[0] & 0x01) == 0)
+                return false;
+
+            bool HasMediaData = (Gat[0xF5] == 3) && (Gat[0xF6] == (byte)'R') &&
+                (Gat[0xF7] == (byte)'S') && (Gat[0xF8] == (byte)'H');
+
+            if (HasMediaData)
+            {
+                // Each logical cylinder would be two physical ones; not supported.
+                if (((Gat[0xFA] & 0x20) != 0) || ((Gat[0xCD] & 0x20) != 0))
+                    return false;
+
+                int HeadCount = (Gat[0xFD] >> 5) + 1;
+                int SectorsPerTrack = (Gat[0xFD] & 0x1F) + 1;
+                Granules = (Gat[0xFE] >> 5) + 1;
+                SectorsPerGranule = (Gat[0xFE] & 0x1F) + 1;
+                int PartitionCylinders = Gat[0xFC] + 1;
+
+                // The volume is already offset to the partition's first sector, so
+                // the media block's start cylinder/head (0xF9/0xFA/0xFB) are
+                // physical hints that only the HDV container can check.
+                if ((HeadCount != Heads) || (SectorsPerTrack != 32))
+                    return false;
+                if ((PartitionCylinders != CylinderCount) || (Gat[0xFF] != DirectoryTrack))
+                    return false;
+                if ((Granules < 1) || (Granules > 8))
+                    return false;
+                if ((long)Granules * SectorsPerGranule != SectorsPerCylinder)
+                    return false;
+            }
+            else
+            {
+                if ((Gat[0xCD] & 0x20) != 0)
+                    return false;
+                if (Gat[0xCC] + 35 != CylinderCount)
+                    return false;
+
+                byte Version = Gat[0xCB];
+                if ((Version >= 0x50) && (Version <= 0x63))
+                    Granules = (Gat[0xCD] & 0x07) + 1;
+                else if ((Version >= 0x31) && (Version <= 0x35))
+                    Granules = Heads;
+                else
+                    return false;
+
+                if ((Granules < 1) || (Granules > 8))
+                    return false;
+                if ((SectorsPerCylinder % Granules) != 0)
+                    return false;
+                SectorsPerGranule = SectorsPerCylinder / Granules;
+            }
+
+            int Full = (1 << Granules) - 1;
+            return (Gat[DirectoryTrack] & Full) == Full;
+        }
+
+        private static byte[] ReadLinearSector(byte[] Data, int Cylinder, int Sector,
+            int SectorsPerCylinder)
+        {
+            long Offset = ((long)Cylinder * SectorsPerCylinder + Sector) * SectorSize;
+            if ((Offset < 0) || (Offset + SectorSize > Data.Length))
+                return null;
+
+            var Result = new byte[SectorSize];
+            Array.Copy(Data, Offset, Result, 0, SectorSize);
+            return Result;
         }
 
         private static List<Layout> CandidateLayouts(int SectorBase, int SectorsPerTrack,
@@ -620,16 +869,17 @@ namespace NyaFsAncientFs
         }
 
         private static Dictionary<int, byte[]> ReadDirectoryEntries(
-            Dictionary<int, byte[]> Track, int SectorBase, int SectorsPerTrack,
+            ITrsdosSectorSource Source, int Cylinder, int EntrySectors,
             Layout Layout, out int Primaries)
         {
             var Entries = new Dictionary<int, byte[]>();
             Primaries = 0;
             int PerSector = SectorSize / Layout.EntrySize;
 
-            for (int Sector = 2; Sector < SectorsPerTrack; Sector++)
+            for (int Block = 0; Block < EntrySectors; Block++)
             {
-                if (!Track.TryGetValue(SectorBase + Sector, out var Data))
+                var Data = Source.ReadSector(Cylinder, 0, Block + 2);
+                if (Data == null)
                     continue;
 
                 for (int Index = 0; Index < PerSector; Index++)
@@ -642,8 +892,8 @@ namespace NyaFsAncientFs
                     // 1.3 and 2.7 index the HIT by the linear slot; the 2.3
                     // family uses the DEC.
                     int Key = Layout.LinearHit
-                        ? (Sector - 2) * PerSector + Index
-                        : (Index << 5) | (Sector - 2);
+                        ? Block * PerSector + Index
+                        : (Index << 5) | Block;
                     Entries[Key] = Entry;
                     if (IsPrimaryEntry(Entry, Layout.EntrySize))
                         Primaries++;
@@ -803,7 +1053,8 @@ namespace NyaFsAncientFs
         {
             // TRSDOS 1.3 and 2.7 have no directory entries for their system
             // files: the HIT sector holds one two-byte slot per file.
-            if (!Tracks[DirectoryTrack * PhysicalSides].TryGetValue(SectorBase + HitSector, out var Hit))
+            var Hit = Source.ReadSector(DirectoryTrack, 0, HitSector);
+            if (Hit == null)
                 return;
 
             int DirectoryStart = DirectoryTrack * GranulesPerLump;
