@@ -373,6 +373,66 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Multidos210_WriterRoundTrip()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("HELLO.TXT", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("Hello MultiDOS 2.10!\n")));
+            Fs.Fs.Root.Items.Add(new FsFile("BIG.BIN", 0, 0, 0x1A4, Pattern(40000)));
+            Fs.Fs.Root.Items.Add(new FsFile("EMPTY.DAT", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new FsFile("RO.TXT", 0, 0, 0x124,
+                Encoding.ASCII.GetBytes("read only\n")));
+            Fs.Fs.Root.Items.Add(new FsFile("SIX.BIN", 0, 0, 0x1A4, Pattern(1536)));
+
+            var Writer = new Multidos210Writer();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(16 + 40 * 0x1900, Image.Length);
+            Assert.Equal(40, Image[1]);
+            Assert.Equal(0x1900, Image[2] | (Image[3] << 8));
+            Assert.Equal(0x10, Image[4]);
+
+            var Boot = ReadSector(Image, 0, 0);
+            Assert.NotNull(Boot);
+            Assert.Equal(0x00, Boot[0]);
+            Assert.Equal(0xFE, Boot[1]);
+            Assert.Equal(17, Boot[2]);
+            Assert.Equal(0x3A, Boot[3]);
+            Assert.Equal(0x03, Boot[4]);
+
+            var Gat = ReadSector(Image, 17, 0);
+            Assert.NotNull(Gat);
+            Assert.Equal(0xFF, Gat[0xCB]);
+            Assert.Equal(5, Gat[0xCC]);
+            Assert.Equal(0x42, Gat[0xCD]);
+            Assert.Equal(0xE0, Gat[0xCE]);
+            Assert.Equal(0x42, Gat[0xCF]);
+            Assert.Equal("NYAIMAGE", Encoding.ASCII.GetString(Gat, 0xD0, 8).TrimEnd());
+
+            var Hit = ReadSector(Image, 17, 1);
+            Assert.NotNull(Hit);
+            Assert.Equal(0, Hit[0x1F]);
+            Assert.Equal(0xC4, Hit[0]);
+            Assert.Equal(0x94, Hit[1]);
+
+            var Reader = new TrsDosReader(Image);
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(7, Root.Length); // five files, DIR.SYS and NoDOS.Ind
+            Assert.Contains(Root, E => E.ShortName == "NoDOS.Ind");
+            Assert.Equal("Hello MultiDOS 2.10!\n",
+                Encoding.ASCII.GetString(Reader.Read("/HELLO.TXT")));
+            Assert.Equal(40000, Reader.Read("/BIG.BIN").Length);
+            Assert.Equal(Pattern(40000), Reader.Read("/BIG.BIN"));
+            Assert.Equal(0, Reader.Read("/EMPTY.DAT").Length);
+            Assert.Equal(10, Reader.Read("/RO.TXT").Length);
+            Assert.Equal(0x124u, Reader.ReadDir("/").First(E => E.ShortName == "RO.TXT").Mode);
+            Assert.Equal(Pattern(1536), Reader.Read("/SIX.BIN"));
+            Assert.Equal(4608, Reader.Read("/DIR.SYS").Length);
+        }
+
+        [Fact]
         public void TrsDos_WriterRebuildsRealLsDosDataDisk()
         {
             var Path = Sample("sample0.dmk");

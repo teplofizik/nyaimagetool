@@ -25,8 +25,8 @@ namespace NyaFsAncientFs
         public override FilesystemOption[] Options => new[]
         {
             new FilesystemOption("layout", FilesystemOptionType.Enum, "lsdos",
-                "Disk layout: LS-DOS 6, TRSDOS 1.3, NEWDOS/80, DOSPLUS 3.5 or MultiDOS 1.6",
-                new[] { "lsdos", "1.3", "newdos80", "dosplus", "multidos" }),
+                "Disk layout: LS-DOS 6, TRSDOS 1.3, NEWDOS/80, DOSPLUS 3.5, MultiDOS 1.6/2.10",
+                new[] { "lsdos", "1.3", "newdos80", "dosplus", "multidos", "multidos210" }),
             new FilesystemOption("name", FilesystemOptionType.String, "NYAIMAGE",
                 "Disk name (up to 8 letters and digits)"),
             new FilesystemOption("date", FilesystemOptionType.String, "01/01/80",
@@ -68,6 +68,8 @@ namespace NyaFsAncientFs
                 return new DosplusWriter();
             if (String.Equals(Layout, "multidos", StringComparison.OrdinalIgnoreCase))
                 return new MultidosWriter();
+            if (String.Equals(Layout, "multidos210", StringComparison.OrdinalIgnoreCase))
+                return new Multidos210Writer();
             if (String.Equals(Layout, "lsdos", StringComparison.OrdinalIgnoreCase))
                 return new TrsDosWriter();
             throw new InvalidOperationException("Unknown TRSDOS layout '" + Layout + "'");

@@ -48,7 +48,9 @@ entries, PDRIVE table in cylinder 0 sector 2); `layout: "dosplus"` builds a
 3 per cylinder, GAT version 0x35, lockout table 0xF8, 128 entries); `layout:
 "multidos"` builds a 40-cylinder, single-sided, 10-sector MultiDOS 1.6 data
 disk (5-sector granules, 2 per cylinder, directory cylinder 17, 64 entries,
-`NoDOS/Ind` marker). The `name` and `date` options set the disk label. System
+`NoDOS/Ind` marker); `layout: "multidos210"` builds a 40-cylinder,
+single-sided, 18-sector MultiDOS 2.10 data disk (6-sector granules, 3 per
+cylinder, directory cylinder 17, 128 entries, GAT version 0xFF). The `name` and `date` options set the disk label. System
 entries are regenerated and the boot sector only records the directory
 location, so the result is a data disk, not a bootable system disk.
 
