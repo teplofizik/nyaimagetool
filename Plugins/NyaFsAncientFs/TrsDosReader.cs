@@ -8,12 +8,11 @@ namespace NyaFsAncientFs
 {
     /// <summary>
     /// Reader for the TRS-80 TRSDOS family on DMK images:
-    /// TRSDOS 1.3 (1-based sectors, 3-sector granules, 48-byte entries)
-    /// and TRSDOS 2.3/6, LDOS 5 and LS-DOS 6 (0-based sectors,
-    /// 5-sector granules in single density or 6-sector granules in double
-    /// density, 32-byte entries). The directory cylinder comes from the boot
-    /// sector (normally 17 or 20); sector 0 holds the GAT, sector 1 the HIT
-    /// and the rest of the cylinder the directory.
+    /// TRSDOS 2.3/6, LDOS 5 and LS-DOS 6 (0-based sectors, 5- or 6-sector
+    /// granules, 32-byte entries); TRSDOS 1.3 (1-based sectors, 3-sector
+    /// granules, 48-byte entries, 13 extents); and TRSDOS 2.7DD/2.8
+    /// (1-based sectors, 3-sector granules, 32-byte entries with five
+    /// extents and a system-file table at HIT 0xD0).
     /// </summary>
     public sealed class TrsDosReader : IFilesystemReader
     {
@@ -22,6 +21,13 @@ namespace NyaFsAncientFs
         private const int SectorSize = 256;
         private const int GatCylinderCountOffset = 0xCC;
         private const int HitSector = 1;
+
+        private enum Variant
+        {
+            LsDos,
+            TrsDos13,
+            TrsDos27
+        }
 
         private sealed class FileEntry
         {
@@ -58,17 +64,34 @@ namespace NyaFsAncientFs
             public readonly List<Node> Children = new List<Node>();
         }
 
+        private sealed class Layout
+        {
+            public Variant Variant;
+            public int EntrySize;
+            public int GranulesPerTrack;
+            public int GranulesPerLump;
+            public int SectorsPerGranule;
+            public int AllocationSides;
+            public int ExtentsPerEntry;
+            public int CountBasis;
+            public bool HasChain;
+            public bool LinearHit;
+            public int SystemTableOffset;
+            public int SystemFileCount;
+            public bool SystemUsesSectorCounts;
+        }
+
         private sealed class ParsedImage
         {
             public Dictionary<int, byte[]>[] Tracks;
             public int TrackCount;
             public int SectorBase;
             public int SectorsPerTrack;
-            public int GranulesPerTrack;
-            public int SectorsPerGranule;
-            public int EntrySize;
+            public int CylinderCount;
+            public int PhysicalSides;
+            public int AllocationSides;
             public int DirectoryTrack;
-            public bool Is13;
+            public Layout Layout;
             public Dictionary<int, byte[]> Entries;
         }
 
@@ -76,8 +99,12 @@ namespace NyaFsAncientFs
         private readonly int TrackCount;
         private readonly int SectorBase;
         private readonly int GranulesPerTrack;
+        private readonly int GranulesPerLump;
         private readonly int SectorsPerGranule;
-        private readonly bool Is13;
+        private readonly int PhysicalSides;
+        private readonly int AllocationSides;
+        private readonly int CylinderCount;
+        private readonly Layout L;
         private readonly int DirectoryTrack;
         private readonly Dictionary<int, byte[]> EntriesByLocator =
             new Dictionary<int, byte[]>();
@@ -96,12 +123,16 @@ namespace NyaFsAncientFs
             Tracks = Image.Tracks;
             TrackCount = Image.TrackCount;
             SectorBase = Image.SectorBase;
-            GranulesPerTrack = Image.GranulesPerTrack;
-            SectorsPerGranule = Image.SectorsPerGranule;
-            Is13 = Image.Is13;
+            L = Image.Layout;
+            GranulesPerTrack = L.GranulesPerTrack;
+            GranulesPerLump = L.GranulesPerLump;
+            SectorsPerGranule = L.SectorsPerGranule;
+            PhysicalSides = Image.PhysicalSides;
+            AllocationSides = Image.AllocationSides;
+            CylinderCount = Image.CylinderCount;
             DirectoryTrack = Image.DirectoryTrack;
             EntriesByLocator = Image.Entries;
-            VolumeBytes = (long)TrackCount * Image.SectorsPerTrack * SectorSize;
+            VolumeBytes = (long)CylinderCount * PhysicalSides * Image.SectorsPerTrack * SectorSize;
 
             Root = new Node
             {
@@ -113,10 +144,10 @@ namespace NyaFsAncientFs
 
             foreach (var Pair in EntriesByLocator)
             {
-                if (!IsPrimaryEntry(Pair.Value, Image.EntrySize))
+                if (!IsPrimaryEntry(Pair.Value, L.EntrySize))
                     continue;
 
-                var File = BuildFile(Pair.Value, Pair.Key, Image.EntrySize);
+                var File = BuildFile(Pair.Value, Pair.Key);
                 if (File == null)
                     continue;
 
@@ -132,7 +163,7 @@ namespace NyaFsAncientFs
                 });
             }
 
-            if (Is13)
+            if (L.Variant != Variant.LsDos)
                 AddSystemFiles();
         }
 
@@ -143,44 +174,45 @@ namespace NyaFsAncientFs
             if (!TryReadImage(Data, out var Image))
                 return false;
 
-            if (Image.Is13)
+            if (Image.Layout.Variant == Variant.LsDos)
             {
-                // TRSDOS 1.3 keeps its system files in the HIT table instead
-                // of the directory, so there may be no entries at all. A
-                // disk with user entries must agree with at least one HIT
-                // hash (or have an unused HIT, as some copiers write it).
-                int Primaries = 0;
-                int Matches = 0;
-                var Hit = Image.Tracks[Image.DirectoryTrack][Image.SectorBase + HitSector];
                 foreach (var Pair in Image.Entries)
                 {
-                    if (!IsPrimaryEntry(Pair.Value, Image.EntrySize))
+                    if (!IsPrimaryEntry(Pair.Value, Image.Layout.EntrySize))
                         continue;
-                    Primaries++;
-                    if (Hit[Pair.Key] == HashEntryName(Pair.Value))
-                        Matches++;
+                    string Name = DecodeField(Pair.Value, 5, 8);
+                    string Extension = DecodeField(Pair.Value, 13, 3);
+                    string FullName = Extension.Length == 0 ? Name : Name + "." + Extension;
+                    if (String.Equals(FullName, "BOOT.SYS", StringComparison.Ordinal) ||
+                        String.Equals(FullName, "DIR.SYS", StringComparison.Ordinal))
+                        return true;
                 }
-                if (Primaries > 0 && Matches == 0)
-                {
-                    for (int I = 0; I < 0xE0; I++)
-                        if (Hit[I] != 0)
-                            return false;
-                }
-                return true;
+                return false;
             }
 
+            // TRSDOS 1.3 and 2.7 keep their system files in the HIT table, so
+            // there may be no directory entries at all. A disk with entries
+            // must agree with at least one HIT hash (or have an unused HIT,
+            // as some copiers write it).
+            int Primaries = 0;
+            int Matches = 0;
+            var Hit = Image.Tracks[Image.DirectoryTrack * Image.PhysicalSides][Image.SectorBase + HitSector];
             foreach (var Pair in Image.Entries)
             {
-                if (!IsPrimaryEntry(Pair.Value, Image.EntrySize))
+                if (!IsPrimaryEntry(Pair.Value, Image.Layout.EntrySize))
                     continue;
-                string Name = DecodeField(Pair.Value, 5, 8);
-                string Extension = DecodeField(Pair.Value, 13, 3);
-                string FullName = Extension.Length == 0 ? Name : Name + "." + Extension;
-                if (String.Equals(FullName, "BOOT.SYS", StringComparison.Ordinal) ||
-                    String.Equals(FullName, "DIR.SYS", StringComparison.Ordinal))
-                    return true;
+                Primaries++;
+                if (Hit[Pair.Key] == HashEntryName(Pair.Value))
+                    Matches++;
             }
-            return false;
+
+            if (Primaries > 0 && Matches == 0)
+            {
+                for (int I = 0; I < (Image.Layout.LinearHit ? 128 : 0xE0); I++)
+                    if (Hit[I] != 0)
+                        return false;
+            }
+            return true;
         }
 
         public byte[] Read(string Path)
@@ -222,95 +254,7 @@ namespace NyaFsAncientFs
             return true;
         }
 
-        private void AddSystemFiles()
-        {
-            // TRSDOS 1.3 has no directory entries for SYS0..SYS14: their
-            // extents live in the HIT sector at 0xE0, one pair per file.
-            if (!Tracks[DirectoryTrack].TryGetValue(SectorBase + HitSector, out var Hit))
-                return;
-
-            int DirectoryStart = DirectoryTrack * GranulesPerTrack;
-            var Starts = new List<(int Index, int Start, int Count)>();
-            for (int Index = 0; Index < 15; Index++)
-            {
-                int GranuleByte = Hit[0xE0 + Index * 2];
-                int Cylinder = Hit[0xE0 + Index * 2 + 1];
-                if ((GranuleByte == 0xFF) && (Cylinder == 0xFF))
-                    continue;
-
-                int Count = GranuleByte & 0x1F;
-                int Offset = (GranuleByte >> 5) & 0x07;
-                if ((Count == 0) || (Offset >= GranulesPerTrack) || (Cylinder >= TrackCount))
-                    continue;
-
-                int Start = Cylinder * GranulesPerTrack + Offset;
-                if ((Start >= DirectoryStart) && (Start < DirectoryStart + GranulesPerTrack))
-                    continue;
-                Starts.Add((Index, Start, Count));
-            }
-
-            // A system file runs until the next system file or the directory
-            // starts, whichever comes first (as TRSDOS itself treats them).
-            var Boundaries = new List<int> { DirectoryStart };
-            foreach (var Start in Starts)
-                Boundaries.Add(Start.Start);
-
-            var Used = new HashSet<int>();
-            foreach (var File in Files.Values)
-                foreach (var Extent in File.Extents)
-                {
-                    int Linear = Extent.Cylinder * GranulesPerTrack + Extent.GranuleOffset;
-                    for (int Granule = 0; Granule < Extent.GranuleCount; Granule++)
-                        Used.Add(Linear + Granule);
-                }
-
-            foreach (var Start in Starts)
-            {
-                int End = Start.Start + Start.Count;
-                foreach (int Boundary in Boundaries)
-                    if ((Boundary > Start.Start) && (Boundary < End))
-                        End = Boundary;
-                if (End <= Start.Start)
-                    continue;
-
-                bool Overlaps = false;
-                for (int Granule = Start.Start; Granule < End; Granule++)
-                    if (Used.Contains(Granule))
-                        Overlaps = true;
-                if (Overlaps)
-                    continue;
-
-                string Name = "SYS" + Start.Index + ".SYS";
-                if (Files.ContainsKey(Name))
-                    continue;
-
-                var File = new FileEntry
-                {
-                    Name = Name,
-                    Path = Name,
-                    Size = (uint)((End - Start.Start) * SectorsPerGranule * SectorSize),
-                    Mode = 0x124u,
-                    Raw = Array.Empty<byte>(),
-                    Extents = new List<Extent>
-                    {
-                        new Extent(Start.Start / GranulesPerTrack,
-                            Start.Start % GranulesPerTrack, End - Start.Start)
-                    }
-                };
-                Files[Name] = File;
-                Root.Children.Add(new Node
-                {
-                    Name = File.Name,
-                    Path = File.Path,
-                    Type = FilesystemItemType.File,
-                    Size = File.Size,
-                    Mode = File.Mode,
-                    File = File
-                });
-            }
-        }
-
-        private FileEntry BuildFile(byte[] Entry, int Locator, int EntrySize)
+        private FileEntry BuildFile(byte[] Entry, int Locator)
         {
             var Name = DecodeField(Entry, 5, 8);
             var Extension = DecodeField(Entry, 13, 3);
@@ -339,14 +283,16 @@ namespace NyaFsAncientFs
 
             foreach (var Extent in File.Extents)
             {
-                int Linear = Extent.Cylinder * GranulesPerTrack + Extent.GranuleOffset;
+                int Linear = Extent.Cylinder * GranulesPerLump + Extent.GranuleOffset;
                 for (int Granule = 0; (Granule < Extent.GranuleCount) && (Written < Result.Length);
                      Granule++)
                 {
                     int Index = Linear + Granule;
-                    int Track = Index / GranulesPerTrack;
-                    int GranuleInTrack = Index % GranulesPerTrack;
-                    if (Track >= TrackCount)
+                    int Cylinder = Index / GranulesPerLump;
+                    int LumpGranule = Index % GranulesPerLump;
+                    int Side = LumpGranule / GranulesPerTrack;
+                    int GranuleInTrack = LumpGranule % GranulesPerTrack;
+                    if (Cylinder >= CylinderCount)
                         break;
 
                     int FirstSector = GranuleInTrack * SectorsPerGranule;
@@ -354,7 +300,7 @@ namespace NyaFsAncientFs
                          (SectorOffset < SectorsPerGranule) && (Written < Result.Length);
                          SectorOffset++)
                     {
-                        var Data = ReadSector(Track, FirstSector + SectorOffset);
+                        var Data = ReadSector(Cylinder, Side, FirstSector + SectorOffset);
                         if (Data == null)
                             continue;
 
@@ -370,9 +316,9 @@ namespace NyaFsAncientFs
         private List<Extent> ReadExtents(byte[] Entry, int Locator)
         {
             var Result = new List<Extent>();
-            if (Is13)
+            if (!L.HasChain)
             {
-                for (int Index = 0; Index < 13; Index++)
+                for (int Index = 0; Index < L.ExtentsPerEntry; Index++)
                 {
                     int Offset = 22 + Index * 2;
                     int Cylinder = Entry[Offset];
@@ -380,8 +326,8 @@ namespace NyaFsAncientFs
                     if (Cylinder == 0xFF)
                         break;
 
-                    int Count = Info & 0x1F;
-                    if (Count == 0)
+                    int Count = (Info & 0x1F) + L.CountBasis;
+                    if (Count <= 0)
                         continue;
                     Result.Add(new Extent(Cylinder, (Info >> 5) & 0x07, Count));
                 }
@@ -393,9 +339,7 @@ namespace NyaFsAncientFs
             int CurrentLocator = Locator;
             while ((Current != null) && Visited.Add(CurrentLocator))
             {
-                bool Extended = (Current[0] & 0x80) != 0;
-                int Limit = Extended ? 4 : 5;
-                for (int Index = 0; Index < Limit; Index++)
+                for (int Index = 0; Index < L.ExtentsPerEntry; Index++)
                 {
                     int Offset = 22 + Index * 2;
                     int Cylinder = Current[Offset];
@@ -404,7 +348,7 @@ namespace NyaFsAncientFs
                         break;
 
                     Result.Add(new Extent(Cylinder, (Info >> 5) & 0x07,
-                        (Info & 0x1F) + 1));
+                        (Info & 0x1F) + L.CountBasis));
                 }
 
                 if (Current[30] != 0xFE)
@@ -424,12 +368,9 @@ namespace NyaFsAncientFs
             int EofOffset = Entry[3];
             int Size = SectorCount * SectorSize + EofOffset;
 
-            if (Is13)
-                return (uint)(Size > 0 ? Size : 0);
-
-            // The 2.3 family counts a partly filled last sector in the
+            // Only the 2.3 family counts a partly filled last sector in the
             // sector count; byte 3 holds the bytes used in that sector.
-            if (EofOffset > 0)
+            if ((L.Variant == Variant.LsDos) && (EofOffset > 0))
                 Size -= SectorSize;
             return (uint)(Size > 0 ? Size : 0);
         }
@@ -454,8 +395,9 @@ namespace NyaFsAncientFs
             return (First != ' ') && (First != '\0');
         }
 
-        private byte[] ReadSector(int Track, int Sector)
+        private byte[] ReadSector(int Cylinder, int Side, int Sector)
         {
+            int Track = Cylinder * PhysicalSides + Side;
             if ((Track < 0) || (Track >= TrackCount))
                 return null;
             return Tracks[Track].TryGetValue(Sector + SectorBase, out var Data) ? Data : null;
@@ -465,19 +407,23 @@ namespace NyaFsAncientFs
         {
             Image = null;
 
-            if (!TryReadTracks(Data, out var Tracks, out int TrackCount,
-                    out int SectorBase, out int SectorsPerTrack))
+            if (!TryReadTracks(Data, out var Tracks, out int TrackCount, out int CylinderCount,
+                    out int PhysicalSides, out int SectorBase, out int SectorsPerTrack))
                 return false;
 
-            var Candidates = new List<int>();
-            byte[] Boot = null;
-            if (Tracks[0].TryGetValue(SectorBase, out var BootSector))
+            byte[] Boot = Tracks[0].TryGetValue(SectorBase, out var BootSector)
+                ? BootSector : null;
+            int Named = -1;
+            if (Boot != null)
             {
-                Boot = BootSector;
-                int Named = SectorBase == 0 ? Boot[2] : Boot[1];
-                if ((Named >= 0) && (Named < TrackCount))
-                    Candidates.Add(Named);
+                Named = SectorBase == 0 ? Boot[2] : Boot[1];
+                if ((Named < 0) || (Named > 100))
+                    Named = -1;
             }
+
+            var Candidates = new List<int>();
+            if (Named >= 0)
+                Candidates.Add(Named);
             if ((SectorsPerTrack == 18) && !Candidates.Contains(20))
                 Candidates.Add(20);
             if (!Candidates.Contains(17))
@@ -485,39 +431,52 @@ namespace NyaFsAncientFs
 
             foreach (int DirectoryTrack in Candidates)
             {
-                if (!Tracks[DirectoryTrack].TryGetValue(SectorBase, out var Gat) ||
-                    !Tracks[DirectoryTrack].TryGetValue(SectorBase + HitSector, out var Hit))
+                if (DirectoryTrack >= CylinderCount)
+                    continue;
+                int DirectoryTrackIndex = DirectoryTrack * PhysicalSides;
+                if (!Tracks[DirectoryTrackIndex].TryGetValue(SectorBase, out var Gat) ||
+                    !Tracks[DirectoryTrackIndex].TryGetValue(SectorBase + HitSector, out var Hit))
                     continue;
 
-                if (!DetectVariant(Gat, SectorsPerTrack, SectorBase,
-                        out bool Is13, out int GranulesPerTrack, out int SectorsPerGranule,
-                        out int EntrySize))
-                    continue;
-
-                if (Is13)
+                int AllocationSides = 1;
+                if (SectorBase == 0)
                 {
-                    // TRSDOS 1.3's boot sector starts with FE <dir track>,
-                    // the boot granule is allocated, the directory fills its
-                    // cylinder and the system-file table ends with FFFF.
-                    if ((Boot == null) || (Boot[0] != 0xFE) || (Boot[1] != DirectoryTrack))
-                        continue;
-                    if ((Gat[0] & 0x01) == 0)
-                        continue;
-                    if (Gat[DirectoryTrack] != ((1 << GranulesPerTrack) - 1))
-                        continue;
-                    if ((Hit[0xFE] != 0xFF) || (Hit[0xFF] != 0xFF))
-                        continue;
-                }
-                else
-                {
-                    int Reported = Gat[GatCylinderCountOffset] + 35;
-                    if ((Reported < 35) || (Reported > 96))
-                        continue;
+                    AllocationSides = (Gat[0xCD] & 0x20) != 0 ? 2 : 1;
+                    if (AllocationSides > PhysicalSides)
+                        AllocationSides = 1;
                 }
 
-                var Entries = ReadDirectoryEntries(Tracks[DirectoryTrack], SectorBase,
-                    SectorsPerTrack, EntrySize, Is13, out int Primaries);
-                if ((Primaries < 2) && !Is13)
+                var Layouts = CandidateLayouts(SectorBase, SectorsPerTrack, Gat,
+                    AllocationSides, CylinderCount);
+                Layout Best = null;
+                Dictionary<int, byte[]> BestEntries = null;
+                int BestScore = -1;
+
+                foreach (var Layout in Layouts)
+                {
+                    if (!CheckLayout(Layout, Boot, Gat, DirectoryTrack, CylinderCount))
+                        continue;
+
+                    var Entries = ReadDirectoryEntries(Tracks[DirectoryTrackIndex], SectorBase,
+                        SectorsPerTrack, Layout, out int Primaries);
+                    int Matches = CountHashMatches(Entries, Layout, Hit);
+                    int Score = Matches * 10 + Primaries;
+                    // Prefer the side count that the disk's own flags name,
+                    // and the directory cylinder named by the boot sector.
+                    if ((SectorBase == 0) &&
+                        (((Gat[0xCD] & 0x20) != 0) == (AllocationSides == 2)))
+                        Score++;
+                    if (DirectoryTrack == Named)
+                        Score++;
+                    if (Score > BestScore)
+                    {
+                        Best = Layout;
+                        BestEntries = Entries;
+                        BestScore = Score;
+                    }
+                }
+
+                if (Best == null)
                     continue;
 
                 Image = new ParsedImage
@@ -526,12 +485,12 @@ namespace NyaFsAncientFs
                     TrackCount = TrackCount,
                     SectorBase = SectorBase,
                     SectorsPerTrack = SectorsPerTrack,
-                    GranulesPerTrack = GranulesPerTrack,
-                    SectorsPerGranule = SectorsPerGranule,
-                    EntrySize = EntrySize,
+                    CylinderCount = CylinderCount,
+                    PhysicalSides = PhysicalSides,
+                    AllocationSides = AllocationSides,
                     DirectoryTrack = DirectoryTrack,
-                    Is13 = Is13,
-                    Entries = Entries
+                    Layout = Best,
+                    Entries = BestEntries
                 };
                 return true;
             }
@@ -539,103 +498,134 @@ namespace NyaFsAncientFs
             return false;
         }
 
-        private static bool DetectVariant(byte[] Gat, int SectorsPerTrack, int SectorBase,
-            out bool Is13, out int GranulesPerTrack, out int SectorsPerGranule, out int EntrySize)
+        private static List<Layout> CandidateLayouts(int SectorBase, int SectorsPerTrack,
+            byte[] Gat, int AllocationSides, int CylinderCount)
         {
-            Is13 = false;
-            GranulesPerTrack = 0;
-            SectorsPerGranule = 0;
-            EntrySize = 0;
+            var Result = new List<Layout>();
 
-            int Granules23 = SectorsPerTrack == 18 ? 3 : SectorsPerTrack == 10 ? 2 : 0;
-            int Granules13 = SectorsPerTrack == 18 ? 6 : SectorsPerTrack == 10 ? 5 : 0;
-            if ((Granules23 == 0) || (Granules13 == 0))
-                return false;
-
-            int Mask23 = (0xFF << Granules23) & 0xFF;
-            int Mask13 = (0xFF << Granules13) & 0xFF;
-            bool HighSet = true;
-            bool HighClear = true;
-            for (int Cylinder = 0; Cylinder < 40; Cylinder++)
+            if (SectorBase == 0)
             {
-                if ((Gat[Cylinder] & Mask23) != Mask23)
-                    HighSet = false;
-                if ((Gat[Cylinder] & Mask13) != 0)
-                    HighClear = false;
+                int Granules = SectorsPerTrack == 18 ? 3 : SectorsPerTrack == 10 ? 2 : 0;
+                if (Granules == 0)
+                    return Result;
+                int GranulesPerLump = Granules * AllocationSides;
+                int Mask = (0xFF << GranulesPerLump) & 0xFF;
+                if (!HighBitsMatch(Gat, Mask, true, CylinderCount))
+                    return Result;
+
+                Result.Add(new Layout
+                {
+                    Variant = Variant.LsDos,
+                    EntrySize = 32,
+                    GranulesPerTrack = Granules,
+                    GranulesPerLump = GranulesPerLump,
+                    SectorsPerGranule = SectorsPerTrack / Granules,
+                    AllocationSides = AllocationSides,
+                    ExtentsPerEntry = 5,
+                    CountBasis = 1,
+                    HasChain = true,
+                    LinearHit = false,
+                    SystemTableOffset = 0,
+                    SystemFileCount = 0,
+                    SystemUsesSectorCounts = false
+                });
+                return Result;
             }
 
-            if (SectorBase == 1)
+            if (AllocationSides != 1)
+                return Result;
+
+            int Granules27 = SectorsPerTrack == 18 ? 6 : SectorsPerTrack == 10 ? 5 : 0;
+            if (Granules27 == 0)
+                return Result;
+            int Mask27 = (0xFF << Granules27) & 0xFF;
+            if (!HighBitsMatch(Gat, Mask27, false, CylinderCount))
+                return Result;
+
+            int SectorsPerGranule = SectorsPerTrack / Granules27;
+            Result.Add(new Layout
             {
-                if (!HighClear)
+                Variant = Variant.TrsDos13,
+                EntrySize = 48,
+                GranulesPerTrack = Granules27,
+                GranulesPerLump = Granules27,
+                SectorsPerGranule = SectorsPerGranule,
+                AllocationSides = 1,
+                ExtentsPerEntry = 13,
+                CountBasis = 0,
+                HasChain = false,
+                LinearHit = true,
+                SystemTableOffset = 0xE0,
+                SystemFileCount = 15,
+                SystemUsesSectorCounts = false
+            });
+            Result.Add(new Layout
+            {
+                Variant = Variant.TrsDos27,
+                EntrySize = 32,
+                GranulesPerTrack = Granules27,
+                GranulesPerLump = Granules27,
+                SectorsPerGranule = SectorsPerGranule,
+                AllocationSides = 1,
+                ExtentsPerEntry = 5,
+                CountBasis = 0,
+                HasChain = true,
+                LinearHit = true,
+                SystemTableOffset = 0xD0,
+                SystemFileCount = 24,
+                SystemUsesSectorCounts = true
+            });
+            return Result;
+        }
+
+        private static bool HighBitsMatch(byte[] Gat, int Mask, bool Set, int CylinderCount)
+        {
+            for (int Cylinder = 0; Cylinder < CylinderCount; Cylinder++)
+            {
+                bool Matches = Set
+                    ? (Gat[Cylinder] & Mask) == Mask
+                    : (Gat[Cylinder] & Mask) == 0;
+                if (!Matches)
                     return false;
-                Is13 = true;
-                GranulesPerTrack = Granules13;
-                SectorsPerGranule = SectorsPerTrack / Granules13;
-                EntrySize = 48;
-                return true;
             }
-
-            if (!HighSet)
-                return false;
-            Is13 = false;
-            GranulesPerTrack = Granules23;
-            SectorsPerGranule = SectorsPerTrack / Granules23;
-            EntrySize = 32;
             return true;
         }
 
-        private static bool TryReadTracks(byte[] Data,
-            out Dictionary<int, byte[]>[] Tracks, out int TrackCount,
-            out int SectorBase, out int SectorsPerTrack)
+        private static bool CheckLayout(Layout Layout, byte[] Boot, byte[] Gat,
+            int DirectoryTrack, int CylinderCount)
         {
-            Tracks = null;
-            TrackCount = 0;
-            SectorBase = 0;
-            SectorsPerTrack = 0;
-
-            if ((Data == null) || (Data.Length < HeaderSize + TrackHeaderSize))
+            int Full = (1 << Layout.GranulesPerLump) - 1;
+            if ((Gat[0] & 0x01) == 0)
+                return false;
+            if ((Gat[DirectoryTrack] & Full) != Full)
                 return false;
 
-            TrackCount = Data[1];
-            int TrackLength = ReadLe16(Data, 2);
-            if ((TrackCount <= 0) || (TrackCount > 100) ||
-                (TrackLength < TrackHeaderSize + SectorSize))
-                return false;
-            if (Data.Length < HeaderSize + (long)TrackCount * TrackLength)
-                return false;
-
-            Tracks = new Dictionary<int, byte[]>[TrackCount];
-            for (int Track = 0; Track < TrackCount; Track++)
+            if (Layout.Variant == Variant.LsDos)
             {
-                Tracks[Track] = ReadTrack(Data, HeaderSize + Track * TrackLength, TrackLength);
-                if (Tracks[Track].Count == 0)
+                int Reported = Gat[GatCylinderCountOffset] + 35;
+                if ((Reported < CylinderCount) || (Reported > 96))
+                    return false;
+                return true;
+            }
+
+            if (Layout.Variant == Variant.TrsDos13)
+            {
+                if ((Boot == null) || (Boot[0] != 0xFE) || (Boot[1] != DirectoryTrack))
                     return false;
             }
 
-            // TRSDOS 1.3 records 1-based sector numbers; the 2.3 family uses
-            // zero-based numbers.
-            if (Tracks[0].ContainsKey(0))
-                SectorBase = 0;
-            else if (Tracks[0].ContainsKey(1))
-                SectorBase = 1;
-            else
-                return false;
-
-            int MaxSector = 0;
-            foreach (int Sector in Tracks[0].Keys)
-                if (Sector > MaxSector)
-                    MaxSector = Sector;
-            SectorsPerTrack = MaxSector - SectorBase + 1;
-            return (SectorsPerTrack == 10) || (SectorsPerTrack == 18);
+            // Both 1.3 and 2.7 keep a system-file table in the HIT, ending in
+            // an FF FF slot at the table's last position.
+            return true;
         }
 
         private static Dictionary<int, byte[]> ReadDirectoryEntries(
             Dictionary<int, byte[]> Track, int SectorBase, int SectorsPerTrack,
-            int EntrySize, bool Is13, out int Primaries)
+            Layout Layout, out int Primaries)
         {
             var Entries = new Dictionary<int, byte[]>();
             Primaries = 0;
-            int PerSector = SectorSize / EntrySize;
+            int PerSector = SectorSize / Layout.EntrySize;
 
             for (int Sector = 2; Sector < SectorsPerTrack; Sector++)
             {
@@ -644,22 +634,101 @@ namespace NyaFsAncientFs
 
                 for (int Index = 0; Index < PerSector; Index++)
                 {
-                    int Offset = Index * EntrySize;
-                    if (Offset + EntrySize > Data.Length)
+                    int Offset = Index * Layout.EntrySize;
+                    if (Offset + Layout.EntrySize > Data.Length)
                         break;
-                    var Entry = new byte[EntrySize];
-                    Array.Copy(Data, Offset, Entry, 0, EntrySize);
-                    // TRSDOS 1.3's HIT is indexed by the linear slot (five
-                    // entries per sector); the 2.3 family uses the DEC.
-                    int Key = Is13
+                    var Entry = new byte[Layout.EntrySize];
+                    Array.Copy(Data, Offset, Entry, 0, Layout.EntrySize);
+                    // 1.3 and 2.7 index the HIT by the linear slot; the 2.3
+                    // family uses the DEC.
+                    int Key = Layout.LinearHit
                         ? (Sector - 2) * PerSector + Index
                         : (Index << 5) | (Sector - 2);
                     Entries[Key] = Entry;
-                    if (IsPrimaryEntry(Entry, EntrySize))
+                    if (IsPrimaryEntry(Entry, Layout.EntrySize))
                         Primaries++;
                 }
             }
             return Entries;
+        }
+
+        private static int CountHashMatches(Dictionary<int, byte[]> Entries, Layout Layout, byte[] Hit)
+        {
+            int Matches = 0;
+            foreach (var Pair in Entries)
+            {
+                if (!IsPrimaryEntry(Pair.Value, Layout.EntrySize))
+                    continue;
+                if (Hit[Pair.Key] == HashEntryName(Pair.Value))
+                    Matches++;
+            }
+            return Matches;
+        }
+
+        private static bool TryReadTracks(byte[] Data,
+            out Dictionary<int, byte[]>[] Tracks, out int TrackCount,
+            out int CylinderCount, out int PhysicalSides,
+            out int SectorBase, out int SectorsPerTrack)
+        {
+            Tracks = null;
+            TrackCount = 0;
+            CylinderCount = 0;
+            PhysicalSides = 1;
+            SectorBase = 0;
+            SectorsPerTrack = 0;
+
+            if ((Data == null) || (Data.Length < HeaderSize + TrackHeaderSize))
+                return false;
+
+            CylinderCount = Data[1];
+            PhysicalSides = (Data[4] & 0x10) != 0 ? 1 : 2;
+            TrackCount = CylinderCount * PhysicalSides;
+            int TrackLength = ReadLe16(Data, 2);
+            if ((CylinderCount <= 0) || (CylinderCount > 100) || (TrackCount > 255) ||
+                (TrackLength < TrackHeaderSize + SectorSize))
+                return false;
+
+            // Some images are trimmed by a track or two at the end, which the
+            // reference tools tolerate; read what is present and leave the
+            // rest empty.
+            int PresentTracks = (int)Math.Min(TrackCount,
+                (Data.Length - HeaderSize) / TrackLength);
+            if (PresentTracks <= 0)
+                return false;
+
+            Tracks = new Dictionary<int, byte[]>[TrackCount];
+            for (int Track = 0; Track < TrackCount; Track++)
+                Tracks[Track] = Track < PresentTracks
+                    ? ReadTrack(Data, HeaderSize + Track * TrackLength, TrackLength)
+                    : new Dictionary<int, byte[]>();
+
+            // TRSDOS 2.7DD's single-density boot track holds no 256-byte
+            // sectors, so probe the first track that does.
+            Dictionary<int, byte[]> Probe = null;
+            for (int Track = 0; Track < TrackCount; Track++)
+                if (Tracks[Track].Count > 0)
+                {
+                    Probe = Tracks[Track];
+                    break;
+                }
+            if (Probe == null)
+                return false;
+
+            // TRSDOS 1.3 and 2.7 record 1-based sector numbers; the 2.3
+            // family uses zero-based numbers.
+            if (Probe.ContainsKey(0))
+                SectorBase = 0;
+            else if (Probe.ContainsKey(1))
+                SectorBase = 1;
+            else
+                return false;
+
+            int MaxSector = 0;
+            foreach (int Sector in Probe.Keys)
+                if (Sector > MaxSector)
+                    MaxSector = Sector;
+            SectorsPerTrack = MaxSector - SectorBase + 1;
+            return (SectorsPerTrack == 10) || (SectorsPerTrack == 18);
         }
 
         private static Dictionary<int, byte[]> ReadTrack(byte[] Data, int TrackBase, int TrackLength)
@@ -728,6 +797,112 @@ namespace NyaFsAncientFs
             var Name = new byte[11];
             Array.Copy(Entry, 5, Name, 0, 11);
             return HashName(Name);
+        }
+
+        private void AddSystemFiles()
+        {
+            // TRSDOS 1.3 and 2.7 have no directory entries for their system
+            // files: the HIT sector holds one two-byte slot per file.
+            if (!Tracks[DirectoryTrack * PhysicalSides].TryGetValue(SectorBase + HitSector, out var Hit))
+                return;
+
+            int DirectoryStart = DirectoryTrack * GranulesPerLump;
+            var Starts = new List<(int Index, int Start, int Count, int Sectors)>();
+            for (int Index = 0; Index < L.SystemFileCount; Index++)
+            {
+                int Offset = L.SystemTableOffset + Index * 2;
+                int GranuleByte = Hit[Offset];
+                int Cylinder = Hit[Offset + 1];
+                if ((GranuleByte == 0xFF) && (Cylinder == 0xFF))
+                    continue;
+
+                int Count;
+                int Sectors = 0;
+                if (L.SystemUsesSectorCounts)
+                {
+                    Sectors = GranuleByte & 0x1F;
+                    if ((Cylinder == 0xFF) || (Sectors == 0))
+                        continue;
+                    Count = (Sectors + SectorsPerGranule - 1) / SectorsPerGranule;
+                }
+                else
+                {
+                    Count = GranuleByte & 0x1F;
+                    if (Count == 0)
+                        continue;
+                }
+
+                int GranuleOffset = (GranuleByte >> 5) & 0x07;
+                if ((GranuleOffset >= GranulesPerLump) || (Cylinder >= CylinderCount))
+                    continue;
+
+                int Start = Cylinder * GranulesPerLump + GranuleOffset;
+                if ((Start >= DirectoryStart) && (Start < DirectoryStart + GranulesPerLump))
+                    continue;
+                Starts.Add((Index, Start, Count, Sectors));
+            }
+
+            var Boundaries = new List<int> { DirectoryStart };
+            foreach (var Start in Starts)
+                Boundaries.Add(Start.Start);
+
+            var Used = new HashSet<int>();
+            foreach (var File in Files.Values)
+                foreach (var Extent in File.Extents)
+                {
+                    int Linear = Extent.Cylinder * GranulesPerLump + Extent.GranuleOffset;
+                    for (int Granule = 0; Granule < Extent.GranuleCount; Granule++)
+                        Used.Add(Linear + Granule);
+                }
+
+            foreach (var Start in Starts)
+            {
+                int End = Start.Start + Start.Count;
+                foreach (int Boundary in Boundaries)
+                    if ((Boundary > Start.Start) && (Boundary < End))
+                        End = Boundary;
+                if (End <= Start.Start)
+                    continue;
+
+                bool Overlaps = false;
+                for (int Granule = Start.Start; Granule < End; Granule++)
+                    if (Used.Contains(Granule))
+                        Overlaps = true;
+                if (Overlaps)
+                    continue;
+
+                int Sectors = (End - Start.Start) * SectorsPerGranule;
+                if (L.SystemUsesSectorCounts && (Start.Sectors > 0))
+                    Sectors = Math.Min(Sectors, Start.Sectors);
+
+                string Name = "SYS" + Start.Index + ".SYS";
+                if (Files.ContainsKey(Name))
+                    continue;
+
+                var File = new FileEntry
+                {
+                    Name = Name,
+                    Path = Name,
+                    Size = (uint)(Sectors * SectorSize),
+                    Mode = 0x124u,
+                    Raw = Array.Empty<byte>(),
+                    Extents = new List<Extent>
+                    {
+                        new Extent(Start.Start / GranulesPerLump,
+                            Start.Start % GranulesPerLump, End - Start.Start)
+                    }
+                };
+                Files[Name] = File;
+                Root.Children.Add(new Node
+                {
+                    Name = File.Name,
+                    Path = File.Path,
+                    Type = FilesystemItemType.File,
+                    Size = File.Size,
+                    Mode = File.Mode,
+                    File = File
+                });
+            }
         }
 
         private static string DecodeField(byte[] Data, int Offset, int Length)

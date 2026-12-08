@@ -45,10 +45,10 @@ extents, 3-sector granules and 1-based sector numbers; the 2.3 family uses
 and the boot sector only records the directory cylinder, so the result is a
 data disk, not a bootable system disk.
 
-The reader also decodes single-sided NEWDOS/80 (single density), DOSPLUS 3.5,
-DOSPLUS IV and MultiDOS 1.5/2.10 disks through the same 2.3-family code.
-TRSDOS 2.7/2.8, double-sided images (including double-sided NEWDOS/80),
-NEWDOS/80 double-density lumps and HDV hard disks are not supported.
+The reader also decodes NEWDOS/80 (single and double density, single and
+double sided, via its PDRIVE lumps), TRSDOS 2.7DD/2.8, DOSPLUS 3.5/IV,
+MultiDOS 1.5/2.10 and double-sided LDOS/LS-DOS images. TRSDOS 2.7SD and HDV
+hard disks are not supported.
 
 ## Tandy CoCo Disk BASIC
 

@@ -18,30 +18,36 @@ store fresh.dmk ramfs trsdos
 | --- | --- | --- | --- | --- | --- |
 | TRSDOS 2.3/6, LDOS 5, LS-DOS 6 | 0-based, 10 (SD) or 18 (DD) | 5 (SD) or 6 (DD) sectors | 32 bytes, 4 extents + FXDE | cylinder 17 or 20, whole cylinder | DEC-indexed |
 | TRSDOS 1.3 | 1-based, 10 (SD) or 18 (DD) | 2 (SD) or 3 (DD) sectors | 48 bytes, 13 extents | cylinder 17, whole cylinder | slot-indexed, system-file table at `0xE0` |
+| TRSDOS 2.7DD/2.8 | 1-based, 10 (SD) or 18 (DD) | 2 (SD) or 3 (DD) sectors | 32 bytes, 5 extents + FXDE | cylinder 17, whole cylinder | slot-indexed, system-file table at `0xD0` |
+| NEWDOS/80 | 0-based, 10 or 18 per side | 5 sectors | 32 bytes, 4 extents + FXDE | PDRIVE lump, `DDGA` granules | DEC-indexed |
 
 The directory cylinder is read from the boot sector (byte 2 for the 2.3
-family, byte 1 for 1.3) with a fallback to 17/20. Sector 0 of the directory
-holds the granule allocation table, sector 1 the hash index table and the
-remaining sectors the directory entries. The GAT's unused high bits identify
-the layout (set for the 2.3 family, clear for 1.3), and the HIT is checked
-against the one-byte name hash.
+family, byte 1 for 1.3/2.7) with a fallback to 17/20. Sector 0 of the
+directory holds the granule allocation table, sector 1 the hash index table
+and the remaining sectors the directory entries. The GAT's unused high bits
+identify the layout (set for the 2.3 family, clear for 1.3/2.7), and the HIT
+is checked against the one-byte name hash.
 
-The same 2.3-family reader also decodes NEWDOS/80 (single density),
-DOSPLUS 3.5 and DOSPLUS IV, and MultiDOS 1.5/2.10: their directory and
-extent layout is TRSDOS 2.3's or LDOS's, and the reader has been checked
-byte-for-byte against real disks of all of them.
+The same 2.3-family code also decodes DOSPLUS 3.5/IV and MultiDOS 1.5/2.10,
+whose directory and extent layout is TRSDOS 2.3's or LDOS's. NEWDOS/80 gets
+its own reader: its PDRIVE table describes `SPT` (both sides), `GPL` granules
+per lump and the directory lump, so a lump can span both sides and need not
+line up with a track.
 
 Reader features:
 
 - exact sizes: the 2.3 family counts a partly filled last sector in the
-  sector count (byte 3 is the EOF offset); TRSDOS 1.3 keeps only full sectors
+  sector count (byte 3 is the EOF offset); 1.3/2.7 keep only full sectors
   there;
-- extents of the 2.3 family can cross cylinders and continue through FXDE
-  entries (`90` attribute, previous locator, `FE`+locator link); 1.3 has 13
-  extents and no continuation entries;
-- TRSDOS 1.3 system files `SYS0.SYS`..`SYS14.SYS` come from the HIT sector's
-  system-file table and are clipped at the next system file's start, as the
-  DOS treats them;
+- extents can cross lumps/cylinders and continue through FXDE entries (`90`
+  attribute, previous locator, `FE`+locator link); 1.3 has 13 extents and no
+  continuation entries;
+- TRSDOS 1.3 and 2.7 system files `SYS0.SYS`.. come from the HIT sector's
+  system-file table (granules for 1.3, sectors for 2.7) and are clipped at the
+  next system file's start, as the DOS treats them;
+- double-sided images: the DMK header gives the physical sides, and the DOS's
+  own flags/PDRIVE give the allocation sides (LS-DOS can use one side of a
+  two-sided image);
 - read-only files when the protection level is READ or higher;
 - flat namespace.
 
@@ -95,12 +101,9 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 
 ## Limitations
 
-- single-sided, 10- or 18-sector, 256-byte DMK images only; double-sided
-  images (including double-sided NEWDOS/80) are not read;
-- TRSDOS 2.7/2.8 (1-based sectors with 32-byte entries and their own system
-  file table) is not supported;
-- NEWDOS/80 double-density disks use NEWDOS/80's five-sector lumps and are
-  not supported (single-density NEWDOS/80 is);
+- 10- or 18-sector, 256-byte DMK images; mixed-density boot tracks are
+  supported for reading (TRSDOS 2.7DD and NEWDOS/80);
+- TRSDOS 2.7SD is not validated (2.7DD and 2.8 are);
 - hard disks (HDV) are not supported;
 - writers exist only for the LS-DOS 6 and TRSDOS 1.3 rule sets; writing
   NEWDOS/80, DOSPLUS or MultiDOS with their own flags/GAT is not implemented;
@@ -111,16 +114,19 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 ## Verification
 
 - `trs80-tool` (`lkesteloot/trs80`, MIT) is the reference decoder: the reader
-  extracts every file byte-for-byte identically from the TRSDOS 1.3 Model III
-  template, TRSDOS 2.3 Model I, LDOS 5.3.1 Model I/III and TRSDOS 6.2.1
-  Model 4 templates, including the 15 synthesized `SYS*.SYS` files of the
-  1.3 system disk;
-- real NEWDOS/80 v2.0 and v2.5 (single density), DOSPLUS 3.5 (single and
-  double density), DOSPLUS IV 1.0 and MultiDOS 1.5/2.10 system disks from
-  David Keil's TRS-80 DOS archive extract byte-for-byte identically too
-  (35, 36, 38, 83, 24, 12 and 49 files respectively);
+  extracts every file byte-for-byte identically from the TRSDOS 1.3 Model III,
+  TRSDOS 2.3 Model I, TRSDOS 2.7DD, LDOS 5.3.1 Model I/III and TRSDOS 6.2.1
+  Model 4 templates, including the synthesized `SYS*.SYS` files of the 1.3 and
+  2.7 system disks;
+- real NEWDOS/80 v2.0/v2.5 (single density, 35/36 files), NEWDOS/80 v2.0
+  double-sided (33 files), NEWDOS/80 80-track mixed-density (36 files),
+  DOSPLUS 3.5 (38/83 files), DOSPLUS IV (24) and MultiDOS 1.5/2.10 (12/49)
+  system disks from David Keil's TRS-80 DOS archive extract byte-for-byte
+  identically;
+- double-sided LDOS 5.3 and LS-DOS 6.3.1 images (including an LS-DOS image
+  that uses only one side of two) extract byte-for-byte identically;
 - disks written by both writers pass `trs80-tool info/check/dir/extract`;
   `disk add` can add a file to them, which this reader then sees;
-- `TrsDosTests` covers the real 1.3, single-density 2.3 and the
-  NEWDOS/80/DOSPLUS/MultiDOS variants, both writers, the 128/80-entry and
+- `TrsDosTests` covers the real 1.3, 2.3, 2.7, NEWDOS/80, DOSPLUS and MultiDOS
+  disks, double-sided images, both writers, the 128/80-entry and
   116/233-granule limits, empty and read-only files, and the pipeline.

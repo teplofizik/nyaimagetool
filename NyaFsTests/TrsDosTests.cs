@@ -324,6 +324,97 @@ namespace NyaFsTests
         }
 
         [Theory]
+        [InlineData("trsdos-2.7dd-percom.dmk",
+            "2427c06f47af1da05d78255fb319ecfcb1386eea505c800b071b076788b92bf5")]
+        [InlineData("trsdos-2.7dd-rs.dmk",
+            "cc4bed55fe7745b0af606867a6aae04470bc26a52a6d56966550f4f587a859bb")]
+        public void TrsDos_Read27DD(string Name, string Sys0Hash)
+        {
+            var Path = Sample(Name);
+            if (Path == null)
+                return;
+
+            var Reader = new TrsDosReader(File.ReadAllBytes(Path));
+            Assert.Equal(29, Reader.ReadDir("/").Length);
+            Assert.Equal(768, Reader.Read("/ULC").Length);
+            Assert.Equal(5632, Reader.Read("/BASIC.CMD").Length);
+            Assert.Equal(3840, Reader.Read("/SYS0.SYS").Length);
+            Assert.Equal(1792, Reader.Read("/SYS23.SYS").Length);
+            Assert.Equal("8acfcdb2f992f6b3408ea5c7d50d6f84a4e847d824ddb4b4dd50c89be7767afa",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/ULC"))).ToLowerInvariant());
+            Assert.Equal("eeb402f51cea7e4c6b16587c0e6dd2f2890cc1e560dd9c01a0f43c2f88bf79e8",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/BASIC.CMD"))).ToLowerInvariant());
+            Assert.Equal(Sys0Hash,
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/SYS0.SYS"))).ToLowerInvariant());
+        }
+
+        [Fact]
+        public void TrsDos_ReadDoubleSidedLsdos()
+        {
+            var Path = Sample("lsdos-6.3.1-model4.dmk");
+            if (Path == null)
+                return;
+
+            var Reader = new TrsDosReader(File.ReadAllBytes(Path));
+            Assert.Equal(42, Reader.ReadDir("/").Length);
+            Assert.Equal(4096, Reader.Read("/BOOT.SYS").Length);
+            Assert.Equal("801da1ae58ea54dfe236042a4b219af691184ec4b592c3a2fe7729308593c58d",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/BOOT.SYS"))).ToLowerInvariant());
+        }
+
+        [Fact]
+        public void TrsDos_ReadDoubleSidedLdos()
+        {
+            var Path = Sample("ldos-5.3-ds.dmk");
+            if (Path == null)
+                return;
+
+            var Reader = new TrsDosReader(File.ReadAllBytes(Path));
+            Assert.Equal(4, Reader.ReadDir("/").Length);
+            Assert.Equal(9000, Reader.Read("/DS2.BIN").Length);
+            Assert.Equal("bf76d9252257e711d12ff7ddc865cad442b78ff320abcfe1604727028d950cc5",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/DS2.BIN"))).ToLowerInvariant());
+        }
+
+        [Theory]
+        [InlineData("newdos80-m1.dmk", 35, "BOOT.SYS", 1280,
+            "558368bf628479c62e94c1b9e3afdd2cc863b67a19ebc4a75139d7f23f9ed322")]
+        [InlineData("newdos80-m3-ds.dmk", 33, "BOOT.SYS", 1280,
+            "ef187bfd0e976c36e09f8f3c3ce27f7da860175e21d3839f9810830573f6edfb")]
+        [InlineData("newdos80-80t-ds.dmk", 36, "DOS0387.TXT", 14170,
+            "c0721065a4ac1f7d03d5ebc94d49780c4f071abd8d7e036e6179dc17a33ccf6f")]
+        public void Newdos80_ReadVariants(string Name, int Count, string FileName,
+            int Size, string Hash)
+        {
+            var Path = Sample(Name);
+            if (Path == null)
+                return;
+
+            Assert.True(Newdos80Reader.TryRead(File.ReadAllBytes(Path), out var Reader));
+            Assert.Equal(Count, Reader.ReadDir("/").Length);
+
+            var Data = Reader.Read("/" + FileName);
+            Assert.NotNull(Data);
+            Assert.Equal(Size, Data.Length);
+            Assert.Equal(Hash, Convert.ToHexString(SHA256.HashData(Data)).ToLowerInvariant());
+        }
+
+        [Fact]
+        public void Newdos80_DoesNotClaimOtherFormats()
+        {
+            foreach (var Name in new[]
+            {
+                "sample2.dmk", "trsdos-1.3-model3.dmk", "trsdos-2.7dd-rs.dmk"
+            })
+            {
+                var Path = Sample(Name);
+                if (Path == null)
+                    continue;
+                Assert.False(Newdos80Reader.TryRead(File.ReadAllBytes(Path), out _));
+            }
+        }
+
+        [Theory]
         [InlineData("newdos80-m1.dmk", 35, "BOOT.SYS", 1280,
             "558368bf628479c62e94c1b9e3afdd2cc863b67a19ebc4a75139d7f23f9ed322")]
         [InlineData("dosplus35a.dmk", 38, "BOOT.SYS", 1280,

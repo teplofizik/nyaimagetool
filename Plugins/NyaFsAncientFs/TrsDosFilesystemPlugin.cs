@@ -34,10 +34,14 @@ namespace NyaFsAncientFs
         };
 
         public override bool DetectFilesystem(ImageData Image) =>
+            Newdos80Reader.TryDetect(Image.Raw, Image.SourceName) ||
             TrsDosReader.TryDetect(Image.Raw, Image.SourceName);
 
         public override NyaFs.ImageFormat.Elements.Fs.Reader.Reader GetFilesystemReader(byte[] Data)
         {
+            if (Newdos80Reader.TryRead(Data, out var Newdos))
+                return new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Unknown, Newdos, Newdos.VolumeBytes);
+
             var Reader = new TrsDosReader(Data);
             return new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Unknown, Reader, Reader.VolumeBytes);
         }
