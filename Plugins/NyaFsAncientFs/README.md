@@ -43,10 +43,12 @@ extents, 3-sector granules and 1-based sector numbers; the 2.3 family uses
 `store`, for a TRSDOS 1.3 data disk (80 entries, 3-sector granules);
 `layout: "newdos80"` builds a 40-cylinder, single-sided, 18-sector NEWDOS/80
 data disk (5-sector granules, 2 granules per lump, directory at lump 17, 144
-entries, PDRIVE table in cylinder 0 sector 2). The `name` and `date` options
-set the disk label. System entries are regenerated and the boot sector only
-records the directory location, so the result is a data disk, not a bootable
-system disk.
+entries, PDRIVE table in cylinder 0 sector 2); `layout: "dosplus"` builds a
+40-cylinder, single-sided, 18-sector DOSPLUS 3.5 data disk (6-sector granules,
+3 per cylinder, GAT version 0x35, lockout table 0xF8, 128 entries). The `name`
+and `date` options set the disk label. System entries are regenerated and the
+boot sector only records the directory location, so the result is a data disk,
+not a bootable system disk.
 
 The reader also decodes NEWDOS/80 (single and double density, single and
 double sided, via its PDRIVE lumps), TRSDOS 2.7DD/2.8, DOSPLUS 3.5/IV,
