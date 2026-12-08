@@ -191,6 +191,69 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Newdos80_WriterRoundTrip()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("HELLO.TXT", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("Hello NEWDOS/80!\n")));
+            Fs.Fs.Root.Items.Add(new FsFile("BIG.BIN", 0, 0, 0x1A4, Pattern(40000)));
+            Fs.Fs.Root.Items.Add(new FsFile("EMPTY.DAT", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new FsFile("RO.TXT", 0, 0, 0x124,
+                Encoding.ASCII.GetBytes("read only\n")));
+            Fs.Fs.Root.Items.Add(new FsFile("SIX.BIN", 0, 0, 0x1A4, Pattern(1536)));
+
+            var Writer = new Newdos80Writer();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(16 + 40 * 0x1900, Image.Length);
+            Assert.Equal(40, Image[1]);
+            Assert.Equal(0x1900, Image[2] | (Image[3] << 8));
+            Assert.Equal(0x10, Image[4]);
+
+            var Pdrive = ReadSector(Image, 0, 2);
+            Assert.NotNull(Pdrive);
+            Assert.Equal(17, Pdrive[0]); // directory lump
+            Assert.Equal(72, Pdrive[1]); // lumps
+            Assert.Equal(40, Pdrive[3]); // tracks
+            Assert.Equal(18, Pdrive[4]); // sectors per track
+            Assert.Equal(2, Pdrive[5]); // granules per lump
+            Assert.Equal(17, Pdrive[8]);
+            Assert.Equal(4, Pdrive[9]); // directory granules
+
+            var Boot = ReadSector(Image, 0, 0);
+            Assert.NotNull(Boot);
+            Assert.Equal(0x00, Boot[0]);
+            Assert.Equal(0xFE, Boot[1]);
+            Assert.Equal(17, Boot[2]); // directory lump
+
+            var Gat = ReadSector(Image, 9, 8); // lump 17, sector 170
+            Assert.NotNull(Gat);
+            Assert.Equal(0x82, Gat[0xCB]);
+            Assert.Equal("NYAIMAGE", Encoding.ASCII.GetString(Gat, 0xD0, 8).TrimEnd());
+
+            var Hit = ReadSector(Image, 9, 9);
+            Assert.NotNull(Hit);
+            Assert.Equal(10, Hit[0x1F]); // 20 directory sectors
+            Assert.Equal(0xA2, Hit[0]);
+            Assert.Equal(0xC4, Hit[1]);
+
+            Assert.True(Newdos80Reader.TryRead(Image, out var Reader));
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(7, Root.Length); // five files plus BOOT.SYS and DIR.SYS
+            Assert.Equal("Hello NEWDOS/80!\n", Encoding.ASCII.GetString(Reader.Read("/HELLO.TXT")));
+            Assert.Equal(40000, Reader.Read("/BIG.BIN").Length);
+            Assert.Equal(Pattern(40000), Reader.Read("/BIG.BIN"));
+            Assert.Equal(0, Reader.Read("/EMPTY.DAT").Length);
+            Assert.Equal(10, Reader.Read("/RO.TXT").Length);
+            Assert.Equal(0x124u, Reader.ReadDir("/").First(E => E.ShortName == "RO.TXT").Mode);
+            Assert.Equal(Pattern(1536), Reader.Read("/SIX.BIN"));
+            Assert.Equal(1280, Reader.Read("/BOOT.SYS").Length);
+            Assert.Equal(5120, Reader.Read("/DIR.SYS").Length);
+        }
+
+        [Fact]
         public void TrsDos_WriterRebuildsRealLsDosDataDisk()
         {
             var Path = Sample("sample0.dmk");

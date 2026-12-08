@@ -40,10 +40,13 @@ extents, 3-sector granules and 1-based sector numbers; the 2.3 family uses
 
 `store` rebuilds a fresh LS-DOS 6.3 data disk (128 entries) by default. Set
 `layout: "1.3"` in the build options, or `set ramfs trsdos.layout 1.3` before
-`store`, for a TRSDOS 1.3 data disk (80 entries, 3-sector granules). The
-`name` and `date` options set the disk label. System entries are regenerated
-and the boot sector only records the directory cylinder, so the result is a
-data disk, not a bootable system disk.
+`store`, for a TRSDOS 1.3 data disk (80 entries, 3-sector granules);
+`layout: "newdos80"` builds a 40-cylinder, single-sided, 18-sector NEWDOS/80
+data disk (5-sector granules, 2 granules per lump, directory at lump 17, 144
+entries, PDRIVE table in cylinder 0 sector 2). The `name` and `date` options
+set the disk label. System entries are regenerated and the boot sector only
+records the directory location, so the result is a data disk, not a bootable
+system disk.
 
 The reader also decodes NEWDOS/80 (single and double density, single and
 double sided, via its PDRIVE lumps), TRSDOS 2.7DD/2.8, DOSPLUS 3.5/IV,

@@ -1,7 +1,7 @@
 # TRS-80 TRSDOS family (external plugin, read/write)
 
 `NyaFsAncientFs` reads the TRS-80 TRSDOS family on DMK images and writes
-fresh TRSDOS 1.3 and LS-DOS 6 data disks:
+fresh TRSDOS 1.3, LS-DOS 6 and NEWDOS/80 data disks:
 
 ```text
 load "CHURCH DATA.dmk"
@@ -81,7 +81,7 @@ extent before accepting the partition. Writing HDV images is not implemented.
 
 ## Writer
 
-Two layouts are available through the `layout` option:
+Three layouts are available through the `layout` option:
 
 - `lsdos` (default): a fresh 40-cylinder LS-DOS 6.3 data disk. 18
   double-density sectors, six-sector granules (three per cylinder), GAT/HIT
@@ -91,19 +91,25 @@ Two layouts are available through the `layout` option:
 - `1.3`: a fresh 40-cylinder TRSDOS 1.3 data disk. Sectors numbered 1-18,
   three-sector granules (six per cylinder), GAT/HIT and 80 directory entries
   in cylinder 17, 13 extents per entry, 233 data granules (178 944 bytes).
+- `newdos80`: a fresh 40-cylinder, single-sided, 18-sector NEWDOS/80 data
+  disk. Five-sector granules, two granules per lump (a lump is ten sectors),
+  the PDRIVE table in cylinder 0 sector 2 (`SPT=18`, `GPL=2`, `DDSL=17`,
+  `DDGA=4`), the directory at lump 17 (drive sector 170), GAT/HIT plus 18
+  entry sectors (144 entries), 72 lumps / 144 data granules, GAT version
+  `0x82`, the lockout table mirrored at `0x60`, and the 24-bit NEWDOS/80
+  size rule.
 
-Both writers emit a DMK with the IDAM pointer table, `A1` sync bytes and
-valid IDAM/data CRCs, write exact sizes and blank passwords, map unreadable
+The writers emit a DMK with the IDAM pointer table, `A1` sync bytes and valid
+IDAM/data CRCs, write exact sizes and blank passwords, map unreadable
 (read-only) modes to protection level READ, regenerate the system entries
-(`BOOT.SYS`/`DIR.SYS` for LS-DOS, none for 1.3) and record only the directory
-cylinder in the boot sector: the result is a data disk, not a bootable system
-disk.
+(`BOOT.SYS`/`DIR.SYS`; none for 1.3) and record only the directory location in
+the boot sector: the result is a data disk, not a bootable system disk.
 
 Options (set in the layout `options:` or with `set ramfs trsdos.<name>`):
 
 | option | values | default |
 | --- | --- | --- |
-| `layout` | `lsdos`, `1.3` | `lsdos` |
+| `layout` | `lsdos`, `1.3`, `newdos80` | `lsdos` |
 | `name` | up to 8 letters/digits | `NYAIMAGE` |
 | `date` | `MM/DD/YY` | `01/01/80` |
 
@@ -134,8 +140,8 @@ Without `set`, `store` uses the LS-DOS 6 layout.
 - TRSDOS 2.7SD is not validated (2.7DD and 2.8 are);
 - HDV hard disks are read-only; DBLBIT (two physical cylinders per logical one)
   is not supported;
-- writers exist only for the LS-DOS 6 and TRSDOS 1.3 rule sets; writing
-  NEWDOS/80, DOSPLUS or MultiDOS with their own flags/GAT is not implemented;
+- writers exist for LS-DOS 6, TRSDOS 1.3 and NEWDOS/80; writing DOSPLUS,
+  MultiDOS or HDV images is not implemented;
 - the 1.3 writer emits data disks (no SYS0..SYS14 system files); the reader
   exposes the system files of a real 1.3 disk;
 - file dates and passwords are not written.
@@ -168,10 +174,15 @@ Without `set`, `store` uses the LS-DOS 6 layout.
   byte-for-byte identically to `trs80-tool`. The committed
   `newdos80.hdv` fixture is the first 12 cylinders of `newdos25` head 0 (with
   the PDRIVE slot and GAT filler adjusted) and passes `trs80-tool check`;
-- disks written by both writers pass `trs80-tool info/check/dir/extract`;
-  `disk add` can add a file to them, which this reader then sees;
+- disks written by the LS-DOS and TRSDOS 1.3 writers pass
+  `trs80-tool info/check/dir/extract`; `disk add` can add a file to them,
+  which this reader then sees;
+- disks written by the NEWDOS/80 writer pass `trs80-tool info/check` with the
+  expected PDRIVE (`SPT=18`, `GPL=2`, `DDSL=17`, `DDGA=4`), rebuild the 11 user
+  files of a real NEWDOS/80 disk byte-for-byte, and accept a file added by
+  `trs80-tool disk add`, which this reader then sees;
 - `TrsDosTests` covers the real 1.3, 2.3, 2.7, NEWDOS/80, DOSPLUS and MultiDOS
-  disks, double-sided images, both writers, the 128/80-entry and
+  disks, double-sided images, all three writers, the 128/80/144-entry and
   116/233-granule limits, empty and read-only files, and the pipeline;
 - `HdvTests` covers the HDV plugin, single- and multi-head partitions,
   head-split partitions, the linear-volume mapping and the pipeline;
