@@ -19,7 +19,7 @@ Reads the standard 40-track, 18-sector, 256-byte TRS-80 Model 4 CP/M layout:
 DMK track headers/IDAMs are unpacked into a CP/M sector image (2 reserved
 tracks, 2 KiB blocks, 128 directory entries, skew 2).
 
-## TRS-80 DMK (TRSDOS 2.3 family / LS-DOS)
+## TRS-80 DMK (TRSDOS family / LS-DOS)
 
 ```text
 load "CHURCH DATA.dmk"
@@ -29,19 +29,22 @@ export out/
 store fresh.dmk ramfs trsdos
 ```
 
-Reads TRSDOS 2.3, TRSDOS 6, LDOS 5 and LS-DOS 6 disks: the directory cylinder
-is read from the boot sector (normally 20, falling back to 17), sector 0 holds
-the granule allocation table, sector 1 the hash index table and sectors 2-17
-the 128 directory entries. Data is allocated in six-sector granules (three per
-cylinder), sizes come from the sector count and EOF offset, and FXDE
-continuation entries are followed. `BOOT.SYS` and `DIR.SYS` are exposed like
-ordinary files.
+Reads TRSDOS 1.3, TRSDOS 2.3, TRSDOS 6, LDOS 5 and LS-DOS 6 disks. The
+directory cylinder comes from the boot sector (normally 17 or 20), sector 0
+holds the granule allocation table, sector 1 the hash index table and the rest
+of the cylinder the directory. TRSDOS 1.3 uses 48-byte entries with 13
+extents, 3-sector granules and 1-based sector numbers; the 2.3 family uses
+32-byte entries with four extents plus FXDE continuation entries and 5-sector
+(SD) or 6-sector (DD) granules. `BOOT.SYS`/`DIR.SYS` and TRSDOS 1.3's
+`SYS0.SYS`..`SYS14.SYS` system files are exposed like ordinary files.
 
-`store` rebuilds a fresh 40-cylinder LS-DOS 6.3 data disk with the GAT, HIT,
-128 entries, per-cylinder extents and FXDEs. `BOOT.SYS`/`DIR.SYS` are
-regenerated; the boot sector only records the directory cylinder, so the
-result is a data disk, not a bootable system disk. TRSDOS 1.3 (48-byte
-entries, three-sector granules, 1-based sector numbers) is not supported.
+`store` rebuilds a fresh LS-DOS 6.3 data disk (128 entries) by default. Set
+`layout: "1.3"` in the build options, or `set ramfs trsdos.layout 1.3` before
+`store`, for a TRSDOS 1.3 data disk (80 entries, 3-sector granules). The
+`name` and `date` options set the disk label. System entries are regenerated
+and the boot sector only records the directory cylinder, so the result is a
+data disk, not a bootable system disk. NEWDOS/80, DOSPLUS and TRSDOS 2.7/2.8
+are not supported.
 
 ## Tandy CoCo Disk BASIC
 

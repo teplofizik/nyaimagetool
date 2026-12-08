@@ -1,21 +1,37 @@
 using NyaFs.ImageFormat;
 using NyaFs.ImageFormat.Elements.Fs.Reader;
 using NyaFs.ImageFormat.Plugins.Base;
+using System;
 
 namespace NyaFsAncientFs
 {
-    /// <summary>TRS-80 TRSDOS 2.3/LS-DOS 6 image inside a DMK container.</summary>
+    /// <summary>TRS-80 TRSDOS/LS-DOS image inside a DMK container.</summary>
     public class TrsDosFilesystemPlugin : FilesystemPlugin
     {
         public TrsDosFilesystemPlugin() : base("fs.trsdos", "trsdos", true, true, false)
         {
         }
 
+        // Prefer TRSDOS over the generic DMK/CP/M detector: a TRSDOS 1.3
+        // image can also look like a CP/M directory to the heuristic.
+        public override int Priority => 10;
+
         public override string DisplayName => "TRS-80 TRSDOS/LS-DOS (DMK)";
 
         public override string[] Aliases => new[] { "ldos", "lsdos", "trs80-trsdos" };
 
         public override string[] Extensions => new[] { "dmk" };
+
+        public override FilesystemOption[] Options => new[]
+        {
+            new FilesystemOption("layout", FilesystemOptionType.Enum, "lsdos",
+                "Disk layout: LS-DOS 6 (40 cylinders, 128 entries) or TRSDOS 1.3 (40 cylinders, 80 entries)",
+                new[] { "lsdos", "1.3" }),
+            new FilesystemOption("name", FilesystemOptionType.String, "NYAIMAGE",
+                "Disk name (up to 8 letters and digits)"),
+            new FilesystemOption("date", FilesystemOptionType.String, "01/01/80",
+                "Disk date (MM/DD/YY)")
+        };
 
         public override bool DetectFilesystem(ImageData Image) =>
             TrsDosReader.TryDetect(Image.Raw, Image.SourceName);
@@ -27,6 +43,14 @@ namespace NyaFsAncientFs
         }
 
         public override NyaFs.ImageFormat.Elements.Fs.Writer.Writer GetFilesystemWriter(
-            NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs) => new TrsDosWriter();
+            NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs)
+        {
+            string Layout = Fs.GetFilesystemOption("trsdos", "layout", "lsdos") ?? "lsdos";
+            if (String.Equals(Layout, "1.3", StringComparison.OrdinalIgnoreCase))
+                return new TrsDos13Writer();
+            if (String.Equals(Layout, "lsdos", StringComparison.OrdinalIgnoreCase))
+                return new TrsDosWriter();
+            throw new InvalidOperationException("Unknown TRSDOS layout '" + Layout + "'");
+        }
     }
 }

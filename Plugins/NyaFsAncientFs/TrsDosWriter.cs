@@ -68,6 +68,8 @@ namespace NyaFsAncientFs
         }
 
         private byte[] FsData;
+        private string DiskName = "NYAIMAGE";
+        private string DiskDate = "01/01/80";
 
         public override bool HasRawStreamData => FsData != null;
         public override byte[] RawStream => FsData;
@@ -80,6 +82,11 @@ namespace NyaFsAncientFs
             if (!TryPlan(Fs, out var Items))
                 throw new InvalidOperationException(
                     "TRSDOS supports a flat 8.3 directory, 128 entries and 116 data granules");
+
+            DiskName = SanitizeGatText(
+                Fs.GetFilesystemOption("trsdos", "name", "NYAIMAGE") ?? "NYAIMAGE", 8, true);
+            DiskDate = SanitizeGatText(
+                Fs.GetFilesystemOption("trsdos", "date", "01/01/80") ?? "01/01/80", 8, false);
 
             var Raw = new byte[(long)Tracks * SectorsPerTrack * SectorSize];
             WriteBootStub(Raw);
@@ -343,13 +350,8 @@ namespace NyaFsAncientFs
             Directory[0xCE] = 0xE0;
             Directory[0xCF] = 0x42; // blank master password hash
 
-            string Name = "NYAIMAGE";
-            string Date = "01/01/80";
-            for (int I = 0; I < 8; I++)
-            {
-                Directory[0xD0 + I] = (byte)(I < Name.Length ? Name[I] : ' ');
-                Directory[0xD8 + I] = (byte)(I < Date.Length ? Date[I] : ' ');
-            }
+            Array.Copy(Encoding.ASCII.GetBytes(DiskName), 0, Directory, 0xD0, 8);
+            Array.Copy(Encoding.ASCII.GetBytes(DiskDate), 0, Directory, 0xD8, 8);
         }
 
         private static void WriteSystemEntries(byte[] Directory)
@@ -519,6 +521,26 @@ namespace NyaFsAncientFs
                 char C = Field[I];
                 Chars[I] = ((C >= 'A') && (C <= 'Z')) || ((C >= '0') && (C <= '9')) ||
                     (C == '_') || (C == '-') || (C == '$') ? C : '_';
+            }
+            return new string(Chars);
+        }
+
+        private static string SanitizeGatText(string Text, int Length, bool LettersOnly)
+        {
+            var Chars = new char[Length];
+            string Upper = (Text ?? "").ToUpperInvariant();
+            for (int I = 0; I < Length; I++)
+            {
+                if (I >= Upper.Length)
+                {
+                    Chars[I] = ' ';
+                    continue;
+                }
+
+                char C = Upper[I];
+                bool Valid = (C >= 'A' && C <= 'Z') || (C >= '0' && C <= '9') ||
+                    (!LettersOnly && (C == '/'));
+                Chars[I] = Valid ? C : (LettersOnly ? '_' : '0');
             }
             return new string(Chars);
         }

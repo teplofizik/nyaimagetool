@@ -283,6 +283,153 @@ namespace NyaFsTests
             Assert.Equal(4608, Reader.Read("/DIR.SYS").Length);
         }
 
+        [Fact]
+        public void TrsDos_ReadReal13SystemDisk()
+        {
+            var Path = Sample("trsdos-1.3-model3.dmk");
+            if (Path == null)
+                return;
+
+            var Reader = new TrsDosReader(File.ReadAllBytes(Path));
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(21, Root.Length);
+
+            Assert.Equal(5120, Reader.Read("/BASIC.CMD").Length);
+            Assert.Equal(40, Reader.Read("/HERZ50.BLD").Length);
+            Assert.Equal(3840, Reader.Read("/SYS0.SYS").Length);
+            Assert.Equal(768, Reader.Read("/SYS3.SYS").Length);
+            Assert.Equal(768, Reader.Read("/SYS14.SYS").Length);
+            Assert.Equal("b83ca8e9f7f5ef46a567758e1f4d973d508a43e13ac63ca39448c18c8f44ec96",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/BASIC.CMD"))).ToLowerInvariant());
+            Assert.Equal("24138396f06a1a1a263ded3acbcc36308e53f595fea61645c852ed2c7b4f2fb1",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/SYS0.SYS"))).ToLowerInvariant());
+        }
+
+        [Fact]
+        public void TrsDos_ReadSingleDensityModel1()
+        {
+            var Path = Sample("trsdos-2.3-model1.dmk");
+            if (Path == null)
+                return;
+
+            var Reader = new TrsDosReader(File.ReadAllBytes(Path));
+            Assert.Equal(21, Reader.ReadDir("/").Length);
+            Assert.Equal(1280, Reader.Read("/BOOT.SYS").Length);
+            Assert.Equal(3840, Reader.Read("/FORMAT.CMD").Length);
+            Assert.Equal(455, Reader.Read("/RS232C.BAS").Length);
+            Assert.Equal("0a5e1d1a02cd231bd8d945f3fc2a1055b4946d216b7a97f5a1370ea9ea720cad",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/BOOT.SYS"))).ToLowerInvariant());
+            Assert.Equal("46c022e60ee0941744abec8751c49e6ca4fd9c903f676a343bead8ccdb46eb4d",
+                Convert.ToHexString(SHA256.HashData(Reader.Read("/FORMAT.CMD"))).ToLowerInvariant());
+        }
+
+        [Fact]
+        public void TrsDos13_WriterRoundTrip()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("HELLO.TXT", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("Hello 1.3!\n")));
+            Fs.Fs.Root.Items.Add(new FsFile("BIG.BIN", 0, 0, 0x1A4, Pattern(4000)));
+            Fs.Fs.Root.Items.Add(new FsFile("EMPTY.DAT", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new FsFile("RO.TXT", 0, 0, 0x124, Encoding.ASCII.GetBytes("read only\n")));
+
+            var Writer = new TrsDos13Writer();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+
+            Assert.Equal(16 + 40 * 0x1900, Image.Length);
+            Assert.Equal(0x10, Image[4]);
+            Assert.Equal(1, Image[16 + 0xAF + 3]); // the first IDAM records sector 1
+
+            var Boot = ReadSector(Image, 0, 1);
+            Assert.NotNull(Boot);
+            Assert.Equal(0xFE, Boot[0]);
+            Assert.Equal(17, Boot[1]);
+
+            var Gat = ReadSector(Image, 17, 1);
+            Assert.NotNull(Gat);
+            Assert.NotEqual(0, Gat[0] & 0x01); // boot granule
+            Assert.Equal(0x3F, Gat[17]); // directory cylinder
+            Assert.Equal(0xD3, Gat[0xCD]);
+
+            var Hit = ReadSector(Image, 17, 2);
+            Assert.NotNull(Hit);
+            Assert.Equal(0xFF, Hit[0xFE]);
+            Assert.Equal(0xFF, Hit[0xFF]);
+            Assert.Equal(TrsDosReader.HashName(Bytes("HELLO   TXT")), Hit[0]);
+            Assert.Equal(TrsDosReader.HashName(Bytes("BIG     BIN")), Hit[1]);
+
+            var Reader = new TrsDosReader(Image);
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(4, Root.Length);
+            Assert.Equal(11, Reader.Read("/HELLO.TXT").Length);
+            Assert.Equal("Hello 1.3!\n", Encoding.ASCII.GetString(Reader.Read("/HELLO.TXT")));
+            Assert.Equal(4000, Reader.Read("/BIG.BIN").Length);
+            Assert.Equal(Pattern(4000), Reader.Read("/BIG.BIN"));
+            Assert.Equal(0, Reader.Read("/EMPTY.DAT").Length);
+            Assert.Equal(10, Reader.Read("/RO.TXT").Length);
+            Assert.Equal(0x124u, Reader.ReadDir("/").First(E => E.ShortName == "RO.TXT").Mode);
+        }
+
+        [Fact]
+        public void TrsDos13_WriterEmptyVolume()
+        {
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            var Writer = new TrsDos13Writer();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+
+            var Image = Writer.RawStream;
+            var Gat = ReadSector(Image, 17, 1);
+            Assert.Equal(0x01, Gat[0]);
+            Assert.Equal(0x3F, Gat[17]);
+            Assert.Empty(new TrsDosReader(Image).ReadDir("/"));
+        }
+
+        [Fact]
+        public void TrsDos13_WriterLimits()
+        {
+            var Writer = new TrsDos13Writer();
+
+            var Full = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 80; I++)
+                Full.Fs.Root.Items.Add(new FsFile("F" + I.ToString("D3"), 0, 0, 0x1A4,
+                    Array.Empty<byte>()));
+            Assert.True(Writer.CheckFilesystem(Full));
+            Writer.WriteFs(Full);
+            Assert.Equal(80, new TrsDosReader(Writer.RawStream).ReadDir("/").Length);
+
+            var Over = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            for (int I = 0; I < 81; I++)
+                Over.Fs.Root.Items.Add(new FsFile("F" + I.ToString("D3"), 0, 0, 0x1A4,
+                    Array.Empty<byte>()));
+            Assert.False(Writer.CheckFilesystem(Over));
+
+            var Capacity = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Capacity.Fs.Root.Items.Add(new FsFile("BIG.BIN", 0, 0, 0x1A4, new byte[233 * 768]));
+            Assert.True(Writer.CheckFilesystem(Capacity));
+            Writer.WriteFs(Capacity);
+            Assert.Equal(233 * 768, new TrsDosReader(Writer.RawStream).Read("/BIG.BIN").Length);
+
+            var TooBig = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            TooBig.Fs.Root.Items.Add(new FsFile("BIG.BIN", 0, 0, 0x1A4, new byte[233 * 768 + 1]));
+            Assert.False(Writer.CheckFilesystem(TooBig));
+
+            var Long = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Long.Fs.Root.Items.Add(new FsFile("TOOLONGNAME.TXT", 0, 0, 0x1A4, new byte[1]));
+            Assert.False(Writer.CheckFilesystem(Long));
+
+            var Duplicate = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Duplicate.Fs.Root.Items.Add(new FsFile("FILE.TXT", 0, 0, 0x1A4, new byte[1]));
+            Duplicate.Fs.Root.Items.Add(new FsFile("file.txt", 0, 0, 0x1A4, new byte[1]));
+            Assert.False(Writer.CheckFilesystem(Duplicate));
+
+            var Nested = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Nested.Fs.Root.Items.Add(new FsDir("SUB", 0, 0, 0x1ED));
+            Assert.False(Writer.CheckFilesystem(Nested));
+        }
+
         private static byte[] Bytes(string Text) => Encoding.ASCII.GetBytes(Text);
     }
 }

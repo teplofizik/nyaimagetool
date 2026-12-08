@@ -1,8 +1,7 @@
-# TRS-80 TRSDOS 2.3 family / LS-DOS (external plugin, read/write)
+# TRS-80 TRSDOS family (external plugin, read/write)
 
-`NyaFsAncientFs` reads and writes the TRSDOS 2.3-family filesystem
-(TRSDOS 2.3, TRSDOS 6, LDOS 5 and LS-DOS 6) on TRS-80 Model III/4 DMK
-images:
+`NyaFsAncientFs` reads the TRS-80 TRSDOS family on DMK images and writes
+fresh TRSDOS 1.3 and LS-DOS 6 data disks:
 
 ```text
 load "CHURCH DATA.dmk"
@@ -13,72 +12,99 @@ build layout.yaml fresh.dmk
 store fresh.dmk ramfs trsdos
 ```
 
-The DMK container is unpacked into a track/sector map. The directory
-cylinder is taken from byte 2 of the boot sector (normally cylinder 20; the
-reader falls back to 17): sector 0 holds the granule allocation table (GAT),
-sector 1 the hash index table (HIT), and sectors 2-17 the 128 directory
-entries of eight 32-byte records each. Data is allocated in granules of six
-sectors (three per cylinder).
+## Layouts
 
-## Reader support
+| DOS | sectors | granule | entries | directory | HIT |
+| --- | --- | --- | --- | --- | --- |
+| TRSDOS 2.3/6, LDOS 5, LS-DOS 6 | 0-based, 10 (SD) or 18 (DD) | 5 (SD) or 6 (DD) sectors | 32 bytes, 4 extents + FXDE | cylinder 17 or 20, whole cylinder | DEC-indexed |
+| TRSDOS 1.3 | 1-based, 10 (SD) or 18 (DD) | 2 (SD) or 3 (DD) sectors | 48 bytes, 13 extents | cylinder 17, whole cylinder | slot-indexed, system-file table at `0xE0` |
 
-- 32-byte TRSDOS 2.3-family directory entries, 8.3 names;
-- four extents per entry, linked through FXDE continuation entries
-  (`90` attribute, previous-entry locator in byte 1, `FE`/locator in bytes
-  30-31);
-- HIT verification: the HIT byte at an entry's locator is the one-byte hash
-  of its padded name;
-- exact sizes from the 16-bit sector count (bytes 20-21) and the EOF offset
-  (byte 3): a partly filled last sector is counted in the sector count;
+The directory cylinder is read from the boot sector (byte 2 for the 2.3
+family, byte 1 for 1.3) with a fallback to 17/20. Sector 0 of the directory
+holds the granule allocation table, sector 1 the hash index table and the
+remaining sectors the directory entries. The GAT's unused high bits identify
+the layout (set for the 2.3 family, clear for 1.3), and the HIT is checked
+against the one-byte name hash.
+
+Reader features:
+
+- exact sizes: the 2.3 family counts a partly filled last sector in the
+  sector count (byte 3 is the EOF offset); TRSDOS 1.3 keeps only full sectors
+  there;
+- extents of the 2.3 family can cross cylinders and continue through FXDE
+  entries (`90` attribute, previous locator, `FE`+locator link); 1.3 has 13
+  extents and no continuation entries;
+- TRSDOS 1.3 system files `SYS0.SYS`..`SYS14.SYS` come from the HIT sector's
+  system-file table and are clipped at the next system file's start, as the
+  DOS treats them;
 - read-only files when the protection level is READ or higher;
-- flat namespace; `BOOT.SYS` and `DIR.SYS` are ordinary directory entries.
+- flat namespace.
 
 ## Writer
 
-`TrsDosWriter` builds a fresh 40-cylinder LS-DOS 6.3 data disk:
+Two layouts are available through the `layout` option:
 
-- 40 cylinders x 18 double-density sectors x 256 bytes, wrapped in a DMK
-  container with a 16-byte header, `0x1900`-byte tracks, the usual IDAM
-  pointer table, `A1` sync bytes and valid IDAM/data CRCs;
-- granules of six sectors (three per cylinder), the GAT in sector 0, the
-  HIT in sector 1 and 16 directory sectors in cylinder 20;
-- the GAT marks the boot granule, the directory cylinder and every allocated
-  granule (unused high bits set, as LS-DOS writes them), with the lock-out
-  table available;
-- each extent stays inside one cylinder; files with more than four extents
-  use FXDE continuation entries;
-- the 128 directory entries are addressed through the sparse locator space
-  `(entry << 5) | (sector - 2)`;
-- exact sizes, blank passwords, no dates; the writer maps unreadable
-  (read-only) modes to protection level READ;
-- limits: 128 directory entries (including `BOOT.SYS` and `DIR.SYS`) and 116
-  data granules (178 176 bytes);
-- `BOOT.SYS` and `DIR.SYS` are regenerated; the boot sector only records the
-  directory cylinder, so the result is a data disk, not a bootable system
-  disk.
+- `lsdos` (default): a fresh 40-cylinder LS-DOS 6.3 data disk. 18
+  double-density sectors, six-sector granules (three per cylinder), GAT/HIT
+  and 128 directory entries in cylinder 20, locators in the sparse
+  `(entry << 5) | (sector - 2)` space, extents kept inside one cylinder and
+  FXDEs for files over four extents; 116 data granules (178 176 bytes).
+- `1.3`: a fresh 40-cylinder TRSDOS 1.3 data disk. Sectors numbered 1-18,
+  three-sector granules (six per cylinder), GAT/HIT and 80 directory entries
+  in cylinder 17, 13 extents per entry, 233 data granules (178 944 bytes).
+
+Both writers emit a DMK with the IDAM pointer table, `A1` sync bytes and
+valid IDAM/data CRCs, write exact sizes and blank passwords, map unreadable
+(read-only) modes to protection level READ, regenerate the system entries
+(`BOOT.SYS`/`DIR.SYS` for LS-DOS, none for 1.3) and record only the directory
+cylinder in the boot sector: the result is a data disk, not a bootable system
+disk.
+
+Options (set in the layout `options:` or with `set ramfs trsdos.<name>`):
+
+| option | values | default |
+| --- | --- | --- |
+| `layout` | `lsdos`, `1.3` | `lsdos` |
+| `name` | up to 8 letters/digits | `NYAIMAGE` |
+| `date` | `MM/DD/YY` | `01/01/80` |
+
+`build` example:
+
+```yaml
+schema: 1
+format: trsdos
+size: 256016
+options: { layout: "1.3", name: "MYDISK", date: "12/31/99" }
+content: { dir: inputs }
+```
+
+Repacking a loaded disk in the 1.3 layout:
+
+```text
+load "TRSDOS13.dmk"
+set ramfs trsdos.layout 1.3
+store fresh.dmk ramfs trsdos
+```
+
+Without `set`, `store` uses the LS-DOS 6 layout.
 
 ## Limitations
 
-- TRSDOS 1.3 (48-byte entries, three-sector granules, 1-based sector numbers)
-  is not supported;
-- single-sided, 18-sector, 256-byte DMK images only;
-- NEWDOS/80, DOSPLUS and LDOS directories larger than 16 sectors are not
-  supported;
-- file dates and passwords are not written;
-- boot code is not generated.
+- single-sided, 10- or 18-sector, 256-byte DMK images only;
+- NEWDOS/80, DOSPLUS, TRSDOS 2.7/2.8 and hard disks are not supported;
+- the 1.3 writer emits data disks (no SYS0..SYS14 system files); the reader
+  exposes the system files of a real 1.3 disk;
+- file dates and passwords are not written.
 
 ## Verification
 
-- real `sample0.dmk` / `sample1.dmk` (`CHURCH DATA`, TRS-80 Model 4
-  LS-DOS 6.3 disk): the reader extracts all 17 files byte-for-byte
-  identically to `trs80-tool` (`lkesteloot/trs80`, MIT), including
-  `CHURCH00.PM1` (2 304 bytes) and `MONEY000.KEY` (410 bytes);
-- `TrsDosTests` checks the corrected sizes, `CHURCH00.PM1` SHA-256, the
-  pipeline, the writer round-trip, a real-disk rebuild, multi-entry (FXDE)
-  files, empty and read-only files and the 128-entry / 116-granule limits;
-- disks written by `TrsDosWriter` are accepted by `trs80-tool`: `info`
-  reports LS-DOS 6.3, `check` reports no damage, `dir`/`extract` return the
-  original files byte-for-byte, and `disk add` can add a file to the written
-  image (the reader then sees it);
-- `store` of a loaded real LS-DOS disk preserves all 15 visible files
-  byte-for-byte.
+- `trs80-tool` (`lkesteloot/trs80`, MIT) is the reference decoder: the reader
+  extracts every file byte-for-byte identically from the TRSDOS 1.3 Model III
+  template, TRSDOS 2.3 Model I, LDOS 5.3.1 Model I/III and TRSDOS 6.2.1
+  Model 4 templates, including the 15 synthesized `SYS*.SYS` files of the
+  1.3 system disk;
+- disks written by both writers pass `trs80-tool info/check/dir/extract`;
+  `disk add` can add a file to them, which this reader then sees;
+- `TrsDosTests` covers the real 1.3 and single-density 2.3 disks, both
+  writers, the 128/80-entry and 116/233-granule limits, empty and read-only
+  files, and the pipeline.
