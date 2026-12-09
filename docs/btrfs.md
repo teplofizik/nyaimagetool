@@ -1,13 +1,12 @@
 # Btrfs
 
-Btrfs images are read (`fs.btrfs`, alias `btrfs`). Writing is not supported: a
-Btrfs writer would have to build the chunk/root/extent trees, checksums and
-allocation groups from scratch, and vendor images do not need it (unlike
-ext/SquashFS they are rare in firmware).
+Btrfs images are read and written (`fs.btrfs`, alias `btrfs`). The writer builds
+a fresh image ("first clean snapshot") rather than editing an existing volume:
+there is no CoW history, no snapshots and no journal replay logic.
 
-## Scope
+## Reading
 
-Supported:
+Read support covers:
 
 - Single-device images with 4 KiB sectors and 4-64 KiB nodes, both checksum
   types that are common in the wild (CRC32C and SHA-256 are verified; xxHash64
@@ -26,6 +25,59 @@ Supported:
 
 Not exposed: extended attributes, Btrfs quota/verity metadata, send/receive
 streams, multi-device volume concatenation and RAID5/6.
+
+## Writing
+
+The writer emits a static single-device image with mixed data/metadata block
+groups (so `nodesize` must equal `sectorsize`, 4096), CRC32C checksums and
+NODATASUM file data (the checksum tree is empty). It writes only the primary
+superblock and has no free-space tree, no data-reloc transactions and no
+snapshots.
+
+- Layout: system chunk at 1 MiB (4 MiB), mixed chunk from 5 MiB to the end of
+  the image; the chunk tree lives in the system chunk, the fs/root/device/
+  csum/uuid/data-reloc/extent trees and the file data live in the mixed chunk.
+- Trees are packed bottom-up with 4096-byte blocks, 25-byte leaf items and
+  33-byte node pointers. Every metadata block is accounted for in the extent
+  tree with a skinny `METADATA_ITEM` and an inline `TREE_BLOCK_REF`; every data
+  extent gets an `EXTENT_ITEM` with an inline `EXTENT_DATA_REF`. The extent
+  tree is re-laid out until its own block count and levels settle.
+- Files up to 2048 bytes are stored inline; larger files use regular extents of
+  up to 128 MiB (sector-aligned, split at 128 MiB), and empty files have no
+  extent. Directories store `DIR_ITEM`/`DIR_INDEX` pairs with indexes starting
+  at 2 and a directory `i_size` of twice the sum of the name lengths (what
+  `btrfs check` expects).
+
+Supported entries: files, directories, symlinks (inline target), character and
+block devices, fifos and sockets. Names up to 255 bytes, uid/gid preserved,
+permissions in the low 12 bits. Hardlinks become separate entries (the
+universal model has no inode identity; archive hardlinks are recreated as
+regular entries).
+
+Options:
+
+- `label` — volume label, up to 255 bytes.
+- `nodesize` — tree block size; the mixed-group writer supports 4096 only.
+
+The image size comes from `Fs.FsSize` (`fs-size` / `set ramfs size`). Without a
+size the writer picks a minimum of 16 MiB plus the content and grows the image
+in memory if the metadata does not fit. Images are limited to 2 GiB (the writer
+returns a `byte[]`).
+
+```yaml
+schema: 1
+format: btrfs
+size: 32M
+options: { fs-size: 32M, label: "rootfs" }
+content: { dir: rootfs }
+```
+
+```text
+load rootfs.tar
+set ramfs size 32M
+set ramfs btrfs.label rootfs
+store rootfs.img ramfs btrfs
+```
 
 ## On-disk layout
 
@@ -91,13 +143,29 @@ content: { dir: rootfs }
 - Fixtures: `NyaFsTests/Fixtures/btrfs/btrfs-basic.img.gz`,
   `btrfs-mixed.img.gz` and `manifest.json`. Generator:
   `tools/make_btrfs_fixture.py` (Linux/WSL, root).
+- Writer tests build images in memory, read them back with the reader (files,
+  directories, inline and regular extents, empty files, symlink target, device
+  numbers, fifo, modes) and exercise the script `store` path.
+- The writer output is checked with the real tools in WSL: `btrfs check
+  --readonly` reports no errors and the images mount read-only with matching
+  SHA-256 for every file:
+  - 32 MiB image, 405 files (300 KB file, nested directories, 400-entry
+    directory): clean check and mount.
+  - 256 MiB image with a 150 MB file (two 128 MiB-capped extents): clean check,
+    mount and content match.
+  - Image built from a tar with symlink, fifo, character device 1:3 and
+    hardlink entries: clean check, mount, `readlink`/`stat` show the expected
+    targets and types.
 
 ## Limitations
 
-- Read-only.
 - One device; RAID5/6 rejected, RAID1 mirrors use the first stripe.
-- Images larger than 1 GiB are not materialized by the pipeline; the reader
-  takes a `byte[]`.
+- Reading images larger than 1 GiB is not materialized by the pipeline (the
+  reader takes a `byte[]`); writing is limited to 2 GiB.
 - Checksums are verified for CRC32C and SHA-256 only.
 - No xattrs or Btrfs-specific metadata (subvolume UUIDs, received UUIDs, qgroups,
   free-space tree) in the universal model.
+- The writer always uses mixed block groups with 4096-byte nodes, writes only
+  the primary superblock, has no free-space tree, compression, snapshots,
+  subvolumes or journal. It produces a fresh filesystem, not an edited copy of
+  an existing one; hardlinks are recreated as separate entries.

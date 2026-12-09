@@ -143,10 +143,16 @@ namespace NyaFsBtrfs
 
         public static uint Crc32c(byte[] Data, int Offset, int Count)
         {
-            uint Crc = 0xFFFFFFFF;
+            return Crc32cRaw(0xFFFFFFFF, Data, Offset, Count) ^ 0xFFFFFFFF;
+        }
+
+        /// <summary>Running CRC32C without the final xor (Btrfs name hashes).</summary>
+        public static uint Crc32cRaw(uint Seed, byte[] Data, int Offset, int Count)
+        {
+            uint Crc = Seed;
             for (int I = 0; I < Count; I++)
                 Crc = Crc32cTable[(Crc ^ Data[Offset + I]) & 0xFF] ^ (Crc >> 8);
-            return Crc ^ 0xFFFFFFFF;
+            return Crc;
         }
 
         private static uint[] BuildCrc32cTable()

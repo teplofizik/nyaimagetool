@@ -6,9 +6,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Xunit;
+using FDir = NyaFs.Filesystem.Universal.Items.Dir;
+using FFile = NyaFs.Filesystem.Universal.Items.File;
+using FLink = NyaFs.Filesystem.Universal.Items.SymLink;
 
 namespace NyaFsTests
 {
@@ -203,7 +207,7 @@ namespace NyaFsTests
 
             Assert.True(Plugin.DetectFilesystem(new NyaFs.ImageFormat.ImageData(Data)));
             Assert.True(Plugin.SupportRead);
-            Assert.False(Plugin.SupportWrite);
+            Assert.True(Plugin.SupportWrite);
 
             var Fs = new LinuxFilesystem();
             Plugin.GetFilesystemReader(Data).ReadToFs(Fs);
@@ -214,6 +218,174 @@ namespace NyaFsTests
             var Small = FindFile(Fs.Fs.Root, "small.txt");
             Assert.NotNull(Small);
             Assert.Equal("small file", System.Text.Encoding.ASCII.GetString(Small.Content));
+        }
+
+        private static LinuxFilesystem WriterTree()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.User = 0;
+            Fs.Fs.Root.Group = 0;
+            Fs.Fs.Root.Items.Add(new FFile("hello.txt", 0, 0, 0x1A4,
+                System.Text.Encoding.ASCII.GetBytes("hello btrfs")));
+            Fs.Fs.Root.Items.Add(new FFile("empty.txt", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new FFile("big.bin", 0, 0, 0x1A4,
+                Enumerable.Range(0, 70000).Select(I => (byte)((I * 13 + 7) & 0xFF)).ToArray()));
+            Fs.Fs.Root.Items.Add(new FLink("link", 0, 0, 0x1FF, "hello.txt"));
+
+            var Dir = new FDir("dir", 0, 0, 0x1ED);
+            Dir.Items.Add(new FFile("dir/a.txt", 0, 0, 0x1A4,
+                System.Text.Encoding.ASCII.GetBytes("aaa")));
+            Dir.Items.Add(new FFile("dir/b.txt", 0, 0, 0x1A4,
+                System.Text.Encoding.ASCII.GetBytes("bbb")));
+            Fs.Fs.Root.Items.Add(Dir);
+
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Char("chardev", 0, 0, 0x1A4)
+            {
+                Major = 1,
+                Minor = 3
+            });
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Fifo("pipe", 0, 0, 0x1A4));
+            return Fs;
+        }
+
+        private static void VerifyWriterTree(byte[] Data)
+        {
+            Assert.True(BtrfsReader.IsBtrfs(Data));
+            var Reader = new BtrfsReader(Data);
+            Assert.True(Reader.IsComplete);
+
+            Assert.Equal("hello btrfs", System.Text.Encoding.ASCII.GetString(
+                Reader.Read("/hello.txt")));
+            Assert.Empty(Reader.Read("/empty.txt"));
+
+            var Big = Reader.Read("/big.bin");
+            Assert.NotNull(Big);
+            Assert.Equal(70000, Big.Length);
+            for (int I = 0; I < Big.Length; I++)
+                Assert.Equal((byte)((I * 13 + 7) & 0xFF), Big[I]);
+
+            Assert.Equal("aaa", System.Text.Encoding.ASCII.GetString(Reader.Read("/dir/a.txt")));
+            Assert.Equal("bbb", System.Text.Encoding.ASCII.GetString(Reader.Read("/dir/b.txt")));
+            Assert.Equal("hello.txt", Reader.ReadLink("/link"));
+
+            var Device = Reader.ReadDevice("/chardev");
+            Assert.NotNull(Device);
+            Assert.Equal(1u, Device.Major);
+            Assert.Equal(3u, Device.Minor);
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(7, Root.Length);
+            var Fifo = FindEntryByPath(Root, "/pipe");
+            Assert.NotNull(Fifo);
+            Assert.Equal(FilesystemItemType.Fifo, Fifo.NodeType);
+            Assert.Equal(FilesystemItemType.Character, FindEntryByPath(Root, "/chardev").NodeType);
+        }
+
+        private static FilesystemEntry FindEntryByPath(FilesystemEntry[] Entries, string Path)
+        {
+            foreach (var Entry in Entries)
+                if (Entry.Path == Path)
+                    return Entry;
+            return null;
+        }
+
+        [Fact]
+        public void Btrfs_WriterRoundTrip()
+        {
+            var Fs = WriterTree();
+            Fs.FsSize = 16L << 20;
+
+            var Writer = new BtrfsWriter(Fs.FsSize, "NYABTRFS", 4096);
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Data = Writer.RawStream;
+
+            Assert.Equal(16L << 20, Data.LongLength);
+            Assert.Equal(0x4D5F53665248425FUL, BitConverter.ToUInt64(Data, 0x10040));
+            Assert.Equal(4096u, BitConverter.ToUInt32(Data, 0x10094));
+            Assert.Equal(0x345UL, BitConverter.ToUInt64(Data, 0x100BC));
+            Assert.Equal("NYABTRFS", System.Text.Encoding.ASCII.GetString(Data, 0x10000 + 299, 8));
+
+            VerifyWriterTree(Data);
+        }
+
+        [Fact]
+        public void Btrfs_WriterRejects16kNodes()
+        {
+            var Fs = WriterTree();
+            Fs.FsSize = 16L << 20;
+
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new BtrfsWriter(Fs.FsSize, "BIG", 16384));
+
+            var Plugin = new BtrfsFilesystemPlugin();
+            Fs.SetFilesystemOption("btrfs", "nodesize", "16384");
+            Assert.False(Plugin.CheckFilesystem(Fs));
+        }
+
+        [Fact]
+        public void Btrfs_WriterRejectsUnsupported()
+        {
+            var LongName = WriterTree();
+            LongName.Fs.Root.Items.Add(new FFile(new string('x', 256), 0, 0, 0x1A4,
+                new byte[1]));
+            Assert.False(new BtrfsWriter(16L << 20).CheckFilesystem(LongName));
+
+            var Small = WriterTree();
+            Small.FsSize = 4L << 20;
+            Assert.False(new BtrfsWriter(Small.FsSize).CheckFilesystem(Small));
+
+            Assert.False(new BtrfsWriter(16L << 20, new string('l', 256))
+                .CheckFilesystem(WriterTree()));
+
+            var Plugin = new BtrfsFilesystemPlugin();
+            var BadNode = WriterTree();
+            BadNode.FsSize = 16L << 20;
+            BadNode.SetFilesystemOption("btrfs", "nodesize", "12345");
+            Assert.False(Plugin.CheckFilesystem(BadNode));
+        }
+
+        [Fact]
+        public void Btrfs_StoreViaPipeline()
+        {
+            var Previous = NyaFs.ImageFormat.Plugins.PluginHost.Current;
+            var Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "nyafs_btrfs_store.img");
+            try
+            {
+                var Parser = new NyaFs.Processor.Scripting.ScriptParser(
+                    new NyaFs.Processor.Scripting.ScriptBaseAll());
+                var Proc = new NyaFs.Processor.ImageProcessor(Parser, new string[0]);
+                Proc.Plugins.Load(new BtrfsFilesystemPlugin());
+
+                var Fs = WriterTree();
+                Fs.FsSize = 16L << 20;
+                Proc.SetFs(Fs);
+
+                Proc.Process(Parser.ParseScript("t", new[]
+                {
+                    "set ramfs btrfs.label PIPEBTRFS",
+                    "store \"" + Path + "\" ramfs btrfs"
+                }));
+
+                var Data = System.IO.File.ReadAllBytes(Path);
+                Assert.True(BtrfsReader.IsBtrfs(Data));
+                Assert.Equal("PIPEBTRFS", System.Text.Encoding.ASCII.GetString(
+                    Data, 0x10000 + 299, 9));
+
+                var Reader = new BtrfsReader(Data);
+                Assert.Equal("hello btrfs", System.Text.Encoding.ASCII.GetString(
+                    Reader.Read("/hello.txt")));
+                Assert.Equal("bbb", System.Text.Encoding.ASCII.GetString(
+                    Reader.Read("/dir/b.txt")));
+            }
+            finally
+            {
+                NyaFs.ImageFormat.Plugins.PluginHost.SetCurrent(Previous);
+                if (System.IO.File.Exists(Path))
+                    System.IO.File.Delete(Path);
+            }
         }
 
         private static NyaFs.Filesystem.Universal.Items.File FindFile(

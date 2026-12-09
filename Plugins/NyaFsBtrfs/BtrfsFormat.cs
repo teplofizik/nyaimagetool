@@ -49,11 +49,17 @@ namespace NyaFsBtrfs
         public const byte KeyDirIndex = 96;
         public const byte KeyExtentData = 108;
         public const byte KeyRootItem = 132;
+        public const byte KeyExtentItem = 168;
+        public const byte KeyMetadataItem = 169;
+        public const byte KeyTreeBlockRef = 176;
+        public const byte KeyExtentDataRef = 178;
         public const byte KeyRootBackref = 144;
         public const byte KeyRootRef = 156;
+        public const byte KeyBlockGroupItem = 192;
         public const byte KeyDevExtent = 204;
         public const byte KeyDevItem = 216;
         public const byte KeyChunkItem = 228;
+        public const byte KeyUuidSubvol = 251;
 
         // Object ids.
         public const ulong RootTreeObjectid = 1;
@@ -62,12 +68,17 @@ namespace NyaFsBtrfs
         public const ulong DevTreeObjectid = 4;
         public const ulong FsTreeObjectid = 5;
         public const ulong RootTreeDirObjectid = 6;
+        public const ulong CsumTreeObjectid = 7;
+        public const ulong UuidTreeObjectid = 9;
+        public const ulong DataRelocTreeObjectid = ulong.MaxValue - 8;
         public const ulong FirstFreeObjectid = 256;
         public const ulong FirstChunkTreeObjectid = 256;
         public const ulong DevItemsObjectid = 1;
 
         // Incompatible flags.
+        public const ulong IncompatMixedBackref = 1UL << 0;
         public const ulong IncompatDefaultSubvol = 1UL << 1;
+        public const ulong IncompatMixedGroups = 1UL << 2;
         public const ulong IncompatCompressLzo = 1UL << 3;
         public const ulong IncompatCompressZstd = 1UL << 4;
         public const ulong IncompatBigMetadata = 1UL << 5;
@@ -102,6 +113,10 @@ namespace NyaFsBtrfs
         public const byte ExtentInline = 0;
         public const byte ExtentReg = 1;
         public const byte ExtentPrealloc = 2;
+
+        // Extent item flags.
+        public const ulong ExtentFlagData = 1;
+        public const ulong ExtentFlagTreeBlock = 2;
 
         // Directory entry file types (BTRFS_FT_*).
         public const byte FtFile = 1;
