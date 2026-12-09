@@ -18,6 +18,7 @@ namespace NyaFsAncientFs
         private const int RootInodeNumber = 1;
         private const ushort IAlloc = 0x8000;
         private const ushort ILarg = 0x1000;
+        private const int MaxIndirect = 7;
 
         private sealed class Inode
         {
@@ -206,14 +207,38 @@ namespace NyaFsAncientFs
             if ((Inode.Mode & ILarg) == 0)
                 return (Block < 8) ? Inode.Addresses[Block] : 0;
 
-            if ((Block < 0) || (Block >= 128) || (Inode.Addresses[0] == 0))
+            if (Block < 0)
                 return 0;
 
-            long Indirect = (long)Inode.Addresses[0] * BlockSize + Block * 2;
-            if ((Indirect < 0) || (Indirect + 2 > Data.Length))
+            // V6 bmap: seven indirect blocks cover logical blocks 0..1791,
+            // i_addr[7] is a double indirect block for everything above.
+            int High = Block >> 8;
+            if (High < MaxIndirect)
+            {
+                ushort Indirect = Inode.Addresses[High];
+                if (Indirect == 0)
+                    return 0;
+                return ReadPointer(Indirect, Block & 0xFF);
+            }
+
+            ushort Double = Inode.Addresses[7];
+            if (Double == 0)
                 return 0;
 
-            return Data[Indirect] | (Data[Indirect + 1] << 8);
+            int DoubleSlot = (High - MaxIndirect) & 0xFF;
+            ushort Inner = ReadPointer(Double, DoubleSlot);
+            if (Inner == 0)
+                return 0;
+
+            return ReadPointer(Inner, Block & 0xFF);
+        }
+
+        private ushort ReadPointer(int Block, int Slot)
+        {
+            long Offset = (long)Block * BlockSize + Slot * 2;
+            if ((Offset < 0) || (Offset + 2 > Data.Length))
+                return 0;
+            return (ushort)(Data[Offset] | (Data[Offset + 1] << 8));
         }
 
         private Inode ReadInode(uint Number)
