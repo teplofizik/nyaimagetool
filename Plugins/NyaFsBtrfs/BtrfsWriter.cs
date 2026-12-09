@@ -27,6 +27,9 @@ namespace NyaFsBtrfs
         private const int MaxExtent = 128 << 20;
         private const int DefaultNodeSize = 4096;
         private const long MinimumImageSize = 16L << 20;
+        private const ulong SuperblockMirror1 = 0x4000000;
+        private const ulong SuperblockMirror2 = 0x4000000000;
+        private const int SuperblockSize = 4096;
 
         private sealed class BuildItem
         {
@@ -63,6 +66,7 @@ namespace NyaFsBtrfs
             public ulong RDev;
             public FsNode Parent;
             public readonly List<FsNode> Children = new();
+            public readonly Dictionary<string, byte[]> Xattrs = new(StringComparer.Ordinal);
             public ulong Ino;
             public int Index;
         }
@@ -231,8 +235,39 @@ namespace NyaFsBtrfs
                 Group = Fs.Fs.Root.Group,
                 Mode = Fs.Fs.Root.Mode & 0xFFF
             };
+            foreach (var X in Fs.Fs.Root.Xattrs)
+                Root.Xattrs[X.Key] = X.Value;
+
+            if (!CheckXattrs(Root, ref Error))
+                return false;
 
             return CollectDir(Fs.Fs.Root, Root, ref Error);
+        }
+
+        private bool CheckXattrs(FsNode Node, ref string Error)
+        {
+            foreach (var X in Node.Xattrs)
+            {
+                int NameLength = Encoding.UTF8.GetByteCount(X.Key);
+                if ((NameLength == 0) || (NameLength > 255))
+                {
+                    Error = "Btrfs xattr name must be 1..255 bytes: " + X.Key;
+                    return false;
+                }
+
+                int ValueLength = X.Value?.Length ?? 0;
+                if (ValueLength > 65535)
+                {
+                    Error = $"Btrfs xattr '{X.Key}' value is larger than 65535 bytes";
+                    return false;
+                }
+                if (BtrfsFormat.HeaderSize + 25 + 30 + NameLength + ValueLength > NodeSize)
+                {
+                    Error = $"Btrfs xattr '{X.Key}' does not fit in a tree block";
+                    return false;
+                }
+            }
+            return true;
         }
 
         private bool CollectDir(Dir Dir, FsNode Parent, ref string Error)
@@ -266,6 +301,10 @@ namespace NyaFsBtrfs
                     Mode = Item.Mode & 0xFFF,
                     Parent = Parent
                 };
+                foreach (var X in Item.Xattrs)
+                    Node.Xattrs[X.Key] = X.Value;
+                if (!CheckXattrs(Node, ref Error))
+                    return false;
 
                 switch (Item.ItemType)
                 {
@@ -496,14 +535,21 @@ namespace NyaFsBtrfs
                 ExtentLevels = NewLevels;
             }
 
-            // Data.
-            ulong DataPointer = ExtentAddress + (ulong)ExtentBlocks * (ulong)NodeSize;
+            // Data: write each allocated extent at the address recorded for it.
+            var ContentByIno = new Dictionary<ulong, byte[]>();
             foreach (var Node in FsNodes)
+                if (!Node.IsDir && (Node.Content != null) && (Node.Content.Length > InlineLimit))
+                    ContentByIno[Node.Ino] = Node.Content;
+
+            foreach (var Extent in Extents)
             {
-                if (Node.IsDir || (Node.Content == null) || (Node.Content.Length <= InlineLimit))
+                if (!ContentByIno.TryGetValue(Extent.Ino, out var Content))
                     continue;
-                Array.Copy(Node.Content, 0, Image.Data, (long)DataPointer, Node.Content.Length);
-                DataPointer += Align((ulong)Node.Content.Length);
+                long FileOffset = (long)Extent.FileOffset;
+                long Length = Math.Min((long)Extent.Length,
+                    Content.LongLength - FileOffset);
+                if (Length > 0)
+                    Array.Copy(Content, FileOffset, Image.Data, (long)Extent.Disk, Length);
             }
 
             ulong SystemUsed = (ulong)ChunkBlocks.Count * (ulong)NodeSize;
@@ -651,6 +697,7 @@ namespace NyaFsBtrfs
                 InodeItem(2 * RootDirSize, 0, ModeOf(Root), Root.User, Root.Group, 0, 0)));
             Items.Add(new BuildItem(Root.Ino, BtrfsFormat.KeyInodeRef, Root.Ino,
                 InodeRef(0, "..")));
+            AddXattrItems(Items, Root.Ino, Root.Xattrs);
 
             ulong Cursor = DataAddress;
 
@@ -668,6 +715,7 @@ namespace NyaFsBtrfs
                         Node.Name, Ft)));
                 Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeRef, Node.Parent.Ino,
                     InodeRef(Node.Index, Node.Name)));
+                AddXattrItems(Items, Node.Ino, Node.Xattrs);
 
                 if (Node.IsDir)
                 {
@@ -723,7 +771,13 @@ namespace NyaFsBtrfs
                 ulong FileOffset = 0;
                 while (FileOffset < (ulong)Content.Length)
                 {
-                    ulong ChunkLength = Math.Min((ulong)MaxExtent,
+                    Cursor = SkipReserved(Cursor);
+                    ulong Limit = (ulong)MaxExtent;
+                    ulong Reserved = NextReservedStart(Cursor);
+                    if (Reserved > Cursor)
+                        Limit = Math.Min(Limit, Reserved - Cursor);
+
+                    ulong ChunkLength = Math.Min(Limit,
                         (ulong)Content.Length - FileOffset);
                     ulong ChunkAllocated = Align(ChunkLength);
                     ulong Disk = Cursor;
@@ -747,6 +801,26 @@ namespace NyaFsBtrfs
 
         private static ulong Align(ulong Value) => (Value + (ulong)SectorSize - 1) /
             (ulong)SectorSize * (ulong)SectorSize;
+
+        private static bool IsSuperblockLocation(ulong Address) =>
+            ((Address >= SuperblockMirror1) && (Address < SuperblockMirror1 + SuperblockSize)) ||
+            ((Address >= SuperblockMirror2) && (Address < SuperblockMirror2 + SuperblockSize));
+
+        private static ulong SkipReserved(ulong Address)
+        {
+            while (IsSuperblockLocation(Address))
+                Address += SuperblockSize;
+            return Address;
+        }
+
+        private static ulong NextReservedStart(ulong Address)
+        {
+            if (Address <= SuperblockMirror1)
+                return SuperblockMirror1;
+            if (Address <= SuperblockMirror2)
+                return SuperblockMirror2;
+            return ulong.MaxValue;
+        }
 
         private static byte FileTypeOf(FilesystemItemType Type) => Type switch
         {
@@ -798,6 +872,27 @@ namespace NyaFsBtrfs
             WriteU16(Data, 8, (ushort)Bytes.Length);
             Array.Copy(Bytes, 0, Data, 10, Bytes.Length);
             return Data;
+        }
+
+        private static void AddXattrItems(List<BuildItem> Items, ulong Ino,
+            Dictionary<string, byte[]> Xattrs)
+        {
+            if ((Xattrs == null) || (Xattrs.Count == 0))
+                return;
+
+            foreach (var X in Xattrs)
+            {
+                var Name = Encoding.UTF8.GetBytes(X.Key);
+                var Value = X.Value ?? Array.Empty<byte>();
+                var Data = new byte[30 + Name.Length + Value.Length];
+                WriteU64(Data, 17, Generation);
+                WriteU16(Data, 25, (ushort)Value.Length);
+                WriteU16(Data, 27, (ushort)Name.Length);
+                Data[29] = 8; // BTRFS_FT_XATTR
+                Array.Copy(Name, 0, Data, 30, Name.Length);
+                Array.Copy(Value, 0, Data, 30 + Name.Length, Value.Length);
+                Items.Add(new BuildItem(Ino, BtrfsFormat.KeyXattrItem, NameHash(X.Key), Data));
+            }
         }
 
         private static byte[] DirValue(ulong Ino, byte LocationType, ulong LocationOffset,
@@ -997,10 +1092,10 @@ namespace NyaFsBtrfs
 
             public ulong Allocate()
             {
-                ulong Address = Cursor;
+                ulong Address = SkipReserved(Cursor);
                 if (Address + (ulong)NodeSize > (ulong)Data.LongLength)
                     throw new NoSpaceException("Btrfs image is too small for the metadata");
-                Cursor += (ulong)NodeSize;
+                Cursor = Address + (ulong)NodeSize;
                 return Address;
             }
 
@@ -1180,6 +1275,15 @@ namespace NyaFsBtrfs
 
                 WriteU32(Sb, 0, BtrfsTreeReader.Crc32c(Sb, 32, Sb.Length - 32));
                 Array.Copy(Sb, 0, Data, (long)Offset, Sb.Length);
+
+                foreach (ulong Mirror in new[] { SuperblockMirror1, SuperblockMirror2 })
+                {
+                    if ((Mirror == Offset) || (Mirror + SuperblockSize > (ulong)Data.LongLength))
+                        continue;
+                    WriteU64(Sb, 48, Mirror);
+                    WriteU32(Sb, 0, BtrfsTreeReader.Crc32c(Sb, 32, Sb.Length - 32));
+                    Array.Copy(Sb, 0, Data, (long)Mirror, Sb.Length);
+                }
             }
         }
     }

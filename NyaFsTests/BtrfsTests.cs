@@ -226,14 +226,21 @@ namespace NyaFsTests
             Fs.Fs.Root.Mode = 0x1ED;
             Fs.Fs.Root.User = 0;
             Fs.Fs.Root.Group = 0;
-            Fs.Fs.Root.Items.Add(new FFile("hello.txt", 0, 0, 0x1A4,
-                System.Text.Encoding.ASCII.GetBytes("hello btrfs")));
+            Fs.Fs.Root.Xattrs["user.rootattr"] =
+                System.Text.Encoding.ASCII.GetBytes("root value");
+
+            var Hello = new FFile("hello.txt", 0, 0, 0x1A4,
+                System.Text.Encoding.ASCII.GetBytes("hello btrfs"));
+            Hello.Xattrs["user.note"] = System.Text.Encoding.ASCII.GetBytes("hello xattr");
+            Hello.Xattrs["user.empty"] = Array.Empty<byte>();
+            Fs.Fs.Root.Items.Add(Hello);
             Fs.Fs.Root.Items.Add(new FFile("empty.txt", 0, 0, 0x1A4, Array.Empty<byte>()));
             Fs.Fs.Root.Items.Add(new FFile("big.bin", 0, 0, 0x1A4,
                 Enumerable.Range(0, 70000).Select(I => (byte)((I * 13 + 7) & 0xFF)).ToArray()));
             Fs.Fs.Root.Items.Add(new FLink("link", 0, 0, 0x1FF, "hello.txt"));
 
             var Dir = new FDir("dir", 0, 0, 0x1ED);
+            Dir.Xattrs["user.dirattr"] = System.Text.Encoding.ASCII.GetBytes("dir value");
             Dir.Items.Add(new FFile("dir/a.txt", 0, 0, 0x1A4,
                 System.Text.Encoding.ASCII.GetBytes("aaa")));
             Dir.Items.Add(new FFile("dir/b.txt", 0, 0, 0x1A4,
@@ -280,6 +287,22 @@ namespace NyaFsTests
             Assert.NotNull(Fifo);
             Assert.Equal(FilesystemItemType.Fifo, Fifo.NodeType);
             Assert.Equal(FilesystemItemType.Character, FindEntryByPath(Root, "/chardev").NodeType);
+
+            var Hello = FindEntryByPath(Root, "/hello.txt");
+            Assert.NotNull(Hello);
+            Assert.NotNull(Hello.Xattrs);
+            Assert.Equal("hello xattr", System.Text.Encoding.ASCII.GetString(
+                Hello.Xattrs["user.note"]));
+            Assert.Empty(Hello.Xattrs["user.empty"]);
+
+            var DirEntry = FindEntryByPath(Root, "/dir");
+            Assert.Equal("dir value", System.Text.Encoding.ASCII.GetString(
+                DirEntry.Xattrs["user.dirattr"]));
+
+            var RootXattrs = Reader.GetRootXattrs();
+            Assert.NotNull(RootXattrs);
+            Assert.Equal("root value", System.Text.Encoding.ASCII.GetString(
+                RootXattrs["user.rootattr"]));
         }
 
         private static FilesystemEntry FindEntryByPath(FilesystemEntry[] Entries, string Path)
@@ -308,6 +331,45 @@ namespace NyaFsTests
             Assert.Equal("NYABTRFS", System.Text.Encoding.ASCII.GetString(Data, 0x10000 + 299, 8));
 
             VerifyWriterTree(Data);
+        }
+
+        [Fact]
+        public void Btrfs_WriterMirrorAndLargeData()
+        {
+            var Content = new byte[60_000_000];
+            for (int I = 0; I < Content.Length; I++)
+                Content[I] = (byte)((I * 17 + 5) & 0xFF);
+
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 80L << 20;
+            var Big = new FFile("big.bin", 0, 0, 0x1A4, Content);
+            Big.Xattrs["user.size"] = System.Text.Encoding.ASCII.GetBytes("big");
+            Fs.Fs.Root.Items.Add(Big);
+
+            var Writer = new BtrfsWriter(Fs.FsSize, "MIRROR", 4096);
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Data = Writer.RawStream;
+
+            const int Mirror = 0x4000000;
+            Assert.Equal(80L << 20, Data.LongLength);
+            Assert.Equal(0x4D5F53665248425FUL, BitConverter.ToUInt64(Data, Mirror + 0x40));
+            Assert.Equal((ulong)Mirror, BitConverter.ToUInt64(Data, Mirror + 0x30));
+            Assert.Equal(BtrfsTreeReader.Crc32c(Data, Mirror + 32, 4096 - 32),
+                BitConverter.ToUInt32(Data, Mirror));
+
+            var Reader = new BtrfsReader(Data);
+            Assert.True(Reader.IsComplete);
+            var Read = Reader.Read("/big.bin");
+            Assert.NotNull(Read);
+            Assert.Equal(Content.LongLength, Read.LongLength);
+            Assert.Equal(Sha256(Content), Sha256(Read));
+
+            var Entries = Reader.ReadDir("/");
+            var BigEntry = FindEntryByPath(Entries, "/big.bin");
+            Assert.NotNull(BigEntry);
+            Assert.Equal("big", System.Text.Encoding.ASCII.GetString(
+                BigEntry.Xattrs["user.size"]));
         }
 
         [Fact]
@@ -344,6 +406,10 @@ namespace NyaFsTests
             BadNode.FsSize = 16L << 20;
             BadNode.SetFilesystemOption("btrfs", "nodesize", "12345");
             Assert.False(Plugin.CheckFilesystem(BadNode));
+
+            var BigXattr = WriterTree();
+            BigXattr.Fs.Root.Items[0].Xattrs["user.big"] = new byte[4000];
+            Assert.False(new BtrfsWriter(16L << 20).CheckFilesystem(BigXattr));
         }
 
         [Fact]

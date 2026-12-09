@@ -45,6 +45,7 @@ namespace NyaFsBtrfs
         public const byte KeyInodeItem = 1;
         public const byte KeyInodeRef = 12;
         public const byte KeyInodeExtref = 13;
+        public const byte KeyXattrItem = 24;
         public const byte KeyDirItem = 84;
         public const byte KeyDirIndex = 96;
         public const byte KeyExtentData = 108;

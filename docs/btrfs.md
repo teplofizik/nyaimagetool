@@ -20,23 +20,27 @@ Read support covers:
   zlib, LZO and zstd compression, reflinked extents (shared data is read
   through the ordinary extent references).
 - Symlinks (inline or regular data), character/block device nodes, fifos and
-  sockets. Hardlinks show up as separate files (the universal filesystem model
-  has no inode identity), like the other builders here.
+  sockets. Extended attributes (`XATTR_ITEM`) are reported for files,
+  directories and the root. Hardlinks show up as separate files (the universal
+  filesystem model has no inode identity), like the other builders here.
 
-Not exposed: extended attributes, Btrfs quota/verity metadata, send/receive
-streams, multi-device volume concatenation and RAID5/6.
+Not exposed: Btrfs quota/verity metadata, send/receive streams, multi-device
+volume concatenation and RAID5/6.
 
 ## Writing
 
 The writer emits a static single-device image with mixed data/metadata block
 groups (so `nodesize` must equal `sectorsize`, 4096), CRC32C checksums and
-NODATASUM file data (the checksum tree is empty). It writes only the primary
-superblock and has no free-space tree, no data-reloc transactions and no
-snapshots.
+NODATASUM file data (the checksum tree is empty). There is no free-space tree,
+no data-reloc transactions and no snapshots.
 
 - Layout: system chunk at 1 MiB (4 MiB), mixed chunk from 5 MiB to the end of
   the image; the chunk tree lives in the system chunk, the fs/root/device/
   csum/uuid/data-reloc/extent trees and the file data live in the mixed chunk.
+- The primary superblock is written at 64 KiB and backup copies at 64 MiB and
+  256 GiB (when the image is large enough); the allocator keeps those 4 KiB
+  regions free, so `btrfs rescue super-recover` can rebuild the primary from a
+  backup.
 - Trees are packed bottom-up with 4096-byte blocks, 25-byte leaf items and
   33-byte node pointers. Every metadata block is accounted for in the extent
   tree with a skinny `METADATA_ITEM` and an inline `TREE_BLOCK_REF`; every data
@@ -50,9 +54,11 @@ snapshots.
 
 Supported entries: files, directories, symlinks (inline target), character and
 block devices, fifos and sockets. Names up to 255 bytes, uid/gid preserved,
-permissions in the low 12 bits. Hardlinks become separate entries (the
-universal model has no inode identity; archive hardlinks are recreated as
-regular entries).
+permissions in the low 12 bits. Extended attributes are written as
+`XATTR_ITEM` records (name hashed like a directory entry) for files,
+directories and the root; names are 1..255 bytes and a value must fit in one
+tree block. Hardlinks become separate entries (the universal model has no inode
+identity; archive hardlinks are recreated as regular entries).
 
 Options:
 
@@ -156,6 +162,11 @@ content: { dir: rootfs }
   - Image built from a tar with symlink, fifo, character device 1:3 and
     hardlink entries: clean check, mount, `readlink`/`stat` show the expected
     targets and types.
+  - 80 MiB image with `user.*` xattrs on the root, a directory and files, and a
+    60 MB file spanning the 64 MiB mirror area: `btrfs check --readonly` is
+    clean, mount shows every xattr value and the file SHA-256 matches; after
+    zeroing the primary superblock, `btrfs rescue super-recover` restores it
+    from the 64 MiB backup and the image checks clean again.
 
 ## Limitations
 
@@ -163,9 +174,9 @@ content: { dir: rootfs }
 - Reading images larger than 1 GiB is not materialized by the pipeline (the
   reader takes a `byte[]`); writing is limited to 2 GiB.
 - Checksums are verified for CRC32C and SHA-256 only.
-- No xattrs or Btrfs-specific metadata (subvolume UUIDs, received UUIDs, qgroups,
+- No Btrfs-specific metadata (subvolume UUIDs, received UUIDs, qgroups,
   free-space tree) in the universal model.
-- The writer always uses mixed block groups with 4096-byte nodes, writes only
-  the primary superblock, has no free-space tree, compression, snapshots,
-  subvolumes or journal. It produces a fresh filesystem, not an edited copy of
-  an existing one; hardlinks are recreated as separate entries.
+- The writer always uses mixed block groups with 4096-byte nodes, has no
+  free-space tree, compression, snapshots, subvolumes or journal. It produces a
+  fresh filesystem, not an edited copy of an existing one; hardlinks are
+  recreated as separate entries. Xattr values must fit in a single tree block.

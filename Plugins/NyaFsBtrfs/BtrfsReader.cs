@@ -13,7 +13,7 @@ namespace NyaFsBtrfs
     /// tree mapping, root tree, subvolumes/snapshots, inline and regular file
     /// extents, zlib/LZO/zstd compression, symlinks and device nodes.
     /// </summary>
-    public sealed class BtrfsReader : IFilesystemReader, IReadCompleteness, IRootFsInfo
+    public sealed class BtrfsReader : IFilesystemReader, IReadCompleteness, IRootFsInfo, IRootXattrs
     {
         private sealed class RootItem
         {
@@ -60,6 +60,7 @@ namespace NyaFsBtrfs
             public readonly Dictionary<ulong, List<DirEntry>> DirItems = new();
             public readonly Dictionary<ulong, List<DirEntry>> DirIndexes = new();
             public readonly Dictionary<ulong, List<ExtentItem>> Extents = new();
+            public readonly Dictionary<ulong, Dictionary<string, byte[]>> Xattrs = new();
         }
 
         private sealed class Node
@@ -74,6 +75,7 @@ namespace NyaFsBtrfs
             public uint Group;
             public uint Mode;
             public uint Size;
+            public Dictionary<string, byte[]> Xattrs;
             public readonly List<Node> Children = new();
         }
 
@@ -353,6 +355,9 @@ namespace NyaFsBtrfs
                     case BtrfsFormat.KeyDirItem:
                         AddEntries(Result.DirItems, Item.Key.ObjectId, Item.Data);
                         break;
+                    case BtrfsFormat.KeyXattrItem:
+                        AddXattrs(Result.Xattrs, Item.Key.ObjectId, Item.Data);
+                        break;
                     case BtrfsFormat.KeyDirIndex:
                         AddEntries(Result.DirIndexes, Item.Key.ObjectId, Item.Data);
                         break;
@@ -384,6 +389,31 @@ namespace NyaFsBtrfs
             List.AddRange(ParseDirEntries(Data));
         }
 
+        private static void AddXattrs(Dictionary<ulong, Dictionary<string, byte[]>> Map,
+            ulong ObjectId, byte[] Data)
+        {
+            if (!Map.TryGetValue(ObjectId, out var Values))
+            {
+                Values = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                Map[ObjectId] = Values;
+            }
+
+            int Pos = 0;
+            while (Pos + 30 <= Data.Length)
+            {
+                int DataLength = BtrfsFormat.U16(Data, Pos + 25);
+                int NameLength = BtrfsFormat.U16(Data, Pos + 27);
+                if (Pos + 30 + NameLength + DataLength > Data.Length)
+                    break;
+
+                string Name = Encoding.UTF8.GetString(Data, Pos + 30, NameLength);
+                var Value = new byte[DataLength];
+                Array.Copy(Data, Pos + 30 + NameLength, Value, 0, DataLength);
+                Values[Name] = Value;
+                Pos += 30 + NameLength + DataLength;
+            }
+        }
+
         private void Build()
         {
             ulong TreeId = DefaultSubvolId;
@@ -394,6 +424,7 @@ namespace NyaFsBtrfs
             var Inode = LoadTree(TreeId)?.Inodes.GetValueOrDefault(RootItem.RootDirId);
 
             Root = NewNode("", "", FilesystemItemType.Directory, TreeId, RootItem.RootDirId, Inode);
+            ApplyXattrs(Root, LoadTree(TreeId));
             Nodes[""] = Root;
 
             var Stack = new HashSet<(ulong, ulong)>();
@@ -440,6 +471,7 @@ namespace NyaFsBtrfs
                     var SubInode = SubTree?.Inodes.GetValueOrDefault(SubRoot.RootDirId);
                     var Child = NewNode(Path, Entry.Name, FilesystemItemType.Directory,
                         Entry.ObjectId, SubRoot.RootDirId, SubInode);
+                    ApplyXattrs(Child, SubTree);
                     AddChild(Dir, Child);
                     Walk(Child, Stack, Depth + 1);
                     continue;
@@ -453,6 +485,7 @@ namespace NyaFsBtrfs
 
                 var Type = TypeOf(Inode.Mode);
                 var Node = NewNode(Path, Entry.Name, Type, Dir.TreeId, Entry.ObjectId, Inode);
+                ApplyXattrs(Node, Tree);
                 AddChild(Dir, Node);
 
                 if (Type == FilesystemItemType.Directory)
@@ -460,6 +493,12 @@ namespace NyaFsBtrfs
             }
 
             Stack.Remove((Dir.TreeId, Dir.Ino));
+        }
+
+        private static void ApplyXattrs(Node Node, TreeData Tree)
+        {
+            if ((Tree != null) && Tree.Xattrs.TryGetValue(Node.Ino, out var Xattrs))
+                Node.Xattrs = Xattrs;
         }
 
         private Node NewNode(string Path, string Name, FilesystemItemType Type, ulong TreeId,
@@ -597,10 +636,17 @@ namespace NyaFsBtrfs
 
             var Result = new List<FilesystemEntry>();
             foreach (var Child in Node.Children)
-                Result.Add(new FilesystemEntry(Child.Type, Child.Path, Child.User, Child.Group,
-                    Child.Mode, Child.Size));
+            {
+                var Entry = new FilesystemEntry(Child.Type, Child.Path, Child.User, Child.Group,
+                    Child.Mode, Child.Size);
+                if ((Child.Xattrs != null) && (Child.Xattrs.Count > 0))
+                    Entry.Xattrs = Child.Xattrs;
+                Result.Add(Entry);
+            }
             return Result.ToArray();
         }
+
+        public Dictionary<string, byte[]> GetRootXattrs() => Root?.Xattrs;
 
         public bool TryGetRootFsItem(out uint User, out uint Group, out uint Mode)
         {
