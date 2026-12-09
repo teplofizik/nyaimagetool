@@ -35,8 +35,8 @@ merely start with `E` and contain printable strings are therefore rejected.
 ## Usage
 
 ```text
-inspect F:\TEMP\Images\public\mcu\eepromfs.bin
-load    F:\TEMP\Images\public\mcu\eepromfs.bin
+inspect F:\NYAFS\Images\public\mcu\eepromfs.bin
+load    F:\NYAFS\Images\public\mcu\eepromfs.bin
 ls
 export  F:\TEMP\out\eepromfs
 

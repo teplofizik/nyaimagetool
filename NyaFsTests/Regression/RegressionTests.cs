@@ -18,7 +18,7 @@ namespace NyaFsTests.Regression
     /// part of the signature.
     ///
     /// Environment variables:
-    ///   NYAIMAGETOOL_TEST_ROOT / NYAIMAGETOOL_IMAGES - corpus root (default: F:\TEMP\Images)
+    ///   NYAIMAGETOOL_TEST_ROOT / NYAIMAGETOOL_IMAGES - corpus root (default: F:\NYAFS\Images)
     ///   NYAIMAGETOOL_GOLDEN  - golden file path (default: &lt;this dir&gt;\golden.json);
     ///                          a missing file skips the regression
     ///   NYAIMAGETOOL_REGEN   - set to "1" to (re)write the golden file instead of asserting

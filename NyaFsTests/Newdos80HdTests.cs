@@ -24,7 +24,7 @@ namespace NyaFsTests
             {
                 var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_NEWDOS_HDV");
                 if (string.IsNullOrEmpty(Root))
-                    Root = @"F:\TEMP\trs13\newdos";
+                    Root = TestCorpus.Sample("trs13", "newdos");
                 return Root;
             }
         }

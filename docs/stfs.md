@@ -71,8 +71,8 @@ first descriptor in a sector is the newest.
 ## Usage
 
 ```text
-inspect  F:\TEMP\Images\public\mcu\stfs.bin
-load     F:\TEMP\Images\public\mcu\stfs.bin
+inspect  F:\NYAFS\Images\public\mcu\stfs.bin
+load     F:\NYAFS\Images\public\mcu\stfs.bin
 ls
 export   F:\TEMP\out\stfs
 ```

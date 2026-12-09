@@ -88,7 +88,7 @@ kernel section is an opaque vendor blob, not the whole image.
 
 ## Corpus samples
 
-Kept in `F:\TEMP\Images` (regression signatures in `golden.json`), all
+Kept in `F:\NYAFS\Images` (regression signatures in `golden.json`), all
 `private/...` because they come from the vendor server:
 
 | Sample | Format |

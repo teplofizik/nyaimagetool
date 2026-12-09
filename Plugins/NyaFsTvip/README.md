@@ -33,7 +33,7 @@ extract <firmware.bin> rootfs F:\TEMP\rootfs.cramfs
 Editing the rootfs and writing the container back:
 
 ```
-load F:\TEMP\Images\vendor-raw\tvip_firmware.bin
+load F:\NYAFS\Images\vendor-raw\tvip_firmware.bin
 file etc/version.txt F:\TEMP\version.txt rw-r--r-- 0 0
 store F:\TEMP\tvip-new.bin all tvip
 ```

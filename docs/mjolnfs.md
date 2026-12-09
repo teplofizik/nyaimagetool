@@ -50,8 +50,8 @@ Reserved data offset per chip size:
 ## Usage
 
 ```text
-inspect F:\TEMP\Images\public\mcu\mjolnfs.bin
-load    F:\TEMP\Images\public\mcu\mjolnfs.bin
+inspect F:\NYAFS\Images\public\mcu\mjolnfs.bin
+load    F:\NYAFS\Images\public\mcu\mjolnfs.bin
 ls
 export  F:\TEMP\out\mjolnfs
 

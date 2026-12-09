@@ -105,8 +105,8 @@ free-space/backup-catalog rules.
 ## Usage
 
 ```text
-inspect F:\TEMP\Images\public\ancient\bk-mkdos-chekit.img
-load    F:\TEMP\Images\public\ancient\bk-mkdos-chekit.img
+inspect F:\NYAFS\Images\public\ancient\bk-mkdos-chekit.img
+load    F:\NYAFS\Images\public\ancient\bk-mkdos-chekit.img
 ls
 ls PROG
 ls PROG/RYNOK

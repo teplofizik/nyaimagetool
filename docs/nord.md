@@ -111,8 +111,8 @@ volume is readable but not bootable.
 ## Usage
 
 ```text
-inspect F:\TEMP\Images\public\ancient\nord-1.bkd
-load    F:\TEMP\Images\public\ancient\nord-1.bkd
+inspect F:\NYAFS\Images\public\ancient\nord-1.bkd
+load    F:\NYAFS\Images\public\ancient\nord-1.bkd
 ls
 ls DRIVERS
 ls PASCAL

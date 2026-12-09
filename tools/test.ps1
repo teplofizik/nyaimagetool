@@ -1,5 +1,5 @@
 param(
-    [string]$TestRoot = "F:\TEMP\Images",
+    [string]$TestRoot = "F:\NYAFS\Images",
     [string]$Configuration = "Debug",
     [string]$Filter = "",
     [string]$TempDir = "",

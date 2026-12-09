@@ -13,8 +13,8 @@ The plugin also registers a composite image format `env`, so a binary environmen
 is recognised by the normal pipeline:
 
 ```
-load F:\TEMP\Images\vendor-raw\whats-env.bin
-inspect F:\TEMP\Images\vendor-raw\whats-env.bin
+load F:\NYAFS\Images\vendor-raw\whats-env.bin
+inspect F:\NYAFS\Images\vendor-raw\whats-env.bin
 env get bootcmd
 env set bootdelay 5
 store F:\TEMP\env-new.bin all env
@@ -48,7 +48,7 @@ env redundant on|off         # write one or two copies
 Edit a real environment and write it back:
 
 ```
-env load F:\TEMP\Images\vendor-raw\whats-env.bin
+env load F:\NYAFS\Images\vendor-raw\whats-env.bin
 env get bootcmd
 env set bootdelay 5
 env set bootcmd "run setargs_nand boot_normal"

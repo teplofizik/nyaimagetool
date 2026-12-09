@@ -19,7 +19,7 @@ namespace NyaFsTests
                 if (string.IsNullOrEmpty(Value))
                     Value = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
                 if (string.IsNullOrEmpty(Value))
-                    Value = @"F:\TEMP\Images";
+                    Value = @"F:\NYAFS\Images";
                 return Value;
             }
         }
@@ -61,7 +61,7 @@ namespace NyaFsTests
                 return Current;
 
             // Compatibility with the pre-reorganisation layout.
-            var Legacy = Combine(@"F:\TEMP", Parts);
+            var Legacy = Combine(@"F:\NYAFS", Parts);
             if (File.Exists(Legacy) || Directory.Exists(Legacy))
                 return Legacy;
 

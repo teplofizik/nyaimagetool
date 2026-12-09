@@ -36,8 +36,8 @@ with `-fpack-struct=1` to match AVR.
 ## Usage
 
 ```text
-inspect F:\TEMP\Images\public\mcu\osfs.bin
-load    F:\TEMP\Images\public\mcu\osfs.bin
+inspect F:\NYAFS\Images\public\mcu\osfs.bin
+load    F:\NYAFS\Images\public\mcu\osfs.bin
 ls
 export  F:\TEMP\out\osfs
 

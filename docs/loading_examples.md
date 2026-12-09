@@ -26,16 +26,16 @@ containers (FIT / Android / Legacy / BMU / AMLSECU / Allwinner / ...) and leaves
 (kernel / filesystem / devicetree) via the plugin pipeline.
 
 ```
-load F:\TEMP\Images\ramfs\cpio\overlay.gz
-load F:\TEMP\Images\kernel\raw\netbsd-RPI
-load F:\TEMP\Images\mcu\littlefs.bin
-load F:\TEMP\Images\devtree\bcm2836-rpi-2-b.dtb.gz
+load F:\NYAFS\Images\ramfs\cpio\overlay.gz
+load F:\NYAFS\Images\kernel\raw\netbsd-RPI
+load F:\NYAFS\Images\mcu\littlefs.bin
+load F:\NYAFS\Images\devtree\bcm2836-rpi-2-b.dtb.gz
 ```
 
 ## FIT (U-Boot)
 
 ```
-inspect F:\TEMP\Images\fit\amlogic-a113d.fit
+inspect F:\NYAFS\Images\fit\amlogic-a113d.fit
 ```
 ```
 amlogic-a113d.fit (root)  [Unknown/fit]
@@ -44,8 +44,8 @@ amlogic-a113d.fit (root)  [Unknown/fit]
   fdt@a113d      [Devtree/dtb]
 ```
 ```
-load.sub F:\TEMP\Images\fit\amlogic-a113d.fit kernel@a113d
-extract F:\TEMP\Images\fit\amlogic-a113d.fit ramdisk@a113d F:\TEMP\out\ramdisk.gz
+load.sub F:\NYAFS\Images\fit\amlogic-a113d.fit kernel@a113d
+extract F:\NYAFS\Images\fit\amlogic-a113d.fit ramdisk@a113d F:\TEMP\out\ramdisk.gz
 ```
 
 ### FIT signing
@@ -100,14 +100,14 @@ when `data-offset` points after the FIT.
 Sub-images: `kernel`, `ramdisk`, `second`, `recovery_dtbo`.
 
 ```
-inspect F:\TEMP\Images\android\boot.fex
-load.sub F:\TEMP\Images\android\boot.fex ramdisk
+inspect F:\NYAFS\Images\android\boot.fex
+load.sub F:\NYAFS\Images\android\boot.fex ramdisk
 ```
 
 Android boot v0-v4 can also be written (v4 preserves the appended boot signature):
 
 ```
-load F:\TEMP\Images\android\boot.fex
+load F:\NYAFS\Images\android\boot.fex
 store F:\TEMP\android-out.img all android
 ```
 
@@ -121,9 +121,9 @@ Sub-images are the BMU files: `BOOT.bin`, `devicetree.dtb`, `uImage`,
 `minerfs.image.gz`, `update.image.gz`, `crl.tar.gz`, `miner.btm.tar.gz`, `datafile`.
 
 ```
-inspect F:\TEMP\Images\bmu\Antminer-L7-release-202301300939.bmu
-load.sub F:\TEMP\Images\bmu\Antminer-L7-release-202301300939.bmu uImage
-extract F:\TEMP\Images\bmu\Antminer-L7-release-202301300939.bmu minerfs.image.gz F:\TEMP\out\minerfs.gz
+inspect F:\NYAFS\Images\bmu\Antminer-L7-release-202301300939.bmu
+load.sub F:\NYAFS\Images\bmu\Antminer-L7-release-202301300939.bmu uImage
+extract F:\NYAFS\Images\bmu\Antminer-L7-release-202301300939.bmu minerfs.image.gz F:\TEMP\out\minerfs.gz
 ```
 
 ## BMU (merge, several boards in one file)
@@ -160,16 +160,16 @@ fragments get updated sizes/offsets and the region/table are rebuilt.
 `splash` and `uboot`:
 
 ```
-inspect F:\TEMP\Images\vendor-raw\tvip_firmware.bin
-load F:\TEMP\Images\vendor-raw\tvip_firmware.bin
-extract F:\TEMP\Images\vendor-raw\tvip_firmware.bin rootfs F:\TEMP\rootfs.cramfs
+inspect F:\NYAFS\Images\vendor-raw\tvip_firmware.bin
+load F:\NYAFS\Images\vendor-raw\tvip_firmware.bin
+extract F:\NYAFS\Images\vendor-raw\tvip_firmware.bin rootfs F:\TEMP\rootfs.cramfs
 ```
 
 The rootfs uses a CramFS variant with 16-byte inodes; it is read and written
 transparently (`Fs.CramFsWideInodes`). Editing and storing back:
 
 ```
-load F:\TEMP\Images\vendor-raw\tvip_firmware.bin
+load F:\NYAFS\Images\vendor-raw\tvip_firmware.bin
 file etc/version.txt F:\TEMP\version.txt rw-r--r-- 0 0
 store F:\TEMP\tvip-new.bin all tvip
 ```
@@ -208,7 +208,7 @@ as `IH_TYPE_MULTI` (size table + payloads). An edited legacy image is saved back
 and its compressed variants are detected as `kernel/image`:
 
 ```
-load F:\TEMP\Images\openwrt\openwrt-25.12.6-imx-cortexa53-imx8m-kernel.bin
+load F:\NYAFS\Images\openwrt\openwrt-25.12.6-imx-cortexa53-imx8m-kernel.bin
 store out.Image kernel image
 ```
 
@@ -218,7 +218,7 @@ store out.Image kernel image
 verifies the CRC32 and `store` recalculates it.
 
 ```
-load F:\TEMP\Images\vendor-raw\whats-env.bin
+load F:\NYAFS\Images\vendor-raw\whats-env.bin
 env get bootcmd
 env set bootdelay 5
 store F:\TEMP\env-new.bin all env
@@ -250,7 +250,7 @@ An encrypted Android image (marker `AMLSECU!`@0x400). The plugin decrypts the
 sections and hands back a plain Android image for re-detection:
 
 ```
-inspect F:\TEMP\Images\android\am_kernel_enc.bin
+inspect F:\NYAFS\Images\android\am_kernel_enc.bin
 ```
 ```
 am_kernel_enc.bin (root)  [Unknown/amlogic.encrypted]
@@ -260,16 +260,16 @@ am_kernel_enc.bin (root)  [Unknown/amlogic.encrypted]
     decrypted/second   [Unknown/? comp=IH_COMP_GZIP]
 ```
 ```
-load.sub F:\TEMP\Images\android\am_kernel_enc.bin decrypted/ramdisk
-extract F:\TEMP\Images\android\am_kernel_enc.bin decrypted/kernel F:\TEMP\out\kernel.gz
+load.sub F:\NYAFS\Images\android\am_kernel_enc.bin decrypted/ramdisk
+extract F:\NYAFS\Images\android\am_kernel_enc.bin decrypted/kernel F:\TEMP\out\kernel.gz
 ```
 
 The same inside a BMU (single or merge), where the AMLSECU image is the `datafile`:
 
 ```
-inspect F:\TEMP\Images\bmu\Antminer-S21Imm-AML-release-202408061155.bmu
+inspect F:\NYAFS\Images\bmu\Antminer-S21Imm-AML-release-202408061155.bmu
 #   datafile -> datafile/decrypted -> datafile/decrypted/kernel ...
-load.sub F:\TEMP\Images\bmu\Antminer-S21Imm-AML-release-202408061155.bmu datafile/decrypted/ramdisk
+load.sub F:\NYAFS\Images\bmu\Antminer-S21Imm-AML-release-202408061155.bmu datafile/decrypted/ramdisk
 ```
 
 ## Ramfs / filesystems
@@ -278,9 +278,9 @@ cpio / tar / squashfs / cramfs / ext2 / romfs, optionally wrapped in a compresso
 (`.gz`, `.xz`, `.bz2`, `.zst`, `.lz4`, `.lzma`, `.lzo`) — auto-detected:
 
 ```
-load F:\TEMP\Images\ramfs\cpio\overlay.gz
+load F:\NYAFS\Images\ramfs\cpio\overlay.gz
 export F:\TEMP\out\rootfs
-load F:\TEMP\Images\ramfs\squashfs\rootfs.sqfs
+load F:\NYAFS\Images\ramfs\squashfs\rootfs.sqfs
 ```
 
 ## Legacy computer filesystems
@@ -288,7 +288,7 @@ load F:\TEMP\Images\ramfs\squashfs\rootfs.sqfs
 RT-11 (PDP-11, DVK, UKNC) is a whole-disk filesystem; the reader is read-only:
 
 ```
-load F:\TEMP\Images\public\ancient\rt11v53.dsk
+load F:\NYAFS\Images\public\ancient\rt11v53.dsk
 ls
 export F:\TEMP\out\rt11
 ```
@@ -296,21 +296,21 @@ export F:\TEMP\out\rt11
 TR-DOS (ZX Spectrum `.trd`) is read-only too:
 
 ```
-load F:\TEMP\Images\public\ancient\trdos-size-matters.trd
+load F:\NYAFS\Images\public\ancient\trdos-size-matters.trd
 ls
 ```
 
 ANDOS (Elektronika BK-0010/0011) is read-only too:
 
 ```
-load F:\TEMP\Images\public\ancient\andos-multi.img
+load F:\NYAFS\Images\public\ancient\andos-multi.img
 ls
 ```
 
 MicroDOS uses the BK block format (also used by NORTON and MKDOS):
 
 ```
-load F:\TEMP\Images\public\ancient\bk-mkdos-chekit.img
+load F:\NYAFS\Images\public\ancient\bk-mkdos-chekit.img
 ls PROG/RYNOK
 ```
 
@@ -318,7 +318,7 @@ NORD extends the same block format with end-of-catalog markers and logical
 disks:
 
 ```
-load F:\TEMP\Images\public\ancient\nord-1.bkd
+load F:\NYAFS\Images\public\ancient\nord-1.bkd
 ls DRIVERS
 ```
 
@@ -330,16 +330,16 @@ See [rt11.md](rt11.md), [trdos.md](trdos.md), [andos.md](andos.md),
 Whole-file filesystems (the file *is* the filesystem; size = `FsSize`):
 
 ```
-load F:\TEMP\Images\mcu\littlefs.bin
+load F:\NYAFS\Images\mcu\littlefs.bin
 export F:\TEMP\out\littlefs
-load F:\TEMP\Images\mcu\test.spiffs
+load F:\NYAFS\Images\mcu\test.spiffs
 ```
 
 STfs (BACKPMAN v2.0, STM32H) is read-only and has no magic, so it is
 auto-detected by its sector/descriptor structure:
 
 ```
-load F:\TEMP\Images\public\mcu\stfs.bin
+load F:\NYAFS\Images\public\mcu\stfs.bin
 ls
 export F:\TEMP\out\stfs
 ```
@@ -349,25 +349,25 @@ See [stfs.md](stfs.md) for the on-disk layout.
 Other MCU filesystems:
 
 ```
-load F:\TEMP\Images\public\mcu\mpfs2.bin     # Microchip MPFS2 web content
-load F:\TEMP\Images\public\mcu\smartfs.bin   # NuttX SMARTFS
-load F:\TEMP\Images\public\mcu\eefs-8k.bin   # NASA EEFS (EEPROM)
-load F:\TEMP\Images\public\mcu\eepromfs.bin  # EepromFS slot EEPROM
-load F:\TEMP\Images\public\mcu\mjolnfs.bin   # MjolnFS AT24C EEPROM
-load F:\TEMP\Images\public\mcu\osfs.bin      # OSFS Arduino EEPROM
+load F:\NYAFS\Images\public\mcu\mpfs2.bin     # Microchip MPFS2 web content
+load F:\NYAFS\Images\public\mcu\smartfs.bin   # NuttX SMARTFS
+load F:\NYAFS\Images\public\mcu\eefs-8k.bin   # NASA EEFS (EEPROM)
+load F:\NYAFS\Images\public\mcu\eepromfs.bin  # EepromFS slot EEPROM
+load F:\NYAFS\Images\public\mcu\mjolnfs.bin   # MjolnFS AT24C EEPROM
+load F:\NYAFS\Images\public\mcu\osfs.bin      # OSFS Arduino EEPROM
 ```
 
 See [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md), [eefs.md](eefs.md)
 and [eepromfs.md](eepromfs.md). All are read/write:
 
 ```
-load F:\TEMP\Images\public\mcu\smartfs.bin
+load F:\NYAFS\Images\public\mcu\smartfs.bin
 set ramfs size 1M
 file /new.txt F:\TEMP\mcu_src\new.txt rw-r--r-- 0 0
 store F:\TEMP\out\smartfs.new.bin ramfs smartfs
 tohex F:\TEMP\out\smartfs.new.bin F:\TEMP\out\smartfs.new.hex 0x08000000
 
-load F:\TEMP\Images\public\mcu\mpfs2.bin
+load F:\NYAFS\Images\public\mcu\mpfs2.bin
 store F:\TEMP\out\mpfs2.new.bin ramfs mpfs2
 ```
 
@@ -390,14 +390,14 @@ store F:\TEMP\out\create.lfs ramfs littlefs
 
 **2. Modify** an existing filesystem (keeps its size/parameters):
 ```
-load F:\TEMP\Images\mcu\littlefs.bin
+load F:\NYAFS\Images\mcu\littlefs.bin
 file /newfile.txt F:\TEMP\mcu_src\new.txt rw-r--r-- 0 0
 store F:\TEMP\out\modified.lfs ramfs littlefs
 ```
 
 **3. Convert** SPIFFS -> LittleFS (set the target size):
 ```
-load F:\TEMP\Images\mcu\test.spiffs
+load F:\NYAFS\Images\mcu\test.spiffs
 set ramfs size 2M
 file /extra.txt F:\TEMP\mcu_src\extra.txt rw-r--r-- 0 0
 store F:\TEMP\out\conv.lfs ramfs littlefs
@@ -431,7 +431,7 @@ store F:\TEMP\out\bulk.tar ramfs tar
 ## Devicetree
 
 ```
-load F:\TEMP\Images\devtree\bcm2836-rpi-2-b.dtb.gz
+load F:\NYAFS\Images\devtree\bcm2836-rpi-2-b.dtb.gz
 store F:\TEMP\out\rpi.dtb devtree dtb
 ```
 
@@ -443,7 +443,7 @@ Formats: kernel `raw|gz|lzma|lz4|bz2|xz|zstd|legacy`; ramfs
 devtree `dtb`; one-arg `store <out>` writes a FIT.
 
 ```
-load F:\TEMP\Images\ramfs\cpio\overlay.gz
+load F:\NYAFS\Images\ramfs\cpio\overlay.gz
 store F:\TEMP\out\rootfs.tar.gz ramfs tar.gz
 ```
 

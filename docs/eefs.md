@@ -40,8 +40,8 @@ RTEMS/VxWorks/AVR projects.
 ## Usage
 
 ```text
-inspect  F:\TEMP\Images\public\mcu\eefs-8k.bin
-load     F:\TEMP\Images\public\mcu\eefs-8k.bin
+inspect  F:\NYAFS\Images\public\mcu\eefs-8k.bin
+load     F:\NYAFS\Images\public\mcu\eefs-8k.bin
 ls
 export   F:\TEMP\out\eefs
 ```

@@ -47,8 +47,8 @@ little-endian.
 ## Usage
 
 ```text
-inspect  F:\TEMP\Images\public\mcu\smartfs.bin
-load     F:\TEMP\Images\public\mcu\smartfs.bin
+inspect  F:\NYAFS\Images\public\mcu\smartfs.bin
+load     F:\NYAFS\Images\public\mcu\smartfs.bin
 ls
 export   F:\TEMP\out\smartfs
 

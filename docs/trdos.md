@@ -77,8 +77,8 @@ Names without a dot receive `trdos.ext`, so `NOEXT` becomes `NOEXT.B`.
 ## Usage
 
 ```text
-inspect F:\TEMP\Images\public\ancient\trdos-size-matters.trd
-load    F:\TEMP\Images\public\ancient\trdos-size-matters.trd
+inspect F:\NYAFS\Images\public\ancient\trdos-size-matters.trd
+load    F:\NYAFS\Images\public\ancient\trdos-size-matters.trd
 ls
 export  F:\TEMP\out\trdos
 

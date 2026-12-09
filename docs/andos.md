@@ -76,8 +76,8 @@ names (upper-cased), and the FAT12 data area capacity (397 clusters here).
 ## Usage
 
 ```text
-inspect F:\TEMP\Images\public\ancient\andos-multi.img
-load    F:\TEMP\Images\public\ancient\andos-multi.img
+inspect F:\NYAFS\Images\public\ancient\andos-multi.img
+load    F:\NYAFS\Images\public\ancient\andos-multi.img
 ls
 export  F:\TEMP\out\andos
 

@@ -18,7 +18,7 @@ namespace NyaFsTests
             {
                 Environment.GetEnvironmentVariable("NYAIMAGETOOL_TEST_ROOT"),
                 Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES"),
-                @"F:\TEMP\Images"
+                @"F:\NYAFS\Images"
             })
             {
                 if (String.IsNullOrEmpty(Root))
@@ -32,7 +32,7 @@ namespace NyaFsTests
                 }
             }
 
-            var Legacy = System.IO.Path.Combine(@"F:\TEMP\tplink", Name);
+            var Legacy = System.IO.Path.Combine(@"F:\NYAFS\tplink", Name);
             return System.IO.File.Exists(Legacy) ? Legacy : null;
         }
 

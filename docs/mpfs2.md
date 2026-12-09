@@ -39,8 +39,8 @@ Name hash: `hash = ((hash + byte) << 1) & 0xFFFF` over the ASCII path.
 ## Usage
 
 ```text
-inspect  F:\TEMP\Images\public\mcu\mpfs2.bin
-load     F:\TEMP\Images\public\mcu\mpfs2.bin
+inspect  F:\NYAFS\Images\public\mcu\mpfs2.bin
+load     F:\NYAFS\Images\public\mcu\mpfs2.bin
 ls
 export   F:\TEMP\out\mpfs2
 

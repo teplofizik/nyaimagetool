@@ -17,7 +17,7 @@ namespace NyaFsTests
             {
                 Environment.GetEnvironmentVariable("NYAIMAGETOOL_TEST_ROOT"),
                 Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES"),
-                @"F:\TEMP\Images"
+                @"F:\NYAFS\Images"
             })
             {
                 if (String.IsNullOrEmpty(Root))

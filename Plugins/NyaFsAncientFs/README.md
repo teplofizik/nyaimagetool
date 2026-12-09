@@ -192,7 +192,7 @@ single-indirect block mapping. Device nodes are exposed as char/block entries.
 ## RT-11 (PDP-11 / DVK / UKNC)
 
 ```text
-load F:\TEMP\Images\public\ancient\rt11v53.dsk
+load F:\NYAFS\Images\public\ancient\rt11v53.dsk
 ls /
 ```
 
@@ -203,7 +203,7 @@ Read-only.
 ## TR-DOS (ZX Spectrum)
 
 ```text
-load F:\TEMP\Images\public\ancient\trdos-size-matters.trd
+load F:\NYAFS\Images\public\ancient\trdos-size-matters.trd
 ls /
 ```
 
@@ -214,7 +214,7 @@ Read-only.
 ## ANDOS (BK-0010/0011)
 
 ```text
-load F:\TEMP\Images\public\ancient\andos-multi.img
+load F:\NYAFS\Images\public\ancient\andos-multi.img
 ls /
 ```
 
@@ -224,7 +224,7 @@ root directory, BK load address and flat numbered subdirectories. Read-only.
 ## MicroDOS (BK-0010/0011)
 
 ```text
-load F:\TEMP\Images\public\ancient\bk-mkdos-chekit.img
+load F:\NYAFS\Images\public\ancient\bk-mkdos-chekit.img
 ls /
 ls PROG
 ```
@@ -238,7 +238,7 @@ their own readers. Read-only.
 ## NORD (BK-0010/0011)
 
 ```text
-load F:\TEMP\Images\public\ancient\nord-1.bkd
+load F:\NYAFS\Images\public\ancient\nord-1.bkd
 ls DRIVERS
 ls PASCAL
 ```
