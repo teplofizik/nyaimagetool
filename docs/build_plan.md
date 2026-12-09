@@ -276,7 +276,7 @@ options: { type: fat16, fs-size: 4M }   # размер тома FAT
 content: { dir: inputs/efi }
 ```
 
-Поддерживаются `squashfs`, `ext2/3/4`, `fat`, `minix`, `ubifs`, `jffs2`, `yaffs2`,
+Поддерживаются `squashfs`, `ext2/3/4`, `fat`, `minix`, `hfs`, `ubifs`, `jffs2`, `yaffs2`,
 `f2fs`, `erofs`, `cramfs`, `romfs`, `iso9660`, `udf`, `cpio`, `tar` и другие
 плагины с записью. `layout validate` проверяет такие схемы; `mkimage` умеет и
 composite, и активную ноду чистой ФС, сохранение — `store ... ramfs <format>`.
