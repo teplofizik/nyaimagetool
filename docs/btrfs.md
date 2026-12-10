@@ -75,6 +75,14 @@ size the writer picks a minimum of 16 MiB plus the content and grows the image
 in memory if the metadata does not fit. Images are limited to 2 GiB (the writer
 returns a `byte[]`).
 
+The free-space tree is deliberately not written (`compat_ro_flags` = 0). It is
+only an on-disk cache of free space; the extent tree is authoritative. Such
+images mount read-write with the default `space_cache=v1` (the kernel may build
+its v1 cache in the background), and mounting with `-o space_cache=v2` makes the
+kernel create the free-space tree and set the `FREE_SPACE_TREE` /
+`FREE_SPACE_TREE_VALID` compat-ro bits on the first read-write mount. Read-only
+access never needs it.
+
 ```yaml
 schema: 1
 format: btrfs
