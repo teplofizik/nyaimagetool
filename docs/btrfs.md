@@ -31,7 +31,7 @@ volume concatenation and RAID5/6.
 
 The writer emits a static single-device image with mixed data/metadata block
 groups (so `nodesize` must equal `sectorsize`, 4096), CRC32C checksums and
-NODATASUM file data (the checksum tree is empty). There is no free-space tree,
+CRC32C data checksums in the checksum tree. There is no free-space tree,
 no data-reloc transactions and no snapshots.
 
 - Layout: system chunk at 1 MiB (4 MiB), mixed chunk from 5 MiB to the end of
@@ -48,9 +48,12 @@ no data-reloc transactions and no snapshots.
   tree is re-laid out until its own block count and levels settle.
 - Files up to 2048 bytes are stored inline; larger files use regular extents of
   up to 128 MiB (sector-aligned, split at 128 MiB), and empty files have no
-  extent. Directories store `DIR_ITEM`/`DIR_INDEX` pairs with indexes starting
-  at 2 and a directory `i_size` of twice the sum of the name lengths (what
-  `btrfs check` expects).
+  extent. With compression enabled each extent is capped at 128 KiB (the
+  kernel's `BTRFS_MAX_COMPRESSED`) and stored compressed only when that is
+  smaller; the data checksum tree gets crc32c per 4 KiB of the stored bytes
+  (also for uncompressed extents). Directories store `DIR_ITEM`/`DIR_INDEX`
+  pairs with indexes starting at 2 and a directory `i_size` of twice the sum of
+  the name lengths (what `btrfs check` expects).
 
 Supported entries: files, directories, symlinks (inline target), character and
 block devices, fifos and sockets. Names up to 255 bytes, uid/gid preserved,
@@ -64,6 +67,8 @@ Options:
 
 - `label` — volume label, up to 255 bytes.
 - `nodesize` — tree block size; the mixed-group writer supports 4096 only.
+- `compression` — `none` (default), `zlib`, `lzo` or `zstd`; compresses regular
+  file extents up to 128 KiB each when the result is smaller.
 
 The image size comes from `Fs.FsSize` (`fs-size` / `set ramfs size`). Without a
 size the writer picks a minimum of 16 MiB plus the content and grows the image
@@ -167,6 +172,11 @@ content: { dir: rootfs }
     clean, mount shows every xattr value and the file SHA-256 matches; after
     zeroing the primary superblock, `btrfs rescue super-recover` restores it
     from the 64 MiB backup and the image checks clean again.
+  - 32 MiB image built with `compression: zlib`, `lzo` and `zstd` (2 MB
+    compressible text, 1 MB random data, 400 small files): clean check,
+    `btrfs check --check-data-csum` also clean, the images mount and every
+    SHA-256 matches. The kernel decompresses all three formats; the random file
+    is automatically stored uncompressed.
 
 ## Limitations
 
@@ -177,6 +187,7 @@ content: { dir: rootfs }
 - No Btrfs-specific metadata (subvolume UUIDs, received UUIDs, qgroups,
   free-space tree) in the universal model.
 - The writer always uses mixed block groups with 4096-byte nodes, has no
-  free-space tree, compression, snapshots, subvolumes or journal. It produces a
-  fresh filesystem, not an edited copy of an existing one; hardlinks are
-  recreated as separate entries. Xattr values must fit in a single tree block.
+  free-space tree, snapshots, subvolumes or journal. It produces a fresh
+  filesystem, not an edited copy of an existing one; hardlinks are recreated as
+  separate entries. Xattr values must fit in a single tree block; compressed
+  extents are limited to 128 KiB.

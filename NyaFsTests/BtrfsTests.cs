@@ -412,6 +412,62 @@ namespace NyaFsTests
             Assert.False(new BtrfsWriter(16L << 20).CheckFilesystem(BigXattr));
         }
 
+        [Theory]
+        [InlineData(BtrfsCompression.Zlib)]
+        [InlineData(BtrfsCompression.Lzo)]
+        [InlineData(BtrfsCompression.Zstd)]
+        public void Btrfs_WriterCompression(BtrfsCompression Compression)
+        {
+            var Fs = WriterTree();
+            Fs.FsSize = 16L << 20;
+
+            var Writer = new BtrfsWriter(Fs.FsSize, "COMPRESS", 4096, Compression);
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Data = Writer.RawStream;
+
+            Assert.True(BtrfsReader.IsBtrfs(Data));
+            var Reader = new BtrfsReader(Data);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("hello btrfs", System.Text.Encoding.ASCII.GetString(
+                Reader.Read("/hello.txt")));
+
+            var Big = Reader.Read("/big.bin");
+            Assert.NotNull(Big);
+            Assert.Equal(70000, Big.Length);
+            for (int I = 0; I < Big.Length; I++)
+                Assert.Equal((byte)((I * 13 + 7) & 0xFF), Big[I]);
+
+            var Dir = Reader.Read("/dir");
+            Assert.Equal("aaa", System.Text.Encoding.ASCII.GetString(
+                Reader.Read("/dir/a.txt")));
+        }
+
+        [Fact]
+        public void Btrfs_DiffersWithCompression()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 16L << 20;
+            var Text = new byte[200000];
+            for (int I = 0; I < Text.Length; I++)
+                Text[I] = (byte)('a' + (I % 10));
+            Fs.Fs.Root.Items.Add(new FFile("text.bin", 0, 0, 0x1A4, Text));
+
+            var Plain = new BtrfsWriter(Fs.FsSize, "PLAIN", 4096,
+                BtrfsCompression.None);
+            Assert.True(Plain.CheckFilesystem(Fs));
+            Plain.WriteFs(Fs);
+
+            var Packed = new BtrfsWriter(Fs.FsSize, "PACKED", 4096,
+                BtrfsCompression.Zlib);
+            Assert.True(Packed.CheckFilesystem(Fs));
+            Packed.WriteFs(Fs);
+
+            Assert.Equal(Plain.RawStream.LongLength, Packed.RawStream.LongLength);
+            Assert.Equal(Sha256(Text), Sha256(new BtrfsReader(Packed.RawStream)
+                .Read("/text.bin")));
+        }
+
         [Fact]
         public void Btrfs_StoreViaPipeline()
         {

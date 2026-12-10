@@ -21,7 +21,10 @@ namespace NyaFsBtrfs
             new FilesystemOption("label", FilesystemOptionType.String, "",
                 "Volume label (up to 255 bytes)"),
             new FilesystemOption("nodesize", FilesystemOptionType.Integer, "4096",
-                "Tree block size (the writer supports 4096)")
+                "Tree block size (the writer supports 4096)"),
+            new FilesystemOption("compression", FilesystemOptionType.Enum, "none",
+                "Compression for regular file extents",
+                new[] { "none", "zlib", "lzo", "zstd" })
         };
 
         public override bool DetectFilesystem(ImageData Image)
@@ -42,7 +45,7 @@ namespace NyaFsBtrfs
             NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs)
         {
             return new BtrfsWriter(BtrfsWriter.ImageSize(Fs), GetLabel(Fs),
-                GetNodeSize(Fs));
+                GetNodeSize(Fs), GetCompression(Fs));
         }
 
         public override bool CheckFilesystem(NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs)
@@ -62,8 +65,36 @@ namespace NyaFsBtrfs
                 return false;
             }
 
-            return new BtrfsWriter(BtrfsWriter.ImageSize(Fs), Label, NodeSize)
-                .CheckFilesystem(Fs);
+            if (!TryGetCompression(Fs, out _))
+            {
+                NyaFs.Log.Error(0, "Btrfs compression must be none, zlib, lzo or zstd");
+                return false;
+            }
+
+            return new BtrfsWriter(BtrfsWriter.ImageSize(Fs), Label, NodeSize,
+                GetCompression(Fs)).CheckFilesystem(Fs);
+        }
+
+        private static BtrfsCompression GetCompression(
+            NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs)
+        {
+            TryGetCompression(Fs, out var Result);
+            return Result;
+        }
+
+        private static bool TryGetCompression(
+            NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs, out BtrfsCompression Result)
+        {
+            string Value = (Fs.GetFilesystemOption("btrfs", "compression", "none") ?? "none")
+                .Trim().ToLowerInvariant();
+            switch (Value)
+            {
+                case "none": Result = BtrfsCompression.None; return true;
+                case "zlib": Result = BtrfsCompression.Zlib; return true;
+                case "lzo": Result = BtrfsCompression.Lzo; return true;
+                case "zstd": Result = BtrfsCompression.Zstd; return true;
+                default: Result = BtrfsCompression.None; return false;
+            }
         }
 
         private static string GetLabel(NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem Fs) =>

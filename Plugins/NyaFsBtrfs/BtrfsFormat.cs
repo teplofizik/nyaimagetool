@@ -49,6 +49,7 @@ namespace NyaFsBtrfs
         public const byte KeyDirItem = 84;
         public const byte KeyDirIndex = 96;
         public const byte KeyExtentData = 108;
+        public const byte KeyExtentCsum = 128;
         public const byte KeyRootItem = 132;
         public const byte KeyExtentItem = 168;
         public const byte KeyMetadataItem = 169;
@@ -71,6 +72,7 @@ namespace NyaFsBtrfs
         public const ulong RootTreeDirObjectid = 6;
         public const ulong CsumTreeObjectid = 7;
         public const ulong UuidTreeObjectid = 9;
+        public const ulong ExtentCsumObjectid = ulong.MaxValue - 9;
         public const ulong DataRelocTreeObjectid = ulong.MaxValue - 8;
         public const ulong FirstFreeObjectid = 256;
         public const ulong FirstChunkTreeObjectid = 256;

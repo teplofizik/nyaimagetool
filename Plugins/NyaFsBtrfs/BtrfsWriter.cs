@@ -5,8 +5,11 @@ using NyaFs.ImageFormat.Elements.Fs;
 using NyaFs.ImageFormat.Elements.Fs.Writer;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Text;
 using DeviceChar = NyaFs.Filesystem.Universal.Items.Char;
+using FsFile = NyaFs.Filesystem.Universal.Items.File;
 
 namespace NyaFsBtrfs
 {
@@ -15,6 +18,14 @@ namespace NyaFsBtrfs
     /// device, mixed data/metadata block groups, crc32c, NODATASUM file data,
     /// no free-space tree, no snapshots and no CoW history.
     /// </summary>
+    public enum BtrfsCompression
+    {
+        None,
+        Zlib,
+        Lzo,
+        Zstd
+    }
+
     public sealed class BtrfsWriter : Writer
     {
         private const int SectorSize = 4096;
@@ -25,6 +36,7 @@ namespace NyaFsBtrfs
         private const ulong Generation = 1;
         private const int InlineLimit = 2048;
         private const int MaxExtent = 128 << 20;
+        private const int MaxCompressedExtent = 128 << 10;
         private const int DefaultNodeSize = 4096;
         private const long MinimumImageSize = 16L << 20;
         private const ulong SuperblockMirror1 = 0x4000000;
@@ -76,7 +88,11 @@ namespace NyaFsBtrfs
             public ulong Ino;
             public ulong FileOffset;
             public ulong Disk;
-            public ulong Length;
+            public ulong Length;      // uncompressed (sector-aligned) length
+            public ulong DiskLength;  // bytes occupied on disk (aligned stored size)
+            public byte Compression;
+            public byte[] Stored;     // padded stored bytes when compressed, null for raw
+            public byte[] Checksums;  // crc32c per 4096 of the stored bytes
         }
 
         private sealed class NoSpaceException : Exception
@@ -87,10 +103,12 @@ namespace NyaFsBtrfs
         private readonly long VolumeBytes;
         private readonly string VolumeLabel;
         private readonly int NodeSize;
+        private readonly BtrfsCompression CompressionMode;
 
         private byte[] FsData;
 
-        public BtrfsWriter(long VolumeBytes, string VolumeLabel = null, int NodeSize = DefaultNodeSize)
+        public BtrfsWriter(long VolumeBytes, string VolumeLabel = null,
+            int NodeSize = DefaultNodeSize, BtrfsCompression Compression = BtrfsCompression.None)
         {
             if ((NodeSize < 4096) || (NodeSize > 65536) || ((NodeSize & (NodeSize - 1)) != 0))
                 throw new ArgumentOutOfRangeException(nameof(NodeSize));
@@ -101,6 +119,7 @@ namespace NyaFsBtrfs
             this.VolumeBytes = VolumeBytes;
             this.VolumeLabel = VolumeLabel ?? "";
             this.NodeSize = NodeSize;
+            this.CompressionMode = Compression;
         }
 
         public override bool HasRawStreamData => FsData != null;
@@ -207,7 +226,7 @@ namespace NyaFsBtrfs
                 Callback(new FsNode
                 {
                     Type = Item.ItemType,
-                    Content = (Item as File)?.Content,
+                    Content = (Item as FsFile)?.Content,
                     User = Item.User,
                     Group = Item.Group,
                     Mode = Item.Mode
@@ -317,7 +336,7 @@ namespace NyaFsBtrfs
 
                     case FilesystemItemType.File:
                     case FilesystemItemType.HardLink:
-                        Node.Content = (Item as File)?.Content ?? Array.Empty<byte>();
+                        Node.Content = (Item as FsFile)?.Content ?? Array.Empty<byte>();
                         Parent.Children.Add(Node);
                         break;
 
@@ -397,12 +416,7 @@ namespace NyaFsBtrfs
             int FsBlockCount = Image.BlocksOf(BtrfsFormat.FsTreeObjectid).Count;
 
             ulong RootAddress = FsEnd;
-            ulong DevAddress = RootAddress + (ulong)NodeSize;
-            ulong CsumAddress = DevAddress + (ulong)NodeSize;
-            ulong UuidAddress = CsumAddress + (ulong)NodeSize;
-            ulong RelocAddress = UuidAddress + (ulong)NodeSize;
-            ulong ExtentAddress = RelocAddress + (ulong)NodeSize;
-
+            int CsumBlocks = 1;
             int ExtentBlocks = 1;
             byte[] ExtentLevels = { 0 };
             ulong RootRoot = 0;
@@ -411,10 +425,17 @@ namespace NyaFsBtrfs
             byte DevLevel = 0, CsumLevel = 0, UuidLevel = 0, RelocLevel = 0;
             List<DataExtent> Extents = null;
             ulong DataEnd = 0;
+            ulong ExtentAddress = 0;
+            ulong DataAddressFinal = 0;
 
-            for (int Iteration = 0; Iteration < 20; Iteration++)
+            for (int Iteration = 0; Iteration < 30; Iteration++)
             {
-                ulong DataAddress = ExtentAddress + (ulong)ExtentBlocks * (ulong)NodeSize;
+                ulong DevAddress = RootAddress + (ulong)NodeSize;
+                ulong CsumAddress = DevAddress + (ulong)NodeSize;
+                ulong UuidAddress = CsumAddress + (ulong)CsumBlocks * (ulong)NodeSize;
+                ulong RelocAddress = UuidAddress + (ulong)NodeSize;
+                ulong ExtentAddressNow = RelocAddress + (ulong)NodeSize;
+                ulong DataAddress = ExtentAddressNow + (ulong)ExtentBlocks * (ulong)NodeSize;
 
                 Image.Blocks.Clear();
                 foreach (var Block in ChunkBlocks)
@@ -441,10 +462,15 @@ namespace NyaFsBtrfs
                     throw new NoSpaceException("Btrfs: device tree does not fit its slot");
 
                 Image.Reset(CsumAddress);
-                CsumRoot = Image.Pack(new List<BuildItem>(), BtrfsFormat.CsumTreeObjectid);
+                CsumRoot = Image.Pack(BuildCsumItems(Extents), BtrfsFormat.CsumTreeObjectid);
                 CsumLevel = (byte)Image.LastLevel(BtrfsFormat.CsumTreeObjectid);
+                var CsumBlocksInfo = Image.BlocksOf(BtrfsFormat.CsumTreeObjectid);
+                int CsumBlocksNow = CsumBlocksInfo.Count;
                 if (Image.Cursor != UuidAddress)
-                    throw new NoSpaceException("Btrfs: csum tree does not fit its slot");
+                {
+                    CsumBlocks = CsumBlocksNow;
+                    continue;
+                }
 
                 byte[] FsIdBytes = FsId;
                 Image.Reset(UuidAddress);
@@ -469,13 +495,16 @@ namespace NyaFsBtrfs
                 };
                 RelocRoot = Image.Pack(RelocItems, BtrfsFormat.DataRelocTreeObjectid);
                 RelocLevel = (byte)Image.LastLevel(BtrfsFormat.DataRelocTreeObjectid);
-                if (Image.Cursor != ExtentAddress)
+                if (Image.Cursor != ExtentAddressNow)
                     throw new NoSpaceException("Btrfs: data reloc tree does not fit its slot");
 
                 var RootItems = new List<BuildItem>
                 {
                     new(BtrfsFormat.ExtentTreeObjectid, BtrfsFormat.KeyRootItem, 0,
-                        RootItem(ExtentAddress, (byte)MaxLevel(ExtentLevels), (ulong)ExtentBlocks * (ulong)NodeSize, 0, null)),
+                        RootItem(ExtentAddressNow +
+                            (ulong)(ExtentBlocks - 1) * (ulong)NodeSize,
+                            (byte)MaxLevel(ExtentLevels),
+                            (ulong)ExtentBlocks * (ulong)NodeSize, 0, null)),
                     new(BtrfsFormat.DevTreeObjectid, BtrfsFormat.KeyRootItem, 0,
                         RootItem(DevRoot, DevLevel, (ulong)NodeSize, 0, null)),
                     new(BtrfsFormat.FsTreeObjectid, BtrfsFormat.KeyInodeRef,
@@ -491,7 +520,7 @@ namespace NyaFsBtrfs
                             BtrfsFormat.KeyRootItem, ulong.MaxValue, "default",
                             BtrfsFormat.FtDir)),
                     new(BtrfsFormat.CsumTreeObjectid, BtrfsFormat.KeyRootItem, 0,
-                        RootItem(CsumRoot, CsumLevel, (ulong)NodeSize, 0, null)),
+                        RootItem(CsumRoot, CsumLevel, (ulong)CsumBlocksNow * (ulong)NodeSize, 0, null)),
                     new(BtrfsFormat.UuidTreeObjectid, BtrfsFormat.KeyRootItem, 0,
                         RootItem(UuidRoot, UuidLevel, (ulong)NodeSize, 0, null)),
                     new(BtrfsFormat.DataRelocTreeObjectid, BtrfsFormat.KeyRootItem, 0,
@@ -509,33 +538,77 @@ namespace NyaFsBtrfs
                 if (Image.Cursor != DevAddress)
                     throw new NoSpaceException("Btrfs: root tree does not fit its slot");
 
-                var ExtentItems = BuildExtentItems(ChunkBlocks, FsBlocks,
-                    RootRoot, RootLevel, DevRoot, DevLevel, CsumRoot, CsumLevel,
-                    UuidRoot, UuidLevel, RelocRoot, RelocLevel,
-                    ExtentAddress, ExtentBlocks, ExtentLevels, Extents,
-                    (ulong)FsBlocks.Count * (ulong)NodeSize, (ulong)ExtentBlocks * (ulong)NodeSize,
-                    DataEnd - DataAddress, MixLength);
+                var ExtentBlocksInfo = new List<BlockInfo>();
+                for (int I = 0; I < ExtentBlocks; I++)
+                    ExtentBlocksInfo.Add(new BlockInfo
+                    {
+                        Address = ExtentAddressNow + (ulong)I * (ulong)NodeSize,
+                        Level = ExtentLevels[I],
+                        Owner = BtrfsFormat.ExtentTreeObjectid
+                    });
 
-                Image.Reset(ExtentAddress);
+                var MetadataBlocks = new List<BlockInfo>();
+                MetadataBlocks.AddRange(ChunkBlocks);
+                MetadataBlocks.AddRange(FsBlocks);
+                MetadataBlocks.Add(new BlockInfo
+                {
+                    Address = RootRoot,
+                    Level = RootLevel,
+                    Owner = BtrfsFormat.RootTreeObjectid
+                });
+                MetadataBlocks.Add(new BlockInfo
+                {
+                    Address = DevRoot,
+                    Level = DevLevel,
+                    Owner = BtrfsFormat.DevTreeObjectid
+                });
+                MetadataBlocks.AddRange(CsumBlocksInfo);
+                MetadataBlocks.Add(new BlockInfo
+                {
+                    Address = UuidRoot,
+                    Level = UuidLevel,
+                    Owner = BtrfsFormat.UuidTreeObjectid
+                });
+                MetadataBlocks.Add(new BlockInfo
+                {
+                    Address = RelocRoot,
+                    Level = RelocLevel,
+                    Owner = BtrfsFormat.DataRelocTreeObjectid
+                });
+                MetadataBlocks.AddRange(ExtentBlocksInfo);
+
+                ulong MixedDataBytes = 0;
+                foreach (var Extent in Extents)
+                    MixedDataBytes += Extent.DiskLength;
+                ulong MixedUsed = (ulong)(FsBlockCount + 4 + CsumBlocksNow + ExtentBlocks) *
+                    (ulong)NodeSize + MixedDataBytes;
+                var ExtentItems = BuildExtentItems(ChunkBlocks, MetadataBlocks,
+                    MixedUsed, Extents, MixLength);
+
+                Image.Reset(ExtentAddressNow);
                 Image.KeepOnly(BtrfsFormat.ChunkTreeObjectid, BtrfsFormat.FsTreeObjectid,
                     BtrfsFormat.RootTreeObjectid, BtrfsFormat.DevTreeObjectid,
                     BtrfsFormat.CsumTreeObjectid, BtrfsFormat.UuidTreeObjectid,
                     BtrfsFormat.DataRelocTreeObjectid);
                 Image.Pack(ExtentItems, BtrfsFormat.ExtentTreeObjectid);
-                var ExtentBlocksInfo = Image.BlocksOf(BtrfsFormat.ExtentTreeObjectid);
-                byte[] NewLevels = new byte[ExtentBlocksInfo.Count];
+                var ExtentBlocksResult = Image.BlocksOf(BtrfsFormat.ExtentTreeObjectid);
+                byte[] NewLevels = new byte[ExtentBlocksResult.Count];
                 for (int I = 0; I < NewLevels.Length; I++)
-                    NewLevels[I] = ExtentBlocksInfo[I].Level;
+                    NewLevels[I] = ExtentBlocksResult[I].Level;
 
-                if ((NewLevels.Length == ExtentBlocks) &&
-                    SameLevels(NewLevels, ExtentLevels))
-                    break;
-
+                bool Stable = (CsumBlocksNow == CsumBlocks) &&
+                    (NewLevels.Length == ExtentBlocks) &&
+                    SameLevels(NewLevels, ExtentLevels);
+                CsumBlocks = CsumBlocksNow;
                 ExtentBlocks = NewLevels.Length;
                 ExtentLevels = NewLevels;
+                ExtentAddress = ExtentAddressNow;
+                DataAddressFinal = DataAddress;
+                if (Stable)
+                    break;
             }
 
-            // Data: write each allocated extent at the address recorded for it.
+            // Data: copy the stored (possibly compressed) extent bytes.
             var ContentByIno = new Dictionary<ulong, byte[]>();
             foreach (var Node in FsNodes)
                 if (!Node.IsDir && (Node.Content != null) && (Node.Content.Length > InlineLimit))
@@ -543,6 +616,12 @@ namespace NyaFsBtrfs
 
             foreach (var Extent in Extents)
             {
+                if (Extent.Stored != null)
+                {
+                    Array.Copy(Extent.Stored, 0, Image.Data, (long)Extent.Disk,
+                        (long)Extent.DiskLength);
+                    continue;
+                }
                 if (!ContentByIno.TryGetValue(Extent.Ino, out var Content))
                     continue;
                 long FileOffset = (long)Extent.FileOffset;
@@ -553,11 +632,15 @@ namespace NyaFsBtrfs
             }
 
             ulong SystemUsed = (ulong)ChunkBlocks.Count * (ulong)NodeSize;
-            ulong MixedUsed = (ulong)(FsBlockCount + 5 + ExtentBlocks) * (ulong)NodeSize + (DataEnd - (ExtentAddress + (ulong)ExtentBlocks * (ulong)NodeSize));
+            ulong FinalDataBytes = 0;
+            foreach (var Extent in Extents)
+                FinalDataBytes += Extent.DiskLength;
+            ulong MixedUsedFinal = (ulong)(FsBlockCount + 4 + CsumBlocks + ExtentBlocks) *
+                (ulong)NodeSize + FinalDataBytes;
 
             Image.WriteSuperblock(SuperblockOffset, RootRoot, RootLevel, ChunkRoot,
                 (byte)Image.LastLevel(BtrfsFormat.ChunkTreeObjectid), (ulong)Total,
-                SystemUsed + MixedUsed, VolumeLabel, FsId,
+                SystemUsed + MixedUsedFinal, VolumeLabel, FsId,
                 DevItem((ulong)Total, SystemLength + MixLength),
                 ChunkItem(SystemStart, SystemLength, BtrfsFormat.ChunkTypeSystem, 4096, 0));
 
@@ -584,17 +667,35 @@ namespace NyaFsBtrfs
             return true;
         }
 
+        private List<BuildItem> BuildCsumItems(List<DataExtent> Extents)
+        {
+            var Items = new List<BuildItem>();
+            int MaxChecksums = Math.Max(1,
+                (NodeSize - BtrfsFormat.HeaderSize - 25 - 32) / 4);
+            foreach (var Extent in Extents)
+            {
+                if ((Extent.Checksums == null) || (Extent.Checksums.Length == 0))
+                    continue;
+                int Count = Extent.Checksums.Length / 4;
+                for (int Start = 0; Start < Count; Start += MaxChecksums)
+                {
+                    int Take = Math.Min(MaxChecksums, Count - Start);
+                    var Data = new byte[Take * 4];
+                    Array.Copy(Extent.Checksums, Start * 4, Data, 0, Data.Length);
+                    Items.Add(new BuildItem(BtrfsFormat.ExtentCsumObjectid,
+                        BtrfsFormat.KeyExtentCsum,
+                        Extent.Disk + (ulong)Start * (ulong)SectorSize, Data));
+                }
+            }
+            return Items;
+        }
+
         private List<BuildItem> BuildExtentItems(List<BlockInfo> ChunkBlocks,
-            List<BlockInfo> FsBlocks, ulong RootRoot, byte RootLevel,
-            ulong DevRoot, byte DevLevel, ulong CsumRoot, byte CsumLevel,
-            ulong UuidRoot, byte UuidLevel, ulong RelocRoot, byte RelocLevel,
-            ulong ExtentAddress, int ExtentBlocks, byte[] ExtentLevels,
-            List<DataExtent> Extents, ulong FsBytes, ulong ExtentBytes,
-            ulong DataBytes, ulong MixLength)
+            List<BlockInfo> MetadataBlocks, ulong MixedUsed, List<DataExtent> Extents,
+            ulong MixLength)
         {
             var Items = new List<BuildItem>();
             ulong SystemUsed = (ulong)ChunkBlocks.Count * (ulong)NodeSize;
-            ulong MixedUsed = FsBytes + 5 * (ulong)NodeSize + ExtentBytes + DataBytes;
 
             Items.Add(new BuildItem(SystemStart, BtrfsFormat.KeyBlockGroupItem, SystemLength,
                 BlockGroupItem(SystemUsed, BtrfsFormat.ChunkTypeSystem)));
@@ -602,20 +703,11 @@ namespace NyaFsBtrfs
                 BlockGroupItem(MixedUsed, BtrfsFormat.ChunkTypeData |
                     BtrfsFormat.ChunkTypeMetadata)));
 
-            AddMetadata(Items, ChunkBlocks);
-            AddMetadata(Items, FsBlocks);
-            AddMetadata(Items, new List<BlockInfo> { new() { Address = RootRoot, Level = RootLevel, Owner = BtrfsFormat.RootTreeObjectid } });
-            AddMetadata(Items, new List<BlockInfo> { new() { Address = DevRoot, Level = DevLevel, Owner = BtrfsFormat.DevTreeObjectid } });
-            AddMetadata(Items, new List<BlockInfo> { new() { Address = CsumRoot, Level = CsumLevel, Owner = BtrfsFormat.CsumTreeObjectid } });
-            AddMetadata(Items, new List<BlockInfo> { new() { Address = UuidRoot, Level = UuidLevel, Owner = BtrfsFormat.UuidTreeObjectid } });
-            AddMetadata(Items, new List<BlockInfo> { new() { Address = RelocRoot, Level = RelocLevel, Owner = BtrfsFormat.DataRelocTreeObjectid } });
-            for (int I = 0; I < ExtentBlocks; I++)
-                Items.Add(MetadataItem(ExtentAddress + (ulong)I * (ulong)NodeSize, ExtentLevels[I],
-                    BtrfsFormat.ExtentTreeObjectid));
+            AddMetadata(Items, MetadataBlocks);
 
             foreach (var Extent in Extents)
-                Items.Add(new BuildItem(Extent.Disk, BtrfsFormat.KeyExtentItem, Extent.Length,
-                    ExtentItem(Extent.Ino, Extent.FileOffset)));
+                Items.Add(new BuildItem(Extent.Disk, BtrfsFormat.KeyExtentItem,
+                    Extent.DiskLength, ExtentItem(Extent.Ino, Extent.FileOffset)));
 
             return Items;
         }
@@ -728,7 +820,7 @@ namespace NyaFsBtrfs
                 }
 
                 byte[] Content = Node.Content ?? Array.Empty<byte>();
-                uint Flags = (Content.Length > 0) ? 1u : 0u; // NODATASUM
+                uint Flags = 0;
 
                 if ((Node.Type == FilesystemItemType.Character) ||
                     (Node.Type == FilesystemItemType.Block))
@@ -764,39 +856,150 @@ namespace NyaFsBtrfs
                 }
 
                 ulong Allocated = Align((ulong)Content.Length);
+                var Input = new byte[Allocated];
+                Array.Copy(Content, 0, Input, 0, Content.Length);
                 Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
                     InodeItem((ulong)Content.Length, Allocated, ModeOf(Node),
                         Node.User, Node.Group, 0, Flags)));
 
                 ulong FileOffset = 0;
-                while (FileOffset < (ulong)Content.Length)
+                ulong ReadOffset = 0;
+                while (ReadOffset < Allocated)
                 {
                     Cursor = SkipReserved(Cursor);
-                    ulong Limit = (ulong)MaxExtent;
+                    ulong Limit = (CompressionMode == BtrfsCompression.None)
+                        ? (ulong)MaxExtent : (ulong)MaxCompressedExtent;
                     ulong Reserved = NextReservedStart(Cursor);
                     if (Reserved > Cursor)
                         Limit = Math.Min(Limit, Reserved - Cursor);
 
-                    ulong ChunkLength = Math.Min(Limit,
-                        (ulong)Content.Length - FileOffset);
-                    ulong ChunkAllocated = Align(ChunkLength);
+                    ulong ChunkLength = Math.Min(Limit, Allocated - ReadOffset);
+                    var Slice = new byte[ChunkLength];
+                    Array.Copy(Input, (long)ReadOffset, Slice, 0, (long)ChunkLength);
+
+                    CompressChunk(Slice, out byte Compression, out byte[] Stored,
+                        out ulong DiskLength);
+                    byte[] StoredData = Stored ?? Slice;
+
                     ulong Disk = Cursor;
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyExtentData, FileOffset,
-                        RegularExtent(Disk, ChunkAllocated)));
+                        RegularExtent(Disk, DiskLength, ChunkLength, Compression)));
                     Extents.Add(new DataExtent
                     {
                         Ino = Node.Ino,
                         FileOffset = FileOffset,
                         Disk = Disk,
-                        Length = ChunkAllocated
+                        Length = ChunkLength,
+                        DiskLength = DiskLength,
+                        Compression = Compression,
+                        Stored = Stored,
+                        Checksums = ChecksumsOf(StoredData)
                     });
-                    Cursor += ChunkAllocated;
+                    Cursor += DiskLength;
+                    ReadOffset += ChunkLength;
                     FileOffset += ChunkLength;
                 }
             }
 
             DataEnd = Cursor;
             return Items;
+        }
+
+        private void CompressChunk(byte[] Input, out byte Compression, out byte[] Stored,
+            out ulong DiskLength)
+        {
+            Compression = 0;
+            Stored = null;
+            DiskLength = (ulong)Input.Length;
+
+            if (CompressionMode == BtrfsCompression.None)
+                return;
+
+            byte[] Packed;
+            try
+            {
+                Packed = CompressionMode switch
+                {
+                    BtrfsCompression.Zlib => CompressZlib(Input),
+                    BtrfsCompression.Zstd => CompressZstd(Input),
+                    BtrfsCompression.Lzo => CompressLzo(Input),
+                    _ => null
+                };
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            if ((Packed == null) || (Packed.Length >= Input.Length))
+                return;
+
+            DiskLength = Align((ulong)Packed.Length);
+            Stored = new byte[DiskLength];
+            Array.Copy(Packed, Stored, Packed.Length);
+            Compression = (byte)CompressionMode;
+        }
+
+        private static byte[] CompressZlib(byte[] Input)
+        {
+            using var Output = new MemoryStream();
+            using (var Zlib = new ZLibStream(Output, CompressionLevel.Optimal, true))
+                Zlib.Write(Input, 0, Input.Length);
+            return Output.ToArray();
+        }
+
+        private static byte[] CompressZstd(byte[] Input)
+        {
+            using var Compressor = new ZstdSharp.Compressor();
+            return Compressor.Wrap(Input).ToArray();
+        }
+
+        private static byte[] CompressLzo(byte[] Input)
+        {
+            using var Output = new MemoryStream();
+            Output.Write(new byte[4], 0, 4);
+            for (int Offset = 0; Offset < Input.Length; Offset += SectorSize)
+            {
+                int Length = Math.Min(SectorSize, Input.Length - Offset);
+                var Block = new byte[Length];
+                Array.Copy(Input, Offset, Block, 0, Length);
+                var Packed = NyaLZO.LZO1xCompressor.Compress(Block);
+
+                long Remaining = SectorSize - (Output.Position % SectorSize);
+                if (Remaining < 4)
+                    Output.Write(new byte[Remaining], 0, (int)Remaining);
+
+                var Size = new byte[4];
+                Size[0] = (byte)Packed.Length;
+                Size[1] = (byte)(Packed.Length >> 8);
+                Size[2] = (byte)(Packed.Length >> 16);
+                Size[3] = (byte)(Packed.Length >> 24);
+                Output.Write(Size, 0, 4);
+                Output.Write(Packed, 0, Packed.Length);
+            }
+
+            var Result = Output.ToArray();
+            int Total = Result.Length;
+            Result[0] = (byte)Total;
+            Result[1] = (byte)(Total >> 8);
+            Result[2] = (byte)(Total >> 16);
+            Result[3] = (byte)(Total >> 24);
+            return Result;
+        }
+
+        private static byte[] ChecksumsOf(byte[] Data)
+        {
+            int Sectors = Data.Length / SectorSize;
+            var Result = new byte[Sectors * 4];
+            for (int I = 0; I < Sectors; I++)
+            {
+                uint Crc = BtrfsTreeReader.Crc32c(Data, I * SectorSize, SectorSize);
+                Result[I * 4] = (byte)Crc;
+                Result[I * 4 + 1] = (byte)(Crc >> 8);
+                Result[I * 4 + 2] = (byte)(Crc >> 16);
+                Result[I * 4 + 3] = (byte)(Crc >> 24);
+            }
+            return Result;
         }
 
         private static ulong Align(ulong Value) => (Value + (ulong)SectorSize - 1) /
@@ -921,16 +1124,18 @@ namespace NyaFsBtrfs
             return Data;
         }
 
-        private static byte[] RegularExtent(ulong Disk, ulong Length)
+        private static byte[] RegularExtent(ulong Disk, ulong DiskLength, ulong RamBytes,
+            byte Compression)
         {
             var Data = new byte[53];
             WriteU64(Data, 0, Generation);
-            WriteU64(Data, 8, Length);
+            WriteU64(Data, 8, RamBytes);
+            Data[16] = Compression;
             Data[20] = BtrfsFormat.ExtentReg;
             WriteU64(Data, 21, Disk);
-            WriteU64(Data, 29, Length);
+            WriteU64(Data, 29, DiskLength);
             WriteU64(Data, 37, 0);
-            WriteU64(Data, 45, Length);
+            WriteU64(Data, 45, RamBytes);
             return Data;
         }
 
