@@ -111,7 +111,7 @@ Supported at now:
 19. XFS v4/v5 (RW; v5 CRC writer, shortform/block/leaf/node dirs incl. >167 entries, inline/bmbt extents, symlinks, devices, fifo/socket, shortform xattrs).
 20. Minix v1/v2/v3 (RW; 14/30/60-char names, indirect blocks, symlinks/devices).
 21. NTFS (RW; fresh 3.1 volume, MFT, resident/non-resident DATA, B+tree indexes).
-22. HFS classic / Mac OS Standard (RW; MDB, catalog B-tree, extents overflow).
+22. HFS classic / Mac OS Standard and HFS+/HFSX (RW; MDB/volume header, catalog B-tree, Unicode keys, extents overflow, inline xattrs, symlinks/devices).
 23. CP/M 2.2/3 (external `NyaFsAncientFs` plugin; 8.3 names, user areas, skew, extents; flat `ibm-3740` repack writer).
 24. MFS / Macintosh File System (external `NyaFsAncientFs` plugin, read-only; flat 400K volumes).
 25. Disk Copy 4.2 image wrapper (external `NyaFsAncientFs` plugin; unwraps MFS/HFS volumes).

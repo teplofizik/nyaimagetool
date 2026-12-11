@@ -1,8 +1,8 @@
 # HFS (Mac OS Standard) filesystem
 
 HFS classic, the flat 1985 Macintosh filesystem, is read and written
-(`fs.hfs`, aliases `hfs-classic`, `macos-standard`). HFS+ / HFSX volumes are
-not handled by this plugin.
+(`fs.hfs`, aliases `hfs-classic`, `macos-standard`). HFS+ / HFSX volumes are handled by the separate
+s.hfsplus plugin (docs/hfsplus.md).
 
 ## On-disk layout
 
