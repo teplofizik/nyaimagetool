@@ -6,8 +6,9 @@ a fresh "first clean snapshot"; it does not edit an existing filesystem.
 ## Reading
 
 The reader supports v4 and v5, both byte orders, 4 KiB blocks, extents and
-btree data forks, shortform/block/leaf/node directories, and reports files,
-directories, symlinks, device nodes and hardlinks (as separate entries).
+btree data forks, shortform/block/leaf/node directories, symlinks (including
+v5 remote `XSLM` blocks), device nodes (v5 `(major << 18) | minor` encoding),
+and shortform extended attributes. Hardlinks are exposed as separate entries.
 
 ## Writing
 
@@ -30,28 +31,35 @@ Layout follows mkfs:
   64-inode chunk at block 8 (`rootino 64`, `rbmino 65`, `rsumino 66`);
 - AG1: same headers/btrees, log at block 4, AGFL after the log, free space
   after that;
-- all free space btrees and the inode btree are single-leaf trees; additional
+- all free-space btrees and the inode btree are single-leaf trees; additional
   inode chunks are taken from AG0's free extent, and all AGF/AGI/sb counters
   (`fdblocks`, `icount`, `ifree`, `longest`, ...) are kept exact;
 - every metadata buffer gets a CRC32C (superblock, AG headers, btree blocks,
-  inodes, directory blocks), and the log gets mkfs's initial clean-unmount
-  record. A fully zeroed log can make the kernel choose the "totally zeroed
-  log" recovery path and hang on unmount after a large checkpoint, so the
-  record is written explicitly.
+  inodes, directory blocks, remote-symlink blocks), and the log gets mkfs's
+  initial clean-unmount record. A fully zeroed log can make the kernel choose
+  the "totally zeroed log" recovery path and hang on unmount after a large
+  checkpoint, so the record is written explicitly.
 
 Supported entries:
 
-- regular files, including empty files; a file uses **one contiguous extent**
-  stored inline in the inode (`forkoff = 0`, up to 21 inline extents; the
-  writer only needs one);
-- directories in shortform while they fit the 336-byte data fork, otherwise
-  a single `XDB3` block with **at most 167 entries including `.` and `..`**;
+- **files**: inline extent lists while they fit the data fork, otherwise a
+  level-1 `BMA3` bmbt leaf (up to ~5020 extents); files may span both AGs,
+  empty files are allowed;
+- **directories**: shortform while they fit the 336-byte data fork, a single
+  `XDB3` block, `XDD3` data blocks with a leaf1 block, or the `XEBE` node /
+  leafn / free (`XDF3`) tree (two levels, up to ~250 000 entries);
+- **symlinks**: local while they fit the inode, otherwise a single-block
+  remote symlink with the v5 `XSLM` header (target up to 4040 bytes);
+- **special files**: character/block devices (v5 `(major << 18) | minor`),
+  fifos and sockets;
+- **xattrs**: shortform attribute fork (suffix <=255 bytes, value <=255 bytes,
+  total set <=328 bytes) in the `user.`, `trusted.` and `security.`
+  namespaces;
 - 255-byte UTF-8 names, uid/gid, permissions, 32-bit timestamps.
 
-Limits: 32 MiB - 2 GiB, exactly 2 AGs, single-leaf btrees (up to 255 inode
-chunks / 16320 inodes and 505 free extents per AG in practice), one extreme
-per file. Larger directories, multi-extent files and directories with leaf/node
-format are rejected with a clear error.
+Limits: 32 MiB - 2 GiB, exactly 2 AGs; one bmbt level; directories at most two
+node levels; xattrs shortform only; no `system.` xattrs. XFS has no file
+compression, so none is implemented.
 
 ```yaml
 schema: 1
@@ -69,29 +77,36 @@ store rootfs.img ramfs xfs
 
 ## Verification
 
-- `NyaFsTests/XfsWriterTests.cs` (9 tests): reader round-trip, empty volume,
-  shortform and `XDB3` directories, the 165/166-user-entry capacity boundary,
-  a 1 MiB file, rejection of symlinks/device nodes/fifos/sockets/long and
-  duplicate names/too-small images, the clean-log record, directory hash
-  vectors, and the script `store` path.
-- Oracle checks in WSL (kernel 6.18, xfsprogs 6.18) on a CLI-built 32 MiB image
-  (125 files, nested dirs, 120-entry block directory, 1 MiB and 70 KB files,
-  200-character name):
-  - `xfs_repair -n` clean, `hex_v5/crc_scan.py` reports **0 BAD**;
-  - read-only mount: SHA-256 and size of every file match the source tree;
-  - read-write mount: new files and directories (including a 50-file directory)
-    are created, the unmount is clean, `xfs_repair -n` is clean again and all
-    old/new files read back.
-- The same checks were run with 40, 48 and 64 MiB images (including
-  non-power-of-two `agblocks`) and with a 120-entry `XDB3` directory and
-  multi-hundred-KB files.
+- `NyaFsTests/XfsWriterTests.cs` (16 tests): reader round-trip, empty volume,
+  shortform/XDB3/XDD3/leaf/node directories (including 300- and 1500-entry
+  trees), the single-block entry-count boundary, inline and bmbt (multi-extent,
+  AG-spanning) files, local/remote symlinks, character/block devices, fifo,
+  socket, shortform xattrs, the clean-log record, directory hash vectors,
+  rejections, reader support for `XSLM` links / v5 rdev / xattrs, and the
+  script `store` path.
+- Oracle checks in WSL (kernel 6.18, xfsprogs 6.18) on a 40 MiB image with
+  allocation capped at four blocks per run to force fragmentation: 300- and
+  1500-entry directories, 64- and 384-extent bmbt files, a bmbt+xattr file,
+  3-extent file, local 11/200-byte and remote 500-byte symlinks, char 1:3,
+  block 8:1, fifo, socket and xattrs (`user.*`, `trusted.*`, `security.*`) on
+  files, directories, the root, devices and symlinks:
+  - `xfs_repair -n` clean before and after read-write use;
+  - `hex_v5/crc_scan.py` reports **0 BAD** (1893 structures);
+  - `xfs_logprint -t` reports the log state `<CLEAN>`;
+  - read-write mount lists/reads 300/1500 entries, `readlink`/`stat` show the
+    expected targets and device numbers, `getxattr` returns every value, and
+    SHA-256/size of all files match;
+  - creating files/directories and a new xattr, then unmounting, leaves
+    `xfs_repair -n` clean and the data readable after remount.
+- The same checks were run with 32/40/48/64 MiB images, including
+  non-power-of-two `agblocks`.
 
 ## Limitations
 
-- No symlinks, device nodes, fifos, sockets or hardlink identity; files and
-  directories only.
-- One extent per file; directories limited to shortform or one `XDB3` block
-  (167 entries). Leaf/node directories and bmbt data forks are not written.
-- No xattrs, sparse/unwritten extents, quotas, realtime device, reflink or
-  rmap.
+- No hardlink identity (hardlinks become separate files), no reflink/rmap,
+  quotas, realtime device or `bigtime`.
+- No sparse/unwritten extents; one bmbt level; directories at most two node
+  levels; xattrs shortform only (no attr leaf/remote-value forks).
+- No `system.` xattrs. XFS does not provide file compression; use Btrfs,
+  SquashFS or EROFS when space is the priority.
 - Fixed geometry: 4 KiB blocks, 512-byte inodes, two AGs, 4 MiB log.
