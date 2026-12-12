@@ -233,13 +233,13 @@ namespace NyaFsTests
                 Encoding.ASCII.GetBytes("x")));
             Assert.False(new ApfsFsBuilder(Orphan.FsSize, "VOL").CheckFilesystem(Orphan));
 
-            // Inline extended attributes must fit.
-            var BigXattr = new LinuxFilesystem();
-            BigXattr.FsSize = TestSize;
-            var Big = new FFile("/big.bin", 0, 0, 0x1A4, new byte[4]);
-            Big.Xattrs["user.big"] = new byte[4000];
-            BigXattr.Fs.Root.Items.Add(Big);
-            Assert.False(new ApfsFsBuilder(BigXattr.FsSize, "VOL").CheckFilesystem(BigXattr));
+            // Extended attribute names are limited to 255 bytes.
+            var LongXattr = new LinuxFilesystem();
+            LongXattr.FsSize = TestSize;
+            var Named = new FFile("/named.bin", 0, 0, 0x1A4, new byte[4]);
+            Named.Xattrs[new string('x', 256)] = new byte[4];
+            LongXattr.Fs.Root.Items.Add(Named);
+            Assert.False(new ApfsFsBuilder(LongXattr.FsSize, "VOL").CheckFilesystem(LongXattr));
 
             // Names are limited to 255 bytes.
             var LongName = new LinuxFilesystem();
@@ -247,6 +247,14 @@ namespace NyaFsTests
             LongName.Fs.Root.Items.Add(new FFile("/" + new string('n', 256), 0, 0, 0x1A4,
                 new byte[0]));
             Assert.False(new ApfsFsBuilder(LongName.FsSize, "VOL").CheckFilesystem(LongName));
+
+            // An extended attribute larger than the container cannot be stored.
+            var HugeXattr = new LinuxFilesystem();
+            HugeXattr.FsSize = TestSize;
+            var Huge = new FFile("/huge-xattr.bin", 0, 0, 0x1A4, new byte[4]);
+            Huge.Xattrs["user.huge"] = new byte[4 << 20];
+            HugeXattr.Fs.Root.Items.Add(Huge);
+            Assert.False(new ApfsFsBuilder(HugeXattr.FsSize, "VOL").CheckFilesystem(HugeXattr));
 
             // The container must be large enough for the content.
             var TooSmall = new LinuxFilesystem();
@@ -451,6 +459,175 @@ namespace NyaFsTests
         }
 
 
+        [Fact]
+        public void Apfs_WriterLargeXattrs()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 16L << 20;
+
+            var FileContent = Pattern(9000, 31);
+            var FileLarge = Pattern(1 << 20, 41);
+            var FileSmall = Pattern(10 << 10, 42);
+            var DirValue = Pattern(10 << 10, 43);
+            var LinkValue = Pattern(10 << 10, 44);
+            var RootValue = Pattern(10 << 10, 45);
+
+            var File = new FFile("/big.bin", 1, 2, 0x1A4, FileContent);
+            File.Xattrs["user.large"] = FileLarge;
+            File.Xattrs["user.note"] = Encoding.ASCII.GetBytes("inline-note");
+            File.Xattrs["user.tenk"] = FileSmall;
+            Fs.Fs.Root.Items.Add(File);
+
+            var Dir = new FDir("/xdir", 3, 4, 0x1ED);
+            Dir.Xattrs["user.tenk"] = DirValue;
+            Dir.Items.Add(new FFile("/xdir/inner.txt", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("inner")));
+            Fs.Fs.Root.Items.Add(Dir);
+
+            var Link = new FLink("/xlink", 0, 0, 0x1FF, "big.bin");
+            Link.Xattrs["user.tenk"] = LinkValue;
+            Fs.Fs.Root.Items.Add(Link);
+
+            Fs.Fs.Root.Xattrs["user.tenk"] = RootValue;
+
+            var Builder = new ApfsFsBuilder(Fs.FsSize, "BIGXATTR", 8);
+            BaseFsWriter.Populate(Builder, Fs);
+
+            var Image = Builder.GetFilesystemImage();
+            MaybeDump(Image, "xattrs-large.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(FileContent, Reader.Read("/big.bin"));
+            Assert.Equal("big.bin", Reader.ReadLink("/xlink"));
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(FileLarge, Entry(Root, "big.bin").Xattrs["user.large"]);
+            Assert.Equal(FileSmall, Entry(Root, "big.bin").Xattrs["user.tenk"]);
+            Assert.Equal(Encoding.ASCII.GetBytes("inline-note"),
+                Entry(Root, "big.bin").Xattrs["user.note"]);
+
+            Assert.Equal(DirValue, Entry(Root, "xdir").Xattrs["user.tenk"]);
+            Assert.Equal("inner", Encoding.ASCII.GetString(Reader.Read("/xdir/inner.txt")));
+
+            var LinkEntry = Entry(Root, "xlink");
+            Assert.Equal(LinkValue, LinkEntry.Xattrs["user.tenk"]);
+            Assert.False(LinkEntry.Xattrs.ContainsKey("com.apple.fs.symlink"));
+
+            var RootXattrs = Reader.GetRootXattrs();
+            Assert.Equal(RootValue, RootXattrs["user.tenk"]);
+
+            // Reader -> universal model -> builder round trip keeps the streams.
+            var Reloaded = new LinuxFilesystem();
+            CreatePlugin().GetFilesystemReader(Image).ReadToFs(Reloaded);
+            Reloaded.FsSize = Fs.FsSize;
+            var Rebuilt = BuildPopulated(Reloaded, "BIGXATTR", 8);
+            var ReReader = new ApfsReader(Rebuilt);
+            Assert.True(ReReader.IsComplete);
+            var ReRoot = ReReader.ReadDir("/");
+            Assert.Equal(FileLarge, Entry(ReRoot, "big.bin").Xattrs["user.large"]);
+            Assert.Equal(FileSmall, Entry(ReRoot, "big.bin").Xattrs["user.tenk"]);
+            Assert.Equal(DirValue, Entry(ReRoot, "xdir").Xattrs["user.tenk"]);
+            Assert.Equal(LinkValue, Entry(ReRoot, "xlink").Xattrs["user.tenk"]);
+            Assert.Equal(RootValue, ReReader.GetRootXattrs()["user.tenk"]);
+        }
+
+        [Fact]
+        public void Apfs_PluginStorePipelineLargeXattr()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 0;                          // auto-size, xattrs included
+
+            var Content = Pattern(12000, 71);
+            var Blob = Pattern(256 << 10, 72);
+            var DirBlob = Pattern(12 << 10, 73);
+            var LinkBlob = Pattern(10 << 10, 74);
+
+            var File = new FFile("/payload.bin", 10, 20, 0x1A4, Content);
+            File.Xattrs["user.blob"] = Blob;
+            Fs.Fs.Root.Items.Add(File);
+
+            var Dir = new FDir("/cfg", 0, 0, 0x1ED);
+            Dir.Xattrs["user.blob"] = DirBlob;
+            Fs.Fs.Root.Items.Add(Dir);
+
+            var Link = new FLink("/plink", 0, 0, 0x1FF, "payload.bin");
+            Link.Xattrs["user.blob"] = LinkBlob;
+            Fs.Fs.Root.Items.Add(Link);
+
+            var Plugin = CreatePlugin();
+            Assert.True(Plugin.TryApplyOption(Fs, "name", "STOREX", out string Error));
+            Assert.True(Plugin.TryApplyOption(Fs, "extent-blocks", "16", out Error));
+            Assert.True(Plugin.CheckFilesystem(Fs));
+
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+            Assert.NotNull(Image);
+            MaybeDump(Image, "plugin-large-xattr.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("STOREX", Reader.VolumeName);
+            Assert.Equal(Content, Reader.Read("/payload.bin"));
+            Assert.Equal("payload.bin", Reader.ReadLink("/plink"));
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(Blob, Entry(Root, "payload.bin").Xattrs["user.blob"]);
+            Assert.Equal(DirBlob, Entry(Root, "cfg").Xattrs["user.blob"]);
+            Assert.Equal(LinkBlob, Entry(Root, "plink").Xattrs["user.blob"]);
+
+            var Loaded = new LinuxFilesystem();
+            Plugin.GetFilesystemReader(Image).ReadToFs(Loaded);
+            var LoadedFile = Loaded.Fs.Root.Items.OfType<FFile>()
+                .First(I => I.ShortFilename == "payload.bin");
+            Assert.Equal(Blob, LoadedFile.Xattrs["user.blob"]);
+            var LoadedDir = Loaded.Fs.Root.Items.OfType<FDir>()
+                .First(I => I.ShortFilename == "cfg");
+            Assert.Equal(DirBlob, LoadedDir.Xattrs["user.blob"]);
+        }
+
+
+        [Fact]
+        public void Apfs_WriterManyStreamXattrs()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 16L << 20;
+
+            for (int I = 0; I < 12; I++)
+            {
+                var Dir = new FDir($"/d{I:D2}", 0, 0, 0x1ED);
+                Dir.Xattrs["user.dir"] = Pattern(10 << 10, I);
+                var File = new FFile($"/d{I:D2}/f{I:D2}.bin", 0, 0, 0x1A4,
+                    Pattern(100, I));
+                File.Xattrs["user.a"] = Pattern(10 << 10, 100 + I);
+                File.Xattrs["user.b"] = Pattern(40 << 10, 200 + I);
+                Dir.Items.Add(File);
+                Fs.Fs.Root.Items.Add(Dir);
+            }
+
+            // One block per extent stresses the extent records of the streams.
+            var Builder = new ApfsFsBuilder(Fs.FsSize, "STRESS", 1);
+            BaseFsWriter.Populate(Builder, Fs);
+            var Image = Builder.GetFilesystemImage();
+            MaybeDump(Image, "xattrs-stress.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            var Root = Reader.ReadDir("/");
+            for (int I = 0; I < 12; I++)
+            {
+                var DirEntry = Array.Find(Root, E => E.Path.EndsWith($"/d{I:D2}"));
+                Assert.Equal(Pattern(10 << 10, I), DirEntry.Xattrs["user.dir"]);
+
+                var Entries = Reader.ReadDir($"/d{I:D2}");
+                Assert.Single(Entries);
+                Assert.Equal(Pattern(10 << 10, 100 + I), Entries[0].Xattrs["user.a"]);
+                Assert.Equal(Pattern(40 << 10, 200 + I), Entries[0].Xattrs["user.b"]);
+            }
+        }
+
+
         // ------------------------------------------------------------- plugins
 
         [Fact]
@@ -522,7 +699,23 @@ namespace NyaFsTests
 
                 var XFile = new FFile("/xattr.bin", 7, 8, 0x1A4, Pattern(4096, 5));
                 XFile.Xattrs["user.test"] = Encoding.ASCII.GetBytes("xattr-value");
+                XFile.Xattrs["user.tenk"] = Pattern(10 << 10, 91);
+                XFile.Xattrs["user.mega"] = Pattern(1 << 20, 92);
                 Fs.Fs.Root.Items.Add(XFile);
+
+                var XDir = new FDir("/xattr-dir", 0, 0, 0x1ED);
+                XDir.Xattrs["user.tenk"] = Pattern(10 << 10, 93);
+                XDir.Xattrs["user.mega"] = Pattern(1 << 20, 94);
+                XDir.Items.Add(new FFile("/xattr-dir/inner", 0, 0, 0x1A4, new byte[0]));
+                Fs.Fs.Root.Items.Add(XDir);
+
+                var XLink = new FLink("/xattr.link", 0, 0, 0x1FF, "big.bin");
+                XLink.Xattrs["user.tenk"] = Pattern(10 << 10, 95);
+                XLink.Xattrs["user.mega"] = Pattern(1 << 20, 96);
+                Fs.Fs.Root.Items.Add(XLink);
+
+                Fs.Fs.Root.Xattrs["user.tenk"] = Pattern(10 << 10, 97);
+                Fs.Fs.Root.Xattrs["user.mega"] = Pattern(1 << 20, 98);
 
                 var Builder = new ApfsFsBuilder(Fs.FsSize, $"ACC{Size}", 4);
                 BaseFsWriter.Populate(Builder, Fs);
@@ -541,6 +734,16 @@ namespace NyaFsTests
                 Assert.Equal(8u, Reader.ReadDevice("/block8").Major);
                 Assert.Equal(1u, Reader.ReadDevice("/block8").Minor);
                 Assert.Equal(FilesystemItemType.Socket, Entry(Reader.ReadDir("/"), "sock").NodeType);
+
+                var Entries = Reader.ReadDir("/");
+                Assert.Equal(Pattern(10 << 10, 91), Entry(Entries, "xattr.bin").Xattrs["user.tenk"]);
+                Assert.Equal(Pattern(1 << 20, 92), Entry(Entries, "xattr.bin").Xattrs["user.mega"]);
+                Assert.Equal(Pattern(10 << 10, 93), Entry(Entries, "xattr-dir").Xattrs["user.tenk"]);
+                Assert.Equal(Pattern(1 << 20, 94), Entry(Entries, "xattr-dir").Xattrs["user.mega"]);
+                Assert.Equal(Pattern(10 << 10, 95), Entry(Entries, "xattr.link").Xattrs["user.tenk"]);
+                Assert.Equal(Pattern(1 << 20, 96), Entry(Entries, "xattr.link").Xattrs["user.mega"]);
+                Assert.Equal(Pattern(10 << 10, 97), Reader.GetRootXattrs()["user.tenk"]);
+                Assert.Equal(Pattern(1 << 20, 98), Reader.GetRootXattrs()["user.mega"]);
             }
         }
 

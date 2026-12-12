@@ -2,7 +2,8 @@
 
 APFS is Apple's file system. The reader parses APFS containers/volumes and the
 writer builds fresh populated volumes: files, directories, symlinks,
-devices/fifo/socket, uid/gid/mode and inline xattrs.
+devices/fifo/socket, uid/gid/mode, inline xattrs and extent-backed (stream)
+xattrs.
 
 `fs.apfs` (aliases `apfs`, `apple-apfs`).
 
@@ -25,8 +26,12 @@ devices/fifo/socket, uid/gid/mode and inline xattrs.
   3804 bytes).
 - Devices: `S_IFCHR`/`S_IFBLK` plus the `rdev` extended field (Darwin
   `(major << 24) | minor`); fifos and sockets.
-- Inline xattrs on files, directories, the root and symlinks; values larger
-  than 3804 bytes or records that do not fit a 4096-byte node are rejected.
+- Xattrs on files, directories, the root and symlinks. Values up to 3804 bytes
+  use the inline record when it fits a catalog node; larger values are stored
+  as an APFS data stream: an xattr record with the stream flag and dstream id,
+  file-extent records for the xattr stream and `NEW` extentref entries. Xattr
+  streams get no `DSTREAM` refcount record (apfsck requires them to be
+  unshared, as macOS stores them). Values larger than the volume are rejected.
 - Volume size 512 KiB – 2 GiB − 4096, label option (`apfs.name`).
 
 ```yaml
@@ -64,12 +69,14 @@ store rootfs.img ramfs apfs
 
 ## Verification
 
-- `NyaFsTests/ApfsTests.cs` — 16 tests: reading real `mkapfs` 1 MiB/4 MiB
+- `NyaFsTests/ApfsTests.cs` — 19 tests: reading real `mkapfs` 1 MiB/4 MiB
   fixtures (label, root/private-dir), empty container writer, populated
   round-trip (reader → universal model → rebuild), 300-entry directory, 6 MiB
   file with 96 extents, short/long symlinks, char 1:3 / block 8:1 / fifo /
-  socket, uid/gid/mode, inline xattrs, `extent-blocks`, rejects (missing
-  parent, oversized xattr, name >255, too small container) and `store ... apfs`.
+  socket, uid/gid/mode, inline xattrs, 1 MiB + 10 KiB stream xattrs on a file,
+  directory, symlink and root, 12 dirs × 2 stream xattrs with one-block
+  extents, `extent-blocks`, rejects (missing parent, xattr name >255, value
+  larger than the container, too small container) and `store ... apfs`.
 - Oracle: `apfsprogs` (`mkapfs`, `apfsck -cuw`, `apfs-label`) built in WSL.
   `apfsck -cuw` is clean on `empty`, `four`, `store`, `populated`, `many`,
   `extents`, `xattrs`, `plugin-populated`, `acc32/64/128` (32/64/128 MiB with
@@ -78,16 +85,20 @@ store rootfs.img ramfs apfs
 - Content: an independent Python checker (Fletcher-64 checksums,
   container/volume omaps, catalog/extentref trees, inode↔dentry consistency,
   dstream vs extent lengths, xattrs, extents, SHA-256) verifies 302 files on
-  each of `acc32/64/128`, 5 on `populated`, 1 on `extents`, 300 on `many`, 2 on
-  `xattrs` and 2 on `plugin-populated`, with 0 errors; the reader round-trip
-  agrees. `apfs-fuse` was not available (no FUSE/network), so mount-time
-  semantics beyond `apfsck` remain unverified.
+  each of `acc32/64/128` (plus 9 large xattrs per image), 5 on `populated`, 1
+  on `extents`, 300 on `many`, 2 on `xattrs`, 5 stream xattrs on
+  `xattrs-large`, 3 on `plugin-large-xattr` and 2 on `plugin-populated`, with 0
+  errors; the reader round-trip agrees. `apfs-fuse` was not available (no
+  FUSE/network), so mount-time semantics beyond `apfsck` remain unverified.
 
 ## Limitations
 
 - No snapshots, clones, encryption, multi-volume output, hardlink identity,
   resource forks or compressed/sparse files.
-- Inline xattrs only (≤3804 bytes and one catalog node).
+- Xattr streams are single-dstream, non-cloned, non-sparse and non-preallocated;
+  the reader materializes a stream in RAM and caps it at `int.MaxValue`.
+  Reserved names such as `com.apple.decmpfs` are written verbatim (apfsck may
+  complain about their semantics).
 - Hashed names use .NET FormD for the APFS NFD hash; exotic code points whose
   normalization tables differ from apfsck's may be a theoretical risk.
 - Sockets are supported by the builder/reader, but `BaseFsWriter`'s universal
