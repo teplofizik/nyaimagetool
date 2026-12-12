@@ -2,6 +2,7 @@ using NyaFs.Filesystem.Universal;
 using NyaFs.Filesystem.Universal.Types;
 using NyaFs.Filesystem.Apfs;
 using NyaFs.ImageFormat.Elements.Fs;
+using NyaFs.ImageFormat.Elements.Fs.Writer;
 using NyaFs.ImageFormat.Types;
 using System;
 using System.IO;
@@ -11,6 +12,11 @@ using System.Text;
 using Xunit;
 using FDir = NyaFs.Filesystem.Universal.Items.Dir;
 using FFile = NyaFs.Filesystem.Universal.Items.File;
+using FLink = NyaFs.Filesystem.Universal.Items.SymLink;
+using FChar = NyaFs.Filesystem.Universal.Items.Char;
+using FBlock = NyaFs.Filesystem.Universal.Items.Block;
+using FFifo = NyaFs.Filesystem.Universal.Items.Fifo;
+using FSocket = NyaFs.Filesystem.Universal.Items.Socket;
 
 namespace NyaFsTests
 {
@@ -49,6 +55,33 @@ namespace NyaFsTests
             var Builder = new ApfsFsBuilder(Fs.FsSize, Label);
             return Builder.GetFilesystemImage();
         }
+
+        private static byte[] BuildPopulated(LinuxFilesystem Fs, string Label = "NYATEST",
+            int MaxExtentBlocks = 0)
+        {
+            var Builder = new ApfsFsBuilder(Fs.FsSize, Label, MaxExtentBlocks);
+            BaseFsWriter.Populate(Builder, Fs);
+            return Builder.GetFilesystemImage();
+        }
+
+        private static byte[] Pattern(int Length, int Seed)
+        {
+            var Data = new byte[Length];
+            uint State = (uint)(Seed * 2654435761u + 1);
+            for (int I = 0; I < Length; I++)
+            {
+                State = State * 1664525u + 1013904223u;
+                Data[I] = (byte)(State >> 24);
+            }
+            return Data;
+        }
+
+        private static FilesystemEntry Entry(FilesystemEntry[] Entries, string Name) =>
+            Entries.FirstOrDefault(E =>
+            {
+                int Pos = E.Path.LastIndexOf('/');
+                return ((Pos >= 0) ? E.Path.Substring(Pos + 1) : E.Path) == Name;
+            });
 
         private static NyaFs.ImageFormat.Plugins.Base.FilesystemPlugin CreatePlugin() =>
             new NyaFs.ImageFormat.Plugins.ImagePlugins.FilesystemPlugins.ApfsFilesystemPlugin();
@@ -191,21 +224,325 @@ namespace NyaFsTests
         }
 
         [Fact]
-        public void Apfs_WriterRejectsContent()
+        public void Apfs_WriterRejectsInvalidContent()
         {
-            var Fs = new LinuxFilesystem();
-            Fs.FsSize = TestSize;
-            Fs.Fs.Root.Items.Add(new FFile("hello.txt", 0, 0, 0x1A4,
-                Encoding.ASCII.GetBytes("not supported yet")));
-            Assert.False(new ApfsFsBuilder(Fs.FsSize, "VOL").CheckFilesystem(Fs));
+            // Missing parent directory.
+            var Orphan = new LinuxFilesystem();
+            Orphan.FsSize = TestSize;
+            Orphan.Fs.Root.Items.Add(new FFile("/missing/file.txt", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("x")));
+            Assert.False(new ApfsFsBuilder(Orphan.FsSize, "VOL").CheckFilesystem(Orphan));
 
-            var WithDir = new LinuxFilesystem();
-            WithDir.FsSize = TestSize;
-            WithDir.Fs.Root.Items.Add(new FDir("sub", 0, 0, 0x1ED));
-            Assert.False(new ApfsFsBuilder(WithDir.FsSize, "VOL").CheckFilesystem(WithDir));
+            // Inline extended attributes must fit.
+            var BigXattr = new LinuxFilesystem();
+            BigXattr.FsSize = TestSize;
+            var Big = new FFile("/big.bin", 0, 0, 0x1A4, new byte[4]);
+            Big.Xattrs["user.big"] = new byte[4000];
+            BigXattr.Fs.Root.Items.Add(Big);
+            Assert.False(new ApfsFsBuilder(BigXattr.FsSize, "VOL").CheckFilesystem(BigXattr));
+
+            // Names are limited to 255 bytes.
+            var LongName = new LinuxFilesystem();
+            LongName.FsSize = TestSize;
+            LongName.Fs.Root.Items.Add(new FFile("/" + new string('n', 256), 0, 0, 0x1A4,
+                new byte[0]));
+            Assert.False(new ApfsFsBuilder(LongName.FsSize, "VOL").CheckFilesystem(LongName));
+
+            // The container must be large enough for the content.
+            var TooSmall = new LinuxFilesystem();
+            TooSmall.FsSize = ApfsFsBuilder.MinimumBytes;
+            TooSmall.Fs.Root.Items.Add(new FFile("/huge.bin", 0, 0, 0x1A4, new byte[2 << 20]));
+            Assert.False(new ApfsFsBuilder(TooSmall.FsSize, "VOL").CheckFilesystem(TooSmall));
         }
 
+        [Fact]
+        public void Apfs_WriterPopulatedRoundTrip()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 8L << 20;
+
+            var Hello = Encoding.ASCII.GetBytes("Hello, APFS!\n");
+            var Data = Pattern(20000, 7);
+            var Empty = new byte[0];
+
+            Fs.Fs.Root.Items.Add(new FFile("/hello.txt", 123, 456, 0x1A4, Hello));
+            Fs.Fs.Root.Items.Add(new FFile("/empty", 0, 0, 0x1A4, Empty));
+            Fs.Fs.Root.Items.Add(new FFile("/тест-é.txt", 0, 0, 0x1A4,
+                Encoding.UTF8.GetBytes("unicode name")));
+
+            var Sub = new FDir("/sub", 10, 20, 0x1ED);
+            Sub.Items.Add(new FFile("/sub/data.bin", 1, 2, 0x180, Data));
+            var Nested = new FDir("/sub/nested", 0, 0, 0x1ED);
+            Nested.Items.Add(new FFile("/sub/nested/deep.txt", 3, 4, 0x1A4,
+                Encoding.ASCII.GetBytes("deep")));
+            Sub.Items.Add(Nested);
+            Fs.Fs.Root.Items.Add(Sub);
+
+            Fs.Fs.Root.Items.Add(new FLink("/link", 0, 0, 0x1FF, "hello.txt"));
+
+            var Char = new FChar("/null", 0, 0, 0x1B6) { Major = 1, Minor = 3 };
+            var Block = new FBlock("/sda", 0, 0, 0x1B6) { Major = 8, Minor = 1 };
+            Fs.Fs.Root.Items.Add(Char);
+            Fs.Fs.Root.Items.Add(Block);
+            Fs.Fs.Root.Items.Add(new FFifo("/fifo", 0, 0, 0x1A4));
+
+            var Image = BuildPopulated(Fs, "POPULATED");
+            MaybeDump(Image, "populated.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("POPULATED", Reader.VolumeName);
+
+            Assert.Equal(Hello, Reader.Read("/hello.txt"));
+            Assert.Empty(Reader.Read("/empty"));
+            Assert.Equal(Encoding.UTF8.GetBytes("unicode name"), Reader.Read("/тест-é.txt"));
+            Assert.Equal(Data, Reader.Read("/sub/data.bin"));
+            Assert.Equal(Encoding.ASCII.GetBytes("deep"), Reader.Read("/sub/nested/deep.txt"));
+
+            Assert.Equal("hello.txt", Reader.ReadLink("/link"));
+            Assert.Null(Reader.Read("/link"));
+
+            var CharDev = Reader.ReadDevice("/null");
+            Assert.NotNull(CharDev);
+            Assert.Equal(1u, CharDev.Major);
+            Assert.Equal(3u, CharDev.Minor);
+            var BlockDev = Reader.ReadDevice("/sda");
+            Assert.NotNull(BlockDev);
+            Assert.Equal(8u, BlockDev.Major);
+            Assert.Equal(1u, BlockDev.Minor);
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(FilesystemItemType.File, Entry(Root, "hello.txt").NodeType);
+            Assert.Equal(FilesystemItemType.Directory, Entry(Root, "sub").NodeType);
+            Assert.Equal(FilesystemItemType.SymLink, Entry(Root, "link").NodeType);
+            Assert.Equal(FilesystemItemType.Character, Entry(Root, "null").NodeType);
+            Assert.Equal(FilesystemItemType.Block, Entry(Root, "sda").NodeType);
+            Assert.Equal(FilesystemItemType.Fifo, Entry(Root, "fifo").NodeType);
+
+            var HelloEntry = Entry(Root, "hello.txt");
+            Assert.Equal(123u, HelloEntry.User);
+            Assert.Equal(456u, HelloEntry.Group);
+            Assert.Equal(0x1A4u, HelloEntry.HexMode);
+
+            var SubEntries = Reader.ReadDir("/sub");
+            Assert.Equal(2, SubEntries.Length);
+            Assert.Equal(FilesystemItemType.Directory, Entry(SubEntries, "nested").NodeType);
+
+            // Reader -> universal model -> builder round trip.
+            var Plugin = CreatePlugin();
+            var Reloaded = new LinuxFilesystem();
+            Plugin.GetFilesystemReader(Image).ReadToFs(Reloaded);
+            Assert.Equal(FsType.Apfs, Reloaded.FilesystemType);
+            var Rebuilt = BuildPopulated(Reloaded, "POPULATED");
+            var ReReader = new ApfsReader(Rebuilt);
+            Assert.Equal(Hello, ReReader.Read("/hello.txt"));
+            Assert.Equal(Data, ReReader.Read("/sub/data.bin"));
+            Assert.Equal("hello.txt", ReReader.ReadLink("/link"));
+            Assert.NotNull(ReReader.ReadDevice("/null"));
+            Assert.True(ReReader.IsComplete);
+        }
+
+        [Fact]
+        public void Apfs_WriterLargeDirectory()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 32L << 20;
+
+            var Dir = new FDir("/dir", 0, 0, 0x1ED);
+            for (int I = 0; I < 300; I++)
+                Dir.Items.Add(new FFile($"/dir/file{I:D3}.txt", (uint)I, (uint)I, 0x1A4,
+                    Encoding.ASCII.GetBytes($"content {I}")));
+            Fs.Fs.Root.Items.Add(Dir);
+
+            var Image = BuildPopulated(Fs, "MANY", 4);
+            MaybeDump(Image, "many.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            var Entries = Reader.ReadDir("/dir");
+            Assert.Equal(300, Entries.Length);
+            for (int I = 0; I < 300; I += 37)
+                Assert.Equal(Encoding.ASCII.GetBytes($"content {I}"),
+                    Reader.Read($"/dir/file{I:D3}.txt"));
+        }
+
+        [Fact]
+        public void Apfs_WriterMultiExtentFile()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 32L << 20;
+
+            var Content = Pattern(6 << 20, 11);
+            Fs.Fs.Root.Items.Add(new FFile("/big.bin", 0, 0, 0x1A4, Content));
+
+            // 16 blocks (64 KiB) per extent means ~96 extents.
+            var Image = BuildPopulated(Fs, "EXTENTS", 16);
+            MaybeDump(Image, "extents.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(Content, Reader.Read("/big.bin"));
+        }
+
+        [Fact]
+        public void Apfs_WriterSymlinksDevicesXattrs()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 8L << 20;
+
+            var ShortTarget = "a";
+            var LongTarget = "/very/long/" + new string('p', 300);
+
+            var File = new FFile("/file.bin", 1000, 2000, 0x1E8, Pattern(5000, 3));
+            File.Xattrs["user.note"] = Encoding.ASCII.GetBytes("note-value");
+            File.Xattrs["user.binary"] = new byte[] { 1, 2, 3, 4, 5, 0, 255 };
+            Fs.Fs.Root.Items.Add(File);
+
+            var Dir = new FDir("/xdir", 5, 6, 0x1E9);
+            Dir.Xattrs["user.dir"] = Encoding.ASCII.GetBytes("dir-xattr");
+            Dir.Items.Add(new FFile("/xdir/inner", 7, 8, 0x1A4, new byte[0]));
+            Fs.Fs.Root.Items.Add(Dir);
+
+            Fs.Fs.Root.Items.Add(new FLink("/short", 0, 0, 0x1FF, ShortTarget));
+            Fs.Fs.Root.Items.Add(new FLink("/long", 0, 0, 0x1FF, LongTarget));
+
+            Fs.Fs.Root.Items.Add(new FChar("/char", 0, 0, 0x1B6) { Major = 1, Minor = 3 });
+            Fs.Fs.Root.Items.Add(new FBlock("/block", 0, 0, 0x1B6) { Major = 8, Minor = 1 });
+            Fs.Fs.Root.Items.Add(new FFifo("/fifo", 0, 0, 0x1A4));
+            Fs.Fs.Root.Items.Add(new FSocket("/socket", 0, 0, 0x1A4));
+
+            Fs.Fs.Root.Xattrs["user.root"] = Encoding.ASCII.GetBytes("root-xattr");
+
+            var Builder = new ApfsFsBuilder(Fs.FsSize, "XATTR");
+            BaseFsWriter.Populate(Builder, Fs);
+
+            // Sockets are not part of the universal writer walk.
+            Builder.Socket("/socket", 0, 0, 0x1A4);
+
+            var Image = Builder.GetFilesystemImage();
+            MaybeDump(Image, "xattrs.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(ShortTarget, Reader.ReadLink("/short"));
+            Assert.Equal(LongTarget, Reader.ReadLink("/long"));
+
+            var CharDev = Reader.ReadDevice("/char");
+            Assert.Equal(1u, CharDev.Major);
+            Assert.Equal(3u, CharDev.Minor);
+            var BlockDev = Reader.ReadDevice("/block");
+            Assert.Equal(8u, BlockDev.Major);
+            Assert.Equal(1u, BlockDev.Minor);
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(FilesystemItemType.Socket, Entry(Root, "socket").NodeType);
+            Assert.Equal(FilesystemItemType.Fifo, Entry(Root, "fifo").NodeType);
+
+            var RootXattrs = Reader.GetRootXattrs();
+            Assert.True(RootXattrs.ContainsKey("user.root"));
+            Assert.Equal(Encoding.ASCII.GetBytes("root-xattr"), RootXattrs["user.root"]);
+
+            // The reader reports inline xattrs through the universal model.
+            var Loaded = new LinuxFilesystem();
+            CreatePlugin().GetFilesystemReader(Image).ReadToFs(Loaded);
+            var LoadedFile = Loaded.Fs.Root.Items.OfType<FFile>()
+                .First(I => I.ShortFilename == "file.bin");
+            Assert.Equal(Encoding.ASCII.GetBytes("note-value"), LoadedFile.Xattrs["user.note"]);
+        }
+
+
         // ------------------------------------------------------------- plugins
+
+        [Fact]
+        public void Apfs_PluginStorePipelinePopulated()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 8L << 20;
+
+            var Content = Pattern(300000, 21);
+            Fs.Fs.Root.Items.Add(new FFile("/payload.bin", 12, 34, 0x1A4, Content));
+            Fs.Fs.Root.Items.Add(new FLink("/plink", 0, 0, 0x1FF, "payload.bin"));
+            var Dir = new FDir("/cfg", 0, 0, 0x1ED);
+            Dir.Items.Add(new FFile("/cfg/a.conf", 0, 0, 0x180,
+                Encoding.ASCII.GetBytes("key=value\n")));
+            Fs.Fs.Root.Items.Add(Dir);
+
+            var Plugin = CreatePlugin();
+            Assert.True(Plugin.TryApplyOption(Fs, "name", "STORED", out string Error));
+            Assert.True(Plugin.TryApplyOption(Fs, "extent-blocks", "32", out Error));
+            Assert.Equal("32", Fs.GetFilesystemOption("apfs", "extent-blocks"));
+            Assert.True(Plugin.CheckFilesystem(Fs));
+
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+            Assert.NotNull(Image);
+            MaybeDump(Image, "plugin-populated.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.Equal("STORED", Reader.VolumeName);
+            Assert.Equal(Content, Reader.Read("/payload.bin"));
+            Assert.Equal("payload.bin", Reader.ReadLink("/plink"));
+            Assert.Equal(Encoding.ASCII.GetBytes("key=value\n"), Reader.Read("/cfg/a.conf"));
+            Assert.True(Reader.IsComplete);
+        }
+
+        /// <summary>
+        /// Full acceptance images (32/64/128 MiB) for external apfsck/content
+        /// checks.  Only built when <c>NYA_APFS_LARGE</c> is set, since they are
+        /// far too large for the regular fast test run.
+        /// </summary>
+        [Fact]
+        public void Apfs_WriterAcceptanceImages()
+        {
+            if (Environment.GetEnvironmentVariable("NYA_APFS_LARGE") == null)
+                return;
+
+            foreach (long Size in new[] { 32L, 64L, 128L })
+            {
+                var Fs = new LinuxFilesystem();
+                Fs.FsSize = Size << 20;
+
+                var Big = Pattern(8 << 20, (int)Size);
+                Fs.Fs.Root.Items.Add(new FFile("/big.bin", 1, 2, 0x1A4, Big));
+
+                var Many = new FDir("/many", 0, 0, 0x1ED);
+                for (int I = 0; I < 300; I++)
+                    Many.Items.Add(new FFile($"/many/entry{I:D3}.dat", 100, 200, 0x1A4,
+                        Pattern(1000 + I, I)));
+                Fs.Fs.Root.Items.Add(Many);
+
+                Fs.Fs.Root.Items.Add(new FLink("/short.link", 0, 0, 0x1FF, "big.bin"));
+                Fs.Fs.Root.Items.Add(new FLink("/long.link", 0, 0, 0x1FF,
+                    "/" + new string('x', 350)));
+                Fs.Fs.Root.Items.Add(new FChar("/char1", 0, 0, 0x1B6) { Major = 1, Minor = 3 });
+                Fs.Fs.Root.Items.Add(new FBlock("/block8", 0, 0, 0x1B6) { Major = 8, Minor = 1 });
+                Fs.Fs.Root.Items.Add(new FFifo("/pipe", 0, 0, 0x1A4));
+                Fs.Fs.Root.Items.Add(new FSocket("/sock", 0, 0, 0x1A4));
+
+                var XFile = new FFile("/xattr.bin", 7, 8, 0x1A4, Pattern(4096, 5));
+                XFile.Xattrs["user.test"] = Encoding.ASCII.GetBytes("xattr-value");
+                Fs.Fs.Root.Items.Add(XFile);
+
+                var Builder = new ApfsFsBuilder(Fs.FsSize, $"ACC{Size}", 4);
+                BaseFsWriter.Populate(Builder, Fs);
+                Builder.Socket("/sock", 0, 0, 0x1A4);
+
+                var Image = Builder.GetFilesystemImage();
+                MaybeDump(Image, $"acc{Size}.img");
+
+                var Reader = new ApfsReader(Image);
+                Assert.True(Reader.IsComplete);
+                Assert.Equal(Big, Reader.Read("/big.bin"));
+                Assert.Equal(300, Reader.ReadDir("/many").Length);
+                Assert.Equal("big.bin", Reader.ReadLink("/short.link"));
+                Assert.Equal(1u, Reader.ReadDevice("/char1").Major);
+                Assert.Equal(3u, Reader.ReadDevice("/char1").Minor);
+                Assert.Equal(8u, Reader.ReadDevice("/block8").Major);
+                Assert.Equal(1u, Reader.ReadDevice("/block8").Minor);
+                Assert.Equal(FilesystemItemType.Socket, Entry(Reader.ReadDir("/"), "sock").NodeType);
+            }
+        }
 
         [Fact]
         public void Apfs_PluginStorePipeline()

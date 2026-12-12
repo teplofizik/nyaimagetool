@@ -117,7 +117,7 @@ Supported at now:
 25. UFS1 / FFS (RW; BSD fast filesystem, cylinder groups/bitmaps, direct+indirect, symlinks/devices, multiple CGs).
 26. UFS2 (RW; 64-bit inodes, superblock @64K, direct+indirect, symlinks/devices, multiple CGs).
 27. ReiserFS 3.6 (RW; B+tree, r5 hash, journal, tails/indirect, symlinks/devices).
-28. APFS stage 1 (RW empty container; NXSB/APSB, omap, fs-tree reader, apfsck-validated writer).
+28. APFS (RW; populated volumes: files/dirs/links/devices/xattr, NXSB/APSB, omap, fs-tree, apfsck-validated).
 29. CP/M 2.2/3 (external `NyaFsAncientFs` plugin; 8.3 names, user areas, skew, extents; flat `ibm-3740` repack writer).
 30. MFS / Macintosh File System (external `NyaFsAncientFs` plugin, read-only; flat 400K volumes).
 31. Disk Copy 4.2 image wrapper (external `NyaFsAncientFs` plugin; unwraps MFS/HFS volumes).
