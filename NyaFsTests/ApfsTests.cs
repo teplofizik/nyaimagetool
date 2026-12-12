@@ -64,6 +64,14 @@ namespace NyaFsTests
             return Builder.GetFilesystemImage();
         }
 
+        private static byte[] BuildSplit(LinuxFilesystem Fs, string Label = "",
+            int MaxExtentBlocks = 0)
+        {
+            var Builder = new ApfsFsBuilder(Fs.FsSize, Label, MaxExtentBlocks, true);
+            BaseFsWriter.Populate(Builder, Fs);
+            return Builder.GetFilesystemImage();
+        }
+
         private static byte[] Pattern(int Length, int Seed)
         {
             var Data = new byte[Length];
@@ -781,6 +789,469 @@ namespace NyaFsTests
             var Loaded = new LinuxFilesystem();
             Reader.ReadToFs(Loaded);
             Assert.Equal(FsType.Apfs, Loaded.FilesystemType);
+        }
+
+        [Fact]
+        public void Apfs_SplitVolumesRoundTrip()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 16L << 20;
+
+            var Note = Pattern(12000, 3);
+
+            var VolA = new FDir("/VolA", 1, 2, 0x1ED);
+            VolA.Xattrs["user.volume"] = Encoding.ASCII.GetBytes("root-a");
+            var AFile = new FFile("/VolA/hello.txt", 10, 20, 0x1A4,
+                Encoding.ASCII.GetBytes("hello from A"));
+            AFile.Xattrs["user.note"] = Note;
+            VolA.Items.Add(AFile);
+            var ASub = new FDir("/VolA/sub", 0, 0, 0x1F5);
+            ASub.Items.Add(new FFile("/VolA/sub/deep.bin", 0, 0, 0x1A4, Pattern(7000, 9)));
+            VolA.Items.Add(ASub);
+            VolA.Items.Add(new FLink("/VolA/link", 0, 0, 0x1FF, "hello.txt"));
+            VolA.Items.Add(new FChar("/VolA/null", 0, 0, 0x1B6) { Major = 1, Minor = 3 });
+            Fs.Fs.Root.Items.Add(VolA);
+
+            var VolB = new FDir("/VolB", 3, 4, 0x1ED);
+            VolB.Items.Add(new FFile("/VolB/other.txt", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("hello from B")));
+            Fs.Fs.Root.Items.Add(VolB);
+
+            var Builder = new ApfsFsBuilder(Fs.FsSize, "", 4, true);
+            BaseFsWriter.Populate(Builder, Fs);
+            Builder.Socket("/VolA/sock", 0, 0, 0x1A4);
+
+            var Image = Builder.GetFilesystemImage();
+            MaybeDump(Image, "split-two.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(2, Reader.VolumeCount);
+            Assert.Equal(new[] { "VolA", "VolB" }, Reader.VolumeNames);
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(2, Root.Length);
+            Assert.All(Root, E => Assert.Equal(FilesystemItemType.Directory, E.NodeType));
+            Assert.Equal("/VolA", Entry(Root, "VolA").Path);
+            Assert.Equal("/VolB", Entry(Root, "VolB").Path);
+            Assert.Equal(Encoding.ASCII.GetBytes("root-a"),
+                Entry(Root, "VolA").Xattrs["user.volume"]);
+
+            Assert.Equal(Encoding.ASCII.GetBytes("hello from A"), Reader.Read("/VolA/hello.txt"));
+            Assert.Equal(Pattern(7000, 9), Reader.Read("/VolA/sub/deep.bin"));
+            Assert.Equal(Encoding.ASCII.GetBytes("hello from B"), Reader.Read("/VolB/other.txt"));
+            Assert.Equal("hello.txt", Reader.ReadLink("/VolA/link"));
+
+            var CharDev = Reader.ReadDevice("/VolA/null");
+            Assert.NotNull(CharDev);
+            Assert.Equal(1u, CharDev.Major);
+            Assert.Equal(3u, CharDev.Minor);
+
+            var AEntries = Reader.ReadDir("/VolA");
+            Assert.Equal(Encoding.ASCII.GetBytes("hello from A"),
+                Reader.Read(Entry(AEntries, "hello.txt").Path));
+            Assert.Equal(Note, Entry(AEntries, "hello.txt").Xattrs["user.note"]);
+            Assert.Equal(FilesystemItemType.Socket, Entry(AEntries, "sock").NodeType);
+            Assert.Equal(5, AEntries.Length);
+
+            Assert.Single(Reader.ReadDir("/VolB"));
+
+            // Synthetic container root is mode 0755.
+            Assert.True(Reader.TryGetRootFsItem(out uint User, out uint Group, out uint Mode));
+            Assert.Equal(0u, User);
+            Assert.Equal(0u, Group);
+            Assert.Equal(0x1EDu, Mode);
+            Assert.Equal("apfs:container", Reader.GetDirectoryIdentity("/"));
+            Assert.NotEqual(Reader.GetDirectoryIdentity("/VolA"),
+                Reader.GetDirectoryIdentity("/VolB"));
+
+            // Reader -> universal model -> split builder round trip.
+            var Plugin = CreatePlugin();
+            var Reloaded = new LinuxFilesystem();
+            Plugin.GetFilesystemReader(Image).ReadToFs(Reloaded);
+            Assert.Equal(FilesystemItemType.Directory,
+                Reloaded.Fs.Root.Items.First(I => I.ShortFilename == "VolA").ItemType);
+            Reloaded.FsSize = Fs.FsSize;
+            var Rebuilt = BuildSplit(Reloaded, "", 4);
+            var ReReader = new ApfsReader(Rebuilt);
+            Assert.True(ReReader.IsComplete);
+            Assert.Equal(2, ReReader.VolumeCount);
+            Assert.Equal(Encoding.ASCII.GetBytes("hello from A"), ReReader.Read("/VolA/hello.txt"));
+            Assert.Equal(Pattern(7000, 9), ReReader.Read("/VolA/sub/deep.bin"));
+            Assert.Equal("hello.txt", ReReader.ReadLink("/VolA/link"));
+            Assert.Equal(Note, Entry(ReReader.ReadDir("/VolA"), "hello.txt").Xattrs["user.note"]);
+            Assert.Equal(Encoding.ASCII.GetBytes("root-a"),
+                Entry(ReReader.ReadDir("/"), "VolA").Xattrs["user.volume"]);
+        }
+
+        [Fact]
+        public void Apfs_SplitVolumesThreeVolumes()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 32L << 20;
+
+            for (int I = 0; I < 3; I++)
+            {
+                var Dir = new FDir($"/Vol{I}", (uint)I, (uint)I, 0x1ED);
+                for (int J = 0; J < 20; J++)
+                    Dir.Items.Add(new FFile($"/Vol{I}/file{J:D2}.dat", 0, 0, 0x1A4,
+                        Pattern(1000 + J, I * 31 + J)));
+                Fs.Fs.Root.Items.Add(Dir);
+            }
+
+            var Image = BuildSplit(Fs, "", 8);
+            MaybeDump(Image, "split-three.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(3, Reader.VolumeCount);
+            Assert.Equal(new[] { "Vol0", "Vol1", "Vol2" }, Reader.VolumeNames);
+            Assert.Equal(3, Reader.ReadDir("/").Length);
+
+            for (int I = 0; I < 3; I++)
+            {
+                Assert.Equal(20, Reader.ReadDir($"/Vol{I}").Length);
+                for (int J = 0; J < 20; J += 7)
+                    Assert.Equal(Pattern(1000 + J, I * 31 + J),
+                        Reader.Read($"/Vol{I}/file{J:D2}.dat"));
+            }
+        }
+
+        [Fact]
+        public void Apfs_SplitVolumesEmptyVolume()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 4L << 20;
+
+            var Full = new FDir("/Full", 0, 0, 0x1ED);
+            Full.Items.Add(new FFile("/Full/a.txt", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("a")));
+            Fs.Fs.Root.Items.Add(Full);
+            Fs.Fs.Root.Items.Add(new FDir("/Empty", 0, 0, 0x1ED));
+
+            var Image = BuildSplit(Fs);
+            MaybeDump(Image, "split-empty.img");
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(2, Reader.VolumeCount);
+            Assert.Single(Reader.ReadDir("/Full"));
+            Assert.Equal(Encoding.ASCII.GetBytes("a"), Reader.Read("/Full/a.txt"));
+
+            // An empty volume still exposes its synthetic root/private-dir
+            // records, just like an empty single-volume container.
+            var Empty = Reader.ReadDir("/Empty");
+            Assert.NotNull(Empty);
+            Assert.Contains(Empty, E => E.Path == "/Empty/root");
+            Assert.Contains(Empty, E => E.Path == "/Empty/private-dir");
+            Assert.Null(Reader.Read("/Empty/root"));
+        }
+
+        [Fact]
+        public void Apfs_SplitVolumesLabels()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 8L << 20;
+
+            // A 256-byte directory name is truncated to a 255-byte label; the
+            // following 255-byte name then collides and falls back to volumeN.
+            string Long = new string('X', 255);
+            string Longer = new string('X', 256);
+            Fs.Fs.Root.Items.Add(new FDir("/" + Long, 0, 0, 0x1ED));
+            Fs.Fs.Root.Items.Add(new FDir("/" + Longer, 0, 0, 0x1ED));
+
+            var Image = BuildSplit(Fs);
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(2, Reader.VolumeCount);
+            Assert.Equal(Long, Reader.VolumeNames[0]);
+            Assert.Equal(255, Encoding.UTF8.GetByteCount(Reader.VolumeNames[0]));
+            Assert.Equal("volume2", Reader.VolumeNames[1]);
+
+            // A blank directory name falls back to volumeN as well.
+            var Blank = new LinuxFilesystem();
+            Blank.FsSize = 4L << 20;
+            Blank.Fs.Root.Items.Add(new FDir("/   ", 0, 0, 0x1ED));
+            Blank.Fs.Root.Items.Add(new FDir("/Data", 0, 0, 0x1ED));
+
+            var BlankImage = BuildSplit(Blank);
+            var BlankReader = new ApfsReader(BlankImage);
+            Assert.Equal(2, BlankReader.VolumeCount);
+            Assert.Equal(new[] { "volume1", "Data" }, BlankReader.VolumeNames);
+        }
+
+        [Fact]
+        public void Apfs_SplitVolumesRejectsRootFiles()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 4L << 20;
+            Fs.Fs.Root.Items.Add(new FDir("/VolA", 0, 0, 0x1ED));
+            Fs.Fs.Root.Items.Add(new FFile("/stray.bin", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("stray")));
+
+            Assert.False(new ApfsFsBuilder(Fs.FsSize, "", 0, true).CheckFilesystem(Fs));
+
+            var Plugin = CreatePlugin();
+            Assert.True(Plugin.TryApplyOption(Fs, "split-volumes", "true", out string Error));
+            Assert.False(Plugin.CheckFilesystem(Fs));
+
+            // A symlink/device at the container root is rejected the same way.
+            var Link = new LinuxFilesystem();
+            Link.FsSize = 4L << 20;
+            Link.Fs.Root.Items.Add(new FDir("/VolA", 0, 0, 0x1ED));
+            Link.Fs.Root.Items.Add(new FLink("/stray.link", 0, 0, 0x1FF, "VolA"));
+            Assert.False(new ApfsFsBuilder(Link.FsSize, "", 0, true).CheckFilesystem(Link));
+        }
+
+        [Fact]
+        public void Apfs_SplitVolumesDisabledByDefault()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 4L << 20;
+            var Dir = new FDir("/data", 0, 0, 0x1ED);
+            Dir.Items.Add(new FFile("/data/file.txt", 0, 0, 0x1A4,
+                Encoding.ASCII.GetBytes("content")));
+            Fs.Fs.Root.Items.Add(Dir);
+
+            var Image = BuildPopulated(Fs, "SINGLE");
+            var Reader = new ApfsReader(Image);
+            Assert.Equal(1, Reader.VolumeCount);
+            Assert.Equal("SINGLE", Reader.VolumeName);
+            Assert.Equal(Encoding.ASCII.GetBytes("content"), Reader.Read("/data/file.txt"));
+            Assert.Equal(FilesystemItemType.Directory, Entry(Reader.ReadDir("/"), "data").NodeType);
+
+            // The plugin option defaults to false and keeps a single volume.
+            var Plugin = CreatePlugin();
+            Assert.False(Plugin.TryApplyOption(Fs, "split-volumes", "maybe", out _));
+            Assert.True(Plugin.TryApplyOption(Fs, "split-volumes", "false", out _));
+            Assert.True(Plugin.CheckFilesystem(Fs));
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            Assert.Equal(1, new ApfsReader(Writer.RawStream).VolumeCount);
+        }
+
+        [Fact]
+        public void Apfs_PluginStoreSplitVolumes()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 8L << 20;
+
+            var System = new FDir("/System", 0, 0, 0x1ED);
+            System.Items.Add(new FFile("/System/os.img", 0, 0, 0x1A4, Pattern(200000, 1)));
+            System.Items.Add(new FLink("/System/current", 0, 0, 0x1FF, "os.img"));
+            Fs.Fs.Root.Items.Add(System);
+
+            var Data = new FDir("/Data", 0, 0, 0x1ED);
+            var Blob = new FFile("/Data/blob.bin", 0, 0, 0x1A4, Pattern(3000, 2));
+            Blob.Xattrs["user.blob"] = Pattern(9000, 3);
+            Data.Items.Add(Blob);
+            Fs.Fs.Root.Items.Add(Data);
+
+            var Plugin = CreatePlugin();
+            Assert.True(Plugin.TryApplyOption(Fs, "split-volumes", "true", out string Error));
+            Assert.Equal("true", Fs.GetFilesystemOption("apfs", "split-volumes"));
+            Assert.True(Plugin.CheckFilesystem(Fs));
+
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+            Assert.NotNull(Image);
+            MaybeDump(Image, "plugin-split.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(2, Reader.VolumeCount);
+            Assert.Equal(new[] { "System", "Data" }, Reader.VolumeNames);
+            Assert.Equal(Pattern(200000, 1), Reader.Read("/System/os.img"));
+            Assert.Equal("os.img", Reader.ReadLink("/System/current"));
+            Assert.Equal(Pattern(3000, 2), Reader.Read("/Data/blob.bin"));
+            Assert.Equal(Pattern(9000, 3),
+                Entry(Reader.ReadDir("/Data"), "blob.bin").Xattrs["user.blob"]);
+
+            // Universal model round trip through the plugin.
+            var Loaded = new LinuxFilesystem();
+            Plugin.GetFilesystemReader(Image).ReadToFs(Loaded);
+            Assert.Equal(2, Loaded.Fs.Root.Items.Count(I => I.ItemType == FilesystemItemType.Directory));
+
+            // Auto-sized split container (FsSize = 0) reserves per-volume metadata.
+            var Auto = new LinuxFilesystem();
+            Auto.FsSize = 0;
+            for (int I = 0; I < 3; I++)
+            {
+                var Dir = new FDir($"/V{I}", 0, 0, 0x1ED);
+                Dir.Items.Add(new FFile($"/V{I}/f.txt", 0, 0, 0x1A4,
+                    Encoding.ASCII.GetBytes($"v{I}")));
+                Auto.Fs.Root.Items.Add(Dir);
+            }
+
+            Assert.True(Plugin.TryApplyOption(Auto, "split-volumes", "true", out Error));
+            Assert.True(Plugin.CheckFilesystem(Auto));
+            var AutoWriter = Plugin.GetFilesystemWriter(Auto);
+            AutoWriter.WriteFs(Auto);
+            var AutoReader = new ApfsReader(AutoWriter.RawStream);
+            Assert.Equal(3, AutoReader.VolumeCount);
+            for (int I = 0; I < 3; I++)
+                Assert.Equal(Encoding.ASCII.GetBytes($"v{I}"), AutoReader.Read($"/V{I}/f.txt"));
+        }
+
+        [Fact]
+        public void Apfs_StoreViaPipelineSplitVolumes()
+        {
+            var Previous = NyaFs.ImageFormat.Plugins.PluginHost.Current;
+            var Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "nyafs_apfs_split_pipeline.img");
+            try
+            {
+                var Fs = new LinuxFilesystem();
+                Fs.FsSize = 8L << 20;
+
+                var A = new FDir("/VolA", 0, 0, 0x1ED);
+                A.Items.Add(new FFile("/VolA/a.txt", 0, 0, 0x1A4,
+                    Encoding.ASCII.GetBytes("pipeline A")));
+                Fs.Fs.Root.Items.Add(A);
+
+                var B = new FDir("/VolB", 0, 0, 0x1ED);
+                B.Items.Add(new FLink("/VolB/link", 0, 0, 0x1FF, "a.txt"));
+                B.Items.Add(new FFile("/VolB/b.bin", 0, 0, 0x1A4, Pattern(4096, 5)));
+                Fs.Fs.Root.Items.Add(B);
+
+                var Parser = new NyaFs.Processor.Scripting.ScriptParser(
+                    new NyaFs.Processor.Scripting.ScriptBaseAll());
+                var Proc = new NyaFs.Processor.ImageProcessor(Parser, new string[0]);
+                Proc.Plugins.Load(
+                    new NyaFs.ImageFormat.Plugins.ImagePlugins.FilesystemPlugins.ApfsFilesystemPlugin());
+                Proc.SetFs(Fs);
+
+                Proc.Process(Parser.ParseScript("t", new[]
+                {
+                    "set ramfs apfs.split-volumes true",
+                    "store \"" + Path + "\" ramfs apfs"
+                }));
+
+                var Data = File.ReadAllBytes(Path);
+                var Reader = new ApfsReader(Data);
+                Assert.True(Reader.IsComplete);
+                Assert.Equal(2, Reader.VolumeCount);
+                Assert.Equal(Encoding.ASCII.GetBytes("pipeline A"), Reader.Read("/VolA/a.txt"));
+                Assert.Equal(Pattern(4096, 5), Reader.Read("/VolB/b.bin"));
+            }
+            finally
+            {
+                NyaFs.ImageFormat.Plugins.PluginHost.SetCurrent(Previous);
+                if (File.Exists(Path))
+                    File.Delete(Path);
+            }
+        }
+
+        /// <summary>
+        /// Multi-volume acceptance images for external apfsck/content checks.
+        /// Only built when <c>NYA_APFS_LARGE</c> is set.
+        /// </summary>
+        [Fact]
+        public void Apfs_WriterMultiVolumeAcceptanceImages()
+        {
+            if (Environment.GetEnvironmentVariable("NYA_APFS_LARGE") == null)
+                return;
+
+            foreach (long Size in new[] { 32L, 64L, 128L })
+            {
+                var Fs = new LinuxFilesystem();
+                Fs.FsSize = Size << 20;
+
+                for (int V = 0; V < 2; V++)
+                {
+                    var Dir = new FDir($"/Vol{V}", (uint)V, (uint)V, 0x1ED);
+                    Dir.Xattrs["user.vol"] = Encoding.ASCII.GetBytes($"vol-{V}");
+
+                    Dir.Items.Add(new FFile($"/Vol{V}/big.bin", 1, 2, 0x1A4,
+                        Pattern(4 << 20, V + 1)));
+                    Dir.Items.Add(new FLink($"/Vol{V}/link", 0, 0, 0x1FF, "big.bin"));
+                    Dir.Items.Add(new FChar($"/Vol{V}/char", 0, 0, 0x1B6) { Major = 1, Minor = 3 });
+                    Dir.Items.Add(new FFifo($"/Vol{V}/fifo", 0, 0, 0x1A4));
+
+                    var Many = new FDir($"/Vol{V}/many", 0, 0, 0x1ED);
+                    for (int I = 0; I < 200; I++)
+                        Many.Items.Add(new FFile($"/Vol{V}/many/e{I:D3}.dat", 0, 0, 0x1A4,
+                            Pattern(500 + I, V * 1000 + I)));
+                    Dir.Items.Add(Many);
+
+                    var X = new FFile($"/Vol{V}/xattr.bin", 0, 0, 0x1A4, Pattern(2000, V + 7));
+                    X.Xattrs["user.small"] = Encoding.ASCII.GetBytes("value");
+                    X.Xattrs["user.large"] = Pattern(300 << 10, V + 9);
+                    Dir.Items.Add(X);
+
+                    Fs.Fs.Root.Items.Add(Dir);
+                }
+
+                var Builder = new ApfsFsBuilder(Fs.FsSize, "", 4, true);
+                BaseFsWriter.Populate(Builder, Fs);
+                var Image = Builder.GetFilesystemImage();
+                MaybeDump(Image, $"split-{Size}.img");
+
+                var Reader = new ApfsReader(Image);
+                Assert.True(Reader.IsComplete);
+                Assert.Equal(2, Reader.VolumeCount);
+                for (int V = 0; V < 2; V++)
+                {
+                    Assert.Equal(Pattern(4 << 20, V + 1), Reader.Read($"/Vol{V}/big.bin"));
+                    Assert.Equal(200, Reader.ReadDir($"/Vol{V}/many").Length);
+                    Assert.Equal("big.bin", Reader.ReadLink($"/Vol{V}/link"));
+                    Assert.Equal(1u, Reader.ReadDevice($"/Vol{V}/char").Major);
+                    Assert.Equal(Pattern(300 << 10, V + 9),
+                        Entry(Reader.ReadDir($"/Vol{V}"), "xattr.bin").Xattrs["user.large"]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A three-volume container for apfsck.  apfsck enforces
+        /// <c>nx_max_file_systems = ceil(size / 512 MiB)</c> and rejects volume
+        /// indices above it, so three volumes need a container larger than
+        /// 512 MiB (32/64/128 MiB containers may only hold two).
+        /// Only built when <c>NYA_APFS_LARGE</c> is set.
+        /// </summary>
+        [Fact]
+        public void Apfs_WriterThreeVolumeAcceptanceImage()
+        {
+            if (Environment.GetEnvironmentVariable("NYA_APFS_LARGE") == null)
+                return;
+
+            var Fs = new LinuxFilesystem();
+            Fs.FsSize = 520L << 20;
+
+            for (int V = 0; V < 3; V++)
+            {
+                var Dir = new FDir($"/Vol{V}", (uint)V, (uint)V, 0x1ED);
+                Dir.Xattrs["user.vol"] = Encoding.ASCII.GetBytes($"vol-{V}");
+
+                var Files = new FDir($"/Vol{V}/files", 0, 0, 0x1ED);
+                for (int I = 0; I < 50; I++)
+                    Files.Items.Add(new FFile($"/Vol{V}/files/f{I:D2}.bin", 0, 0, 0x1A4,
+                        Pattern(2000 + I, V * 100 + I)));
+                Dir.Items.Add(Files);
+                Dir.Items.Add(new FLink($"/Vol{V}/link", 0, 0, 0x1FF, "files/f00.bin"));
+
+                var X = new FFile($"/Vol{V}/x.bin", 0, 0, 0x1A4, Pattern(1000, V + 3));
+                X.Xattrs["user.tenk"] = Pattern(10 << 10, V + 5);
+                Dir.Items.Add(X);
+
+                Fs.Fs.Root.Items.Add(Dir);
+            }
+
+            var Builder = new ApfsFsBuilder(Fs.FsSize, "", 4, true);
+            BaseFsWriter.Populate(Builder, Fs);
+            var Image = Builder.GetFilesystemImage();
+            MaybeDump(Image, "split3-520.img");
+
+            var Reader = new ApfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(3, Reader.VolumeCount);
+            for (int V = 0; V < 3; V++)
+            {
+                Assert.Equal(50, Reader.ReadDir($"/Vol{V}/files").Length);
+                Assert.Equal("files/f00.bin", Reader.ReadLink($"/Vol{V}/link"));
+                Assert.Equal(Pattern(10 << 10, V + 5),
+                    Entry(Reader.ReadDir($"/Vol{V}"), "x.bin").Xattrs["user.tenk"]);
+            }
         }
 
         [Fact]

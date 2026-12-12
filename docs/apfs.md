@@ -2,8 +2,8 @@
 
 APFS is Apple's file system. The reader parses APFS containers/volumes and the
 writer builds fresh populated volumes: files, directories, symlinks,
-devices/fifo/socket, uid/gid/mode, inline xattrs and extent-backed (stream)
-xattrs.
+devices/fifo/socket, uid/gid/mode, inline and stream xattrs, and
+multi-volume containers.
 
 `fs.apfs` (aliases `apfs`, `apple-apfs`).
 
@@ -32,7 +32,14 @@ xattrs.
   file-extent records for the xattr stream and `NEW` extentref entries. Xattr
   streams get no `DSTREAM` refcount record (apfsck requires them to be
   unshared, as macOS stores them). Values larger than the volume are rejected.
-- Volume size 512 KiB – 2 GiB − 4096, label option (`apfs.name`).
+- Multi-volume: with `apfs.split-volumes=true` every direct child directory of
+  the universal root becomes a separate volume (label = sanitized directory
+  name, contents = volume root); direct root files are rejected. The NXSB
+  volume list (`nx_fs_oid[]`) points at one APSB whose own omap, fs-tree,
+  extentref and snapmeta are written per volume; spaceman, allocation bitmap
+  and the container omap are shared.
+- Volume size 512 KiB – 2 GiB − 4096, label option (`apfs.name`, ignored in
+  split mode because labels come from directory names).
 
 ```yaml
 schema: 1
@@ -63,20 +70,24 @@ store rootfs.img ramfs apfs
   (`com.apple.fs.symlink`), `ReadDevice`, `ReadDir`, `TryGetRootFsItem`,
   directory identity and `IReadCompleteness`; per-entry inline xattrs are
   exposed through `FilesystemEntry.Xattrs`.
-- Only the first volume is loaded. Encrypted extents (`crypto_id != 0`),
-  snapshots and multi-volume layouts are reported as incomplete rather than
-  decoded.
+- Single-volume containers keep the volume root at `/`. Multi-volume
+  containers expose a synthetic root (mode 0755) with one directory per volume
+  label (`volumeN` fallback); the volume trees live under those directories.
+  Encrypted extents (`crypto_id != 0`) and snapshots are reported as incomplete
+  rather than decoded. `VolumeCount`/`VolumeNames` expose the volume list.
 
 ## Verification
 
-- `NyaFsTests/ApfsTests.cs` — 19 tests: reading real `mkapfs` 1 MiB/4 MiB
+- `NyaFsTests/ApfsTests.cs` — 29 tests: reading real `mkapfs` 1 MiB/4 MiB
   fixtures (label, root/private-dir), empty container writer, populated
   round-trip (reader → universal model → rebuild), 300-entry directory, 6 MiB
   file with 96 extents, short/long symlinks, char 1:3 / block 8:1 / fifo /
   socket, uid/gid/mode, inline xattrs, 1 MiB + 10 KiB stream xattrs on a file,
   directory, symlink and root, 12 dirs × 2 stream xattrs with one-block
-  extents, `extent-blocks`, rejects (missing parent, xattr name >255, value
-  larger than the container, too small container) and `store ... apfs`.
+  extents, `extent-blocks`, split-volumes round-trip, 3 volumes, an empty
+  volume, label fallbacks, root-file rejection, the default single-volume
+  mode, `store ... apfs`, rejects (missing parent, xattr name >255, value
+  larger than the container, too small container).
 - Oracle: `apfsprogs` (`mkapfs`, `apfsck -cuw`, `apfs-label`) built in WSL.
   `apfsck -cuw` is clean on `empty`, `four`, `store`, `populated`, `many`,
   `extents`, `xattrs`, `plugin-populated`, `acc32/64/128` (32/64/128 MiB with
@@ -87,14 +98,20 @@ store rootfs.img ramfs apfs
   dstream vs extent lengths, xattrs, extents, SHA-256) verifies 302 files on
   each of `acc32/64/128` (plus 9 large xattrs per image), 5 on `populated`, 1
   on `extents`, 300 on `many`, 2 on `xattrs`, 5 stream xattrs on
-  `xattrs-large`, 3 on `plugin-large-xattr` and 2 on `plugin-populated`, with 0
-  errors; the reader round-trip agrees. `apfs-fuse` was not available (no
-  FUSE/network), so mount-time semantics beyond `apfsck` remain unverified.
+  `xattrs-large`, 3 on `plugin-large-xattr` and 2 on `plugin-populated`; 2
+  volumes × 410 items on `split-32/64/128`, and 3 volumes × 156 items on
+  `split3-520`, with 0 errors. `apfsck -cuw` is clean on `split-two`,
+  `plugin-split`, `split-empty`, `split-32/64/128` and `split3-520`. A
+  3-volume image in a 32 MiB container is structurally valid (checker OK) but
+  `apfsck` rejects it with “too many volumes”: APFS limits the volume count by
+  container size (`nx_max_file_systems`), so 3 volumes need a container above
+  512 MiB. `apfs-fuse` was not available (no FUSE/network), so mount-time
+  semantics beyond `apfsck` remain unverified.
 
 ## Limitations
 
-- No snapshots, clones, encryption, multi-volume output, hardlink identity,
-  resource forks or compressed/sparse files.
+- No snapshots, clones, encryption, hardlink identity, resource forks or
+  compressed/sparse files.
 - Xattr streams are single-dstream, non-cloned, non-sparse and non-preallocated;
   the reader materializes a stream in RAM and caps it at `int.MaxValue`.
   Reserved names such as `com.apple.decmpfs` are written verbatim (apfsck may
@@ -105,3 +122,6 @@ store rootfs.img ramfs apfs
   walk does not forward sockets, so `store` from a loaded tree skips them.
 - `GetFilesystemImage` returns a `byte[]`; the 2 GiB edge was not exercised.
 - 4096-byte blocks only; apfsprogs is GPL-2 and used only as a reference/oracle.
+- Multi-volume: labels come from top-level directory names; `apfs.name` is
+  ignored in split mode; the APFS volume-count limit follows the container
+  size (≤2 volumes up to 512 MiB, more only with larger containers, max 100).
