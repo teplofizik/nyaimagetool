@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NyaFs" Version="1.17.0" />
+    <PackageReference Include="NyaFs" Version="1.18.0" />
     <PackageReference Include="NyaLZO" Version="1.0.4" />
     <PackageReference Include="ZstdSharp.Port" Version="0.6.3" />
   </ItemGroup>
