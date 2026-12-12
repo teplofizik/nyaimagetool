@@ -116,24 +116,25 @@ Supported at now:
 24. GFS2 (RW; fresh lock_nolock volume, resource groups/bitmaps, hash dirs, journal, symlinks/devices).
 25. UFS1 / FFS (RW; BSD fast filesystem, cylinder groups/bitmaps, direct+indirect, symlinks/devices, multiple CGs).
 26. UFS2 (RW; 64-bit inodes, superblock @64K, direct+indirect, symlinks/devices, multiple CGs).
-27. CP/M 2.2/3 (external `NyaFsAncientFs` plugin; 8.3 names, user areas, skew, extents; flat `ibm-3740` repack writer).
-28. MFS / Macintosh File System (external `NyaFsAncientFs` plugin, read-only; flat 400K volumes).
-29. Disk Copy 4.2 image wrapper (external `NyaFsAncientFs` plugin; unwraps MFS/HFS volumes).
-30. StuffIt 1.x/3.x `.sit` archives (external `NyaFsAncientFs` plugin; method 0/13 data forks).
-31. UNIX V6 / PDP-11 filesystem (external `NyaFsAncientFs` plugin; RX50/RD52, read-only).
-32. Commodore DOS / `.d64` (external `NyaFsAncientFs` plugin; 1541 BAM/directory/file chains).
-33. Amiga OFS/FFS / `.adf` (external `NyaFsAncientFs` plugin; 880K ADF reader + flat FFS repack writer).
-34. Atari DOS 2.x / `.atr` (external `NyaFsAncientFs` plugin; flat directory, contiguous sectors, 720x128 repack writer).
-35. Apple ProDOS 8 / `.po` (external `NyaFsAncientFs` plugin; seedling/sapling/tree, directories, flat-root repack writer).
-36. TRS-80 DMK with CP/M (external `NyaFsAncientFs` plugin; Model 4 40T/18S/256B, read-only).
-37. TRS-80 TRSDOS/LDOS (external `NyaFsAncientFs` plugin; DMK, track 20/17 directory, 3-sector granules, read-only).
-38. Tandy CoCo Disk BASIC (external `NyaFsAncientFs` plugin; raw 35/40T `.dsk`, granule map).
-39. ImageDisk `.imd` (external `NyaFsAncientFs` plugin; uniform-geometry raw sector extraction).
-40. WOZ Apple II 5.25" (external `NyaFsAncientFs` plugin; 6-and-2 GCR, ProDOS order).
-41. SCP Apple II flux (external `NyaFsAncientFs` plugin; PLL + 6-and-2 GCR, ProDOS order).
-42. Ambarella ROMFS (external `NyaFsAmbaRomfs` plugin; flat AmbaRTOS blob table, read-only).
-43. coreboot CBFS (external `NyaFsCbfs` plugin; `LARCHIVE` components + `ORBC` master header, read-only).
-44. Samsung TEEGRIS TZAR (external `NyaFsTeegris` plugin; `startup.tzar` flat archive, directories synthesized from paths, read-only).
+27. ReiserFS 3.6 (RW; B+tree, r5 hash, journal, tails/indirect, symlinks/devices).
+28. CP/M 2.2/3 (external `NyaFsAncientFs` plugin; 8.3 names, user areas, skew, extents; flat `ibm-3740` repack writer).
+29. MFS / Macintosh File System (external `NyaFsAncientFs` plugin, read-only; flat 400K volumes).
+30. Disk Copy 4.2 image wrapper (external `NyaFsAncientFs` plugin; unwraps MFS/HFS volumes).
+31. StuffIt 1.x/3.x `.sit` archives (external `NyaFsAncientFs` plugin; method 0/13 data forks).
+32. UNIX V6 / PDP-11 filesystem (external `NyaFsAncientFs` plugin; RX50/RD52, read-only).
+33. Commodore DOS / `.d64` (external `NyaFsAncientFs` plugin; 1541 BAM/directory/file chains).
+34. Amiga OFS/FFS / `.adf` (external `NyaFsAncientFs` plugin; 880K ADF reader + flat FFS repack writer).
+35. Atari DOS 2.x / `.atr` (external `NyaFsAncientFs` plugin; flat directory, contiguous sectors, 720x128 repack writer).
+36. Apple ProDOS 8 / `.po` (external `NyaFsAncientFs` plugin; seedling/sapling/tree, directories, flat-root repack writer).
+37. TRS-80 DMK with CP/M (external `NyaFsAncientFs` plugin; Model 4 40T/18S/256B, read-only).
+38. TRS-80 TRSDOS/LDOS (external `NyaFsAncientFs` plugin; DMK, track 20/17 directory, 3-sector granules, read-only).
+39. Tandy CoCo Disk BASIC (external `NyaFsAncientFs` plugin; raw 35/40T `.dsk`, granule map).
+40. ImageDisk `.imd` (external `NyaFsAncientFs` plugin; uniform-geometry raw sector extraction).
+41. WOZ Apple II 5.25" (external `NyaFsAncientFs` plugin; 6-and-2 GCR, ProDOS order).
+42. SCP Apple II flux (external `NyaFsAncientFs` plugin; PLL + 6-and-2 GCR, ProDOS order).
+43. Ambarella ROMFS (external `NyaFsAmbaRomfs` plugin; flat AmbaRTOS blob table, read-only).
+44. coreboot CBFS (external `NyaFsCbfs` plugin; `LARCHIVE` components + `ORBC` master header, read-only).
+45. Samsung TEEGRIS TZAR (external `NyaFsTeegris` plugin; `startup.tzar` flat archive, directories synthesized from paths, read-only).
 
 All built-in writers stream the image to the output (`WriteFsTo`); `build`/`store`
 use this path when the target supports it, including filesystem slots in NAND/disk
