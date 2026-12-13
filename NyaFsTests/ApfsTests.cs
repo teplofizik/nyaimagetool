@@ -725,7 +725,6 @@ namespace NyaFsTests
 
                 var Builder = new ApfsFsBuilder(Fs.FsSize, $"ACC{Size}", 4);
                 BaseFsWriter.Populate(Builder, Fs);
-                Builder.Socket("/sock", 0, 0, 0x1A4);
 
                 var Image = Builder.GetFilesystemImage();
                 MaybeDump(Image, $"acc{Size}.img");

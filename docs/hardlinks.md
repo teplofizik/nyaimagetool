@@ -38,10 +38,11 @@ from the **first** name; conflicting metadata on later names is ignored.
 | JFS | yes (`di_number`, `di_nlink`) | yes (`JfsFsBuilder.HardLink`) |
 | Btrfs | yes (INODE_ITEM objectid, `nlink`) | yes (one INODE_ITEM, several INODE_REF/DIR_ITEM, one EXTENT_DATA set) |
 | NTFS | yes (MFT record number, FILE_NAME count) | yes (several FILE_NAME + `$I30` entries, one record/data) |
+| APFS | yes (inode id, `nchildren_or_nlink`) | yes (several drec + sibling records, one inode/data) |
 | others | no (default `null`/1) | no — files are duplicated |
 
-Planned stage: APFS (directory records on a shared inode). HFS+ hardlinks use
-special “hardlink files” and need a separate implementation.
+HFS+ hardlinks use special “hardlink files” and still need a separate
+implementation.
 
 ## Limits
 
