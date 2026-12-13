@@ -42,7 +42,8 @@ Layout follows mkfs:
 
 Supported entries:
 
-- **files**: inline extent lists while they fit the data fork, otherwise a
+- **files**: hardlinks share one inode and directory entries (`di_nlink`);
+  inline extent lists while they fit the data fork, otherwise a
   level-1 `BMA3` bmbt leaf (up to ~5020 extents); files may span both AGs,
   empty files are allowed;
 - **directories**: shortform while they fit the 336-byte data fork, a single
@@ -103,8 +104,8 @@ store rootfs.img ramfs xfs
 
 ## Limitations
 
-- No hardlink identity (hardlinks become separate files), no reflink/rmap,
-  quotas, realtime device or `bigtime`.
+- Hardlinks are supported (one inode, `di_nlink`); directories cannot be
+  hardlinked. No reflink/rmap, quotas, realtime device or `bigtime`.
 - No sparse/unwritten extents; one bmbt level; directories at most two node
   levels; xattrs shortform only (no attr leaf/remote-value forks).
 - No `system.` xattrs. XFS does not provide file compression; use Btrfs,

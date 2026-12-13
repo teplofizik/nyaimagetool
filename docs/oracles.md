@@ -127,6 +127,6 @@ export output.img OUT
 - **FAT/exFAT** timestamps are local DOS wall-clock with 2-second resolution.
 - **SquashFS 1/2/3 writers** still use build time for timestamps (4.0 preserves
   supplied times).
-- **Hardlinks**: readers expose `FilesystemEntry.InodeId`/`LinkCount`; writers
-  support hardlinks only where enumerated in the format pages (ext2/3/4 and XFS
-  first, then the rest). Other writers duplicate the file.
+- **Hardlinks**: readers expose `FilesystemEntry.InodeId`/`LinkCount`; ext2/3/4
+  and XFS recreate hardlinks, other writers currently duplicate the file (see
+  [`hardlinks.md`](hardlinks.md)).
