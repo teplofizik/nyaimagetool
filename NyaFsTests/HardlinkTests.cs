@@ -1,4 +1,9 @@
 using NyaFs.Filesystem.Ext2;
+using NyaFs.Filesystem.Gfs2;
+using NyaFs.Filesystem.Jfs;
+using NyaFs.Filesystem.Ocfs2;
+using NyaFs.Filesystem.Reiserfs;
+using NyaFs.Filesystem.Ufs;
 using NyaFs.Filesystem.Universal;
 using NyaFs.Filesystem.Universal.Types;
 using NyaFs.Filesystem.Xfs;
@@ -30,6 +35,20 @@ namespace NyaFsTests
         private static byte[] Content() =>
             Enumerable.Range(0, 30000).Select(I => (byte)((I * 31 + 7) & 0xFF)).ToArray();
 
+        /// <summary>Deterministic non-periodic payload (for "stored once" scans).</summary>
+        private static byte[] UniquePayload(int Length = 30000)
+        {
+            var Res = new byte[Length];
+            uint State = 0x12345678;
+            for (int I = 0; I < Length; I++)
+            {
+                State = (State * 1664525u) + 1013904223u;
+                Res[I] = (byte)(State >> 24);
+            }
+
+            return Res;
+        }
+
         private static byte[] Build(IFilesystemBuilder Builder, LinuxFilesystem Fs)
         {
             BaseFsWriter.Populate(Builder, Fs);
@@ -37,7 +56,9 @@ namespace NyaFsTests
         }
 
         private static FilesystemEntry Find(FilesystemEntry[] Entries, string Name) =>
-            Entries.Single(E => E.ShortName == Name);
+            Entries.Single(E => (E.ShortName == Name) ||
+                                (E.ShortName == "/" + Name) ||
+                                (E.ShortName == "\\" + Name));
 
         /// <summary>a.txt + b.txt share an inode; d/c.txt is a third name of the same inode.</summary>
         private static LinuxFilesystem Tree(byte[] Data = null, bool WithNestedLink = true, bool WithSecondLink = true)
@@ -304,6 +325,701 @@ namespace NyaFsTests
                 case "ext2": return new Ext2FsBuilder(8u << 20);
                 case "ext3": return new Ext3FsBuilder(8u << 20);
                 default: return new Ext4FsBuilder(8u << 20);
+            }
+        }
+
+        // ------------------------------------------------------------------ UFS
+
+        private const long UfsSize = 32L << 20;
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void Ufs_WriterCreatesHardLinks(int Version)
+        {
+            var Data = Content();
+            var Image = Build(new UfsFsBuilder(UfsSize, "NYAHL", Version), Tree(Data));
+
+            var Reader = new UfsReader(Image);
+            var (A, B, Nested) = AssertUfsLinks(Reader, Data);
+            Assert.Equal(Version, Reader.Version);
+
+            // A plain neighbour keeps its own inode and a single link.
+            Assert.NotEqual(A.InodeId, Find(Reader.ReadDir("/"), "d").InodeId);
+            Assert.Equal(1u, Find(Reader.ReadDir("/d"), "n.txt").LinkCount);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void Ufs_HardLinkAllocatesNoData(int Version)
+        {
+            var Data = UniquePayload();
+            var Single = Build(new UfsFsBuilder(UfsSize, "NYAHL", Version),
+                Tree(Data, WithNestedLink: false, WithSecondLink: false));
+            var Linked = Build(new UfsFsBuilder(UfsSize, "NYAHL", Version),
+                Tree(Data, WithNestedLink: false));
+
+            // fs_cstotal: free blocks + free fragments must not move for a name that
+            // reuses an inode and the already allocated root directory block.
+            Assert.Equal(UfsFree(Single, Version), UfsFree(Linked, Version));
+
+            // The content pattern itself exists exactly once in the image.
+            Assert.Equal(1, CountOccurrences(Linked, Marker(Data)));
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void Ufs_BuilderImageLoadStoreRoundTrip(int Version)
+        {
+            var Data = Content();
+            var Image = Build(new UfsFsBuilder(UfsSize, "NYAHL", Version), Tree(Data));
+
+            var Fs = new LinuxFilesystem();
+            new BaseFsReader(Version == 2 ? NyaFs.ImageFormat.Types.FsType.Ufs2
+                                          : NyaFs.ImageFormat.Types.FsType.Ufs,
+                new UfsReader(Image)).ReadToFs(Fs);
+
+            var ItemA = Fs.Fs.Root.Items.Single(I => I.Filename == "a.txt");
+            var ItemB = Fs.Fs.Root.Items.Single(I => I.Filename == "b.txt");
+            var ItemNested = ((FDir)Fs.Fs.Root.Items.Single(I => I.Filename == "d")).Items
+                .Single(I => I.Filename == "d/c.txt");
+            Assert.NotNull(ItemA.HardlinkId);
+            Assert.Equal(ItemA.HardlinkId, ItemB.HardlinkId);
+            Assert.Equal(ItemA.HardlinkId, ItemNested.HardlinkId);
+            Assert.Null(Fs.Fs.Root.Items.Single(I => I.Filename == "d").HardlinkId);
+
+            // Store the imported tree again: one inode, nlink 3, same content.
+            var Stored = Build(new UfsFsBuilder(UfsSize, "NYAHL", Version), Fs);
+            var ReReader = new UfsReader(Stored);
+            AssertUfsLinks(ReReader, Data);
+        }
+
+        [Fact]
+        public void Ufs1_RealImageLoadStore()
+        {
+            var Image = ReadGzipFixture("ufs", "ufs-32m.img.gz");
+            if (Image == null)
+                return;
+
+            var Fs = new LinuxFilesystem();
+            var UfsImageReader = new UfsReader(Image);
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Ufs, UfsImageReader).ReadToFs(Fs);
+
+            // The reader reports real inode numbers and link counts on a genuine
+            // makefs image as well (directories always have at least "." and "..").
+            var RootEntries = UfsImageReader.ReadDir("/");
+            Assert.NotEmpty(RootEntries);
+            Assert.All(RootEntries, E => Assert.NotNull(E.InodeId));
+            Assert.All(RootEntries.Where(E => E.NodeType == FilesystemItemType.Directory),
+                E => Assert.True(E.LinkCount >= 2));
+
+            var Stored = Build(new UfsFsBuilder(UfsSize, "NYAHL", 1), Fs);
+            var Reader = new UfsReader(Stored);
+            Assert.True(Reader.IsComplete);
+            Assert.NotEmpty(Reader.ReadDir("/"));
+        }
+
+        private static (FilesystemEntry A, FilesystemEntry B, FilesystemEntry Nested)
+            AssertUfsLinks(UfsReader Reader, byte[] Data)
+        {
+            Assert.Equal(Data, Reader.Read("/a.txt"));
+            Assert.Equal(Data, Reader.Read("/b.txt"));
+            Assert.Equal(Data, Reader.Read("/d/c.txt"));
+
+            var Root = Reader.ReadDir("/");
+            var A = Find(Root, "a.txt");
+            var B = Find(Root, "b.txt");
+            var Nested = Find(Reader.ReadDir("/d"), "c.txt");
+
+            Assert.NotNull(A.InodeId);
+            Assert.Equal(A.InodeId, B.InodeId);
+            Assert.Equal(A.InodeId, Nested.InodeId);
+            Assert.Equal(3u, A.LinkCount);
+            Assert.Equal(3u, B.LinkCount);
+            Assert.Equal(3u, Nested.LinkCount);
+            return (A, B, Nested);
+        }
+
+        private static long UfsFree(byte[] Image, int Version)
+        {
+            int Sb = (Version == 2) ? 65536 : 8192;
+            return (long)Le64(Image, Sb + 0x3F0 + 8) + (long)Le64(Image, Sb + 0x3F0 + 24);
+        }
+
+        // ------------------------------------------------------------- ReiserFS
+
+        private const long ReiserfsSize = 64L << 20;
+
+        [Fact]
+        public void Reiserfs_WriterCreatesHardLinks()
+        {
+            var Data = Content();
+            var Image = Build(new ReiserfsFsBuilder(ReiserfsSize), Tree(Data));
+            var Reader = new ReiserfsReader(Image);
+
+            Assert.Equal(Data, Reader.Read("/a.txt"));
+            Assert.Equal(Data, Reader.Read("/b.txt"));
+            Assert.Equal(Data, Reader.Read("/d/c.txt"));
+
+            var Root = Reader.ReadDir("/");
+            var A = Find(Root, "a.txt");
+            var B = Find(Root, "b.txt");
+            var Nested = Find(Reader.ReadDir("/d"), "c.txt");
+
+            Assert.NotNull(A.InodeId);
+            Assert.Equal(A.InodeId, B.InodeId);
+            Assert.Equal(A.InodeId, Nested.InodeId);
+            Assert.Equal(3u, A.LinkCount);
+            Assert.Equal(3u, B.LinkCount);
+            Assert.Equal(3u, Nested.LinkCount);
+
+            Assert.NotEqual(A.InodeId, Find(Root, "d").InodeId);
+            Assert.Equal(1u, Find(Reader.ReadDir("/d"), "n.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Reiserfs_HardLinkAllocatesNoData()
+        {
+            var Data = UniquePayload();
+            var Single = Build(new ReiserfsFsBuilder(ReiserfsSize),
+                Tree(Data, WithNestedLink: false, WithSecondLink: false));
+            var Linked = Build(new ReiserfsFsBuilder(ReiserfsSize),
+                Tree(Data, WithNestedLink: false));
+
+            // s_free_blocks lives at superblock offset 4 (block 16).
+            Assert.Equal(Le32(Single, 16 * 4096 + 4), Le32(Linked, 16 * 4096 + 4));
+            Assert.Equal(1, CountOccurrences(Linked, Marker(Data)));
+        }
+
+        [Fact]
+        public void Reiserfs_BuilderImageLoadStoreRoundTrip()
+        {
+            var Data = Content();
+            var Image = Build(new ReiserfsFsBuilder(ReiserfsSize), Tree(Data));
+
+            var Fs = new LinuxFilesystem();
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Reiserfs,
+                new ReiserfsReader(Image)).ReadToFs(Fs);
+
+            var Items = Fs.Fs.Root.Items;
+            var ItemA = Items.Single(I => I.Filename == "a.txt");
+            var ItemB = Items.Single(I => I.Filename == "b.txt");
+            var ItemNested = ((FDir)Items.Single(I => I.Filename == "d")).Items
+                .Single(I => I.Filename == "d/c.txt");
+            Assert.NotNull(ItemA.HardlinkId);
+            Assert.Equal(ItemA.HardlinkId, ItemB.HardlinkId);
+            Assert.Equal(ItemA.HardlinkId, ItemNested.HardlinkId);
+
+            var Stored = Build(new ReiserfsFsBuilder(ReiserfsSize), Fs);
+            var ReReader = new ReiserfsReader(Stored);
+            Assert.Equal(Data, ReReader.Read("/b.txt"));
+            var ReRoot = ReReader.ReadDir("/");
+            Assert.Equal(Find(ReRoot, "a.txt").InodeId, Find(ReRoot, "b.txt").InodeId);
+            Assert.Equal(3u, Find(ReRoot, "b.txt").LinkCount);
+            Assert.Equal(3u, Find(ReReader.ReadDir("/d"), "c.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Reiserfs_RealImageLoadStore()
+        {
+            var Image = ReadGzipFixture("reiserfs", "reiserfs-populated.img.gz");
+            if (Image == null)
+                return;
+
+            var Fs = new LinuxFilesystem();
+            var ReImageReader = new ReiserfsReader(Image);
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Reiserfs, ReImageReader).ReadToFs(Fs);
+
+            var RootEntries = ReImageReader.ReadDir("/");
+            Assert.NotEmpty(RootEntries);
+            Assert.All(RootEntries, E => Assert.NotNull(E.InodeId));
+            Assert.All(RootEntries.Where(E => E.NodeType == FilesystemItemType.Directory),
+                E => Assert.True(E.LinkCount >= 2));
+
+            var Stored = Build(new ReiserfsFsBuilder(ReiserfsSize), Fs);
+            var Reader = new ReiserfsReader(Stored);
+            Assert.True(Reader.IsComplete);
+            Assert.NotNull(Reader.ReadDir("/"));
+        }
+
+        // ----------------------------------------------------------------- GFS2
+
+        private const long Gfs2Size = 32L << 20;
+
+        [Fact]
+        public void Gfs2_WriterCreatesHardLinks()
+        {
+            var Data = Content();
+            var Image = Build(new Gfs2FsBuilder(Gfs2Size), Tree(Data));
+            var Reader = new Gfs2Reader(Image);
+
+            Assert.Equal(Data, Reader.Read("/a.txt"));
+            Assert.Equal(Data, Reader.Read("/b.txt"));
+            Assert.Equal(Data, Reader.Read("/d/c.txt"));
+
+            var Root = Reader.ReadDir("/");
+            var A = Find(Root, "a.txt");
+            var B = Find(Root, "b.txt");
+            var Nested = Find(Reader.ReadDir("/d"), "c.txt");
+
+            Assert.NotNull(A.InodeId);
+            Assert.Equal(A.InodeId, B.InodeId);
+            Assert.Equal(A.InodeId, Nested.InodeId);
+            Assert.Equal(3u, A.LinkCount);
+            Assert.Equal(3u, B.LinkCount);
+            Assert.Equal(3u, Nested.LinkCount);
+
+            Assert.NotEqual(A.InodeId, Find(Root, "d").InodeId);
+            Assert.Equal(1u, Find(Reader.ReadDir("/d"), "n.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Gfs2_HardLinkAllocatesNoData()
+        {
+            var Data = UniquePayload();
+            var Single = Build(new Gfs2FsBuilder(Gfs2Size),
+                Tree(Data, WithNestedLink: false, WithSecondLink: false));
+            var Linked = Build(new Gfs2FsBuilder(Gfs2Size),
+                Tree(Data, WithNestedLink: false));
+
+            // rg_free of every resource group must be identical: a second directory
+            // entry does not allocate a dinode or data blocks.
+            var SingleReader = new Gfs2Reader(Single);
+            var LinkedReader = new Gfs2Reader(Linked);
+            Assert.Equal(Gfs2Free(Single, SingleReader), Gfs2Free(Linked, LinkedReader));
+            Assert.Equal(1, CountOccurrences(Linked, Marker(Data)));
+        }
+
+        [Fact]
+        public void Gfs2_BuilderImageLoadStoreRoundTrip()
+        {
+            var Data = Content();
+            var Image = Build(new Gfs2FsBuilder(Gfs2Size), Tree(Data));
+
+            var Fs = new LinuxFilesystem();
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Gfs2,
+                new Gfs2Reader(Image)).ReadToFs(Fs);
+
+            var Items = Fs.Fs.Root.Items;
+            var ItemA = Items.Single(I => I.Filename == "a.txt");
+            var ItemB = Items.Single(I => I.Filename == "b.txt");
+            var ItemNested = ((FDir)Items.Single(I => I.Filename == "d")).Items
+                .Single(I => I.Filename == "d/c.txt");
+            Assert.Equal(ItemA.HardlinkId, ItemB.HardlinkId);
+            Assert.Equal(ItemA.HardlinkId, ItemNested.HardlinkId);
+
+            var Stored = Build(new Gfs2FsBuilder(Gfs2Size), Fs);
+            var ReReader = new Gfs2Reader(Stored);
+            Assert.Equal(Data, ReReader.Read("/d/c.txt"));
+            var ReRoot = ReReader.ReadDir("/");
+            Assert.Equal(Find(ReRoot, "a.txt").InodeId, Find(ReRoot, "b.txt").InodeId);
+            Assert.Equal(3u, Find(ReRoot, "a.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Gfs2_RealImageLoadStore()
+        {
+            var Image = ReadGzipFixture("gfs2", "gfs2-32m.img.gz");
+            if (Image == null)
+                return;
+
+            var Fs = new LinuxFilesystem();
+            var GfsImageReader = new Gfs2Reader(Image);
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Gfs2, GfsImageReader).ReadToFs(Fs);
+
+            // The mkfs fixture has an empty root, so there may be nothing to inspect.
+            var RootEntries = GfsImageReader.ReadDir("/");
+            Assert.NotNull(RootEntries);
+            Assert.All(RootEntries, E => Assert.NotNull(E.InodeId));
+            Assert.All(RootEntries.Where(E => E.NodeType == FilesystemItemType.Directory),
+                E => Assert.True(E.LinkCount >= 2));
+
+            var Stored = Build(new Gfs2FsBuilder(Gfs2Size), Fs);
+            var Reader = new Gfs2Reader(Stored);
+            Assert.True(Reader.IsComplete);
+            Assert.NotNull(Reader.ReadDir("/"));
+        }
+
+        private static long Gfs2Free(byte[] Image, Gfs2Reader Reader)
+        {
+            long Free = 0;
+            foreach (var Rg in Reader.ResourceGroups)
+                Free += Be32(Image, (int)Rg.Addr * 4096 + 28);   // rg_free
+            return Free;
+        }
+
+        // ---------------------------------------------------------------- OCFS2
+
+        private const long Ocfs2Size = 16L << 20;
+
+        [Fact]
+        public void Ocfs2_WriterCreatesHardLinks()
+        {
+            var Data = Content();
+            var Image = Build(new Ocfs2FsBuilder(Ocfs2Size), Tree(Data));
+            var Reader = new Ocfs2Reader(Image);
+
+            Assert.Equal(Data, Reader.Read("/a.txt"));
+            Assert.Equal(Data, Reader.Read("/b.txt"));
+            Assert.Equal(Data, Reader.Read("/d/c.txt"));
+
+            var Root = Reader.ReadDir("/");
+            var A = Find(Root, "a.txt");
+            var B = Find(Root, "b.txt");
+            var Nested = Find(Reader.ReadDir("/d"), "c.txt");
+
+            Assert.NotNull(A.InodeId);
+            Assert.Equal(A.InodeId, B.InodeId);
+            Assert.Equal(A.InodeId, Nested.InodeId);
+            Assert.Equal(3u, A.LinkCount);
+            Assert.Equal(3u, B.LinkCount);
+            Assert.Equal(3u, Nested.LinkCount);
+
+            Assert.NotEqual(A.InodeId, Find(Root, "d").InodeId);
+            Assert.Equal(1u, Find(Reader.ReadDir("/d"), "n.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Ocfs2_HardLinkAllocatesNoData()
+        {
+            var Data = UniquePayload();
+            var Single = Build(new Ocfs2FsBuilder(Ocfs2Size),
+                Tree(Data, WithNestedLink: false, WithSecondLink: false));
+            var Linked = Build(new Ocfs2FsBuilder(Ocfs2Size),
+                Tree(Data, WithNestedLink: false));
+
+            // The shared dinode keeps its block and cluster count, and the payload
+            // appears only once in the image.
+            var SingleReader = new Ocfs2Reader(Single);
+            var LinkedReader = new Ocfs2Reader(Linked);
+            ulong SingleIno = SingleReader.GetInodeBlkno("/a.txt");
+            ulong LinkedIno = LinkedReader.GetInodeBlkno("/a.txt");
+            Assert.Equal(Le32(Single, (int)SingleIno * 4096 + 0x14),
+                         Le32(Linked, (int)LinkedIno * 4096 + 0x14));
+            Assert.Equal(1, CountOccurrences(Linked, Marker(Data)));
+        }
+
+        [Fact]
+        public void Ocfs2_BuilderImageLoadStoreRoundTrip()
+        {
+            var Data = Content();
+            var Image = Build(new Ocfs2FsBuilder(Ocfs2Size), Tree(Data));
+
+            var Fs = new LinuxFilesystem();
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Ocfs2,
+                new Ocfs2Reader(Image)).ReadToFs(Fs);
+
+            var Items = Fs.Fs.Root.Items;
+            var ItemA = Items.Single(I => I.Filename == "a.txt");
+            var ItemB = Items.Single(I => I.Filename == "b.txt");
+            var ItemNested = ((FDir)Items.Single(I => I.Filename == "d")).Items
+                .Single(I => I.Filename == "d/c.txt");
+            Assert.Equal(ItemA.HardlinkId, ItemB.HardlinkId);
+            Assert.Equal(ItemA.HardlinkId, ItemNested.HardlinkId);
+
+            var Stored = Build(new Ocfs2FsBuilder(Ocfs2Size), Fs);
+            var ReReader = new Ocfs2Reader(Stored);
+            Assert.Equal(Data, ReReader.Read("/d/c.txt"));
+            var ReRoot = ReReader.ReadDir("/");
+            Assert.Equal(Find(ReRoot, "a.txt").InodeId, Find(ReRoot, "b.txt").InodeId);
+            Assert.Equal(3u, Find(ReRoot, "a.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Ocfs2_RealImageLoadStore()
+        {
+            var Image = ReadGzipFixture("ocfs2", "ocfs2-compat.img.gz");
+            if (Image == null)
+                return;
+
+            var Fs = new LinuxFilesystem();
+            var OcfsImageReader = new Ocfs2Reader(Image);
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Ocfs2, OcfsImageReader).ReadToFs(Fs);
+
+            var RootEntries = OcfsImageReader.ReadDir("/");
+            Assert.NotEmpty(RootEntries);
+            Assert.All(RootEntries, E => Assert.NotNull(E.InodeId));
+            Assert.All(RootEntries.Where(E => E.NodeType == FilesystemItemType.Directory),
+                E => Assert.True(E.LinkCount >= 2));
+
+            var Stored = Build(new Ocfs2FsBuilder(Ocfs2Size), Fs);
+            var Reader = new Ocfs2Reader(Stored);
+            Assert.True(Reader.IsComplete);
+            Assert.NotNull(Reader.ReadDir("/"));
+        }
+
+        // ------------------------------------------------------------------ JFS
+
+        [Fact]
+        public void Jfs_WriterCreatesHardLinks()
+        {
+            var Data = Content();
+            var Image = Build(new JfsFsBuilder(0), Tree(Data));
+            var Reader = new JfsReader(Image);
+
+            Assert.Equal(Data, Reader.Read("/a.txt"));
+            Assert.Equal(Data, Reader.Read("/b.txt"));
+            Assert.Equal(Data, Reader.Read("/d/c.txt"));
+
+            var Root = Reader.ReadDir("/");
+            var A = Find(Root, "a.txt");
+            var B = Find(Root, "b.txt");
+            var Nested = Find(Reader.ReadDir("/d"), "c.txt");
+
+            Assert.NotNull(A.InodeId);
+            Assert.Equal(A.InodeId, B.InodeId);
+            Assert.Equal(A.InodeId, Nested.InodeId);
+            Assert.Equal(3u, A.LinkCount);
+            Assert.Equal(3u, B.LinkCount);
+            Assert.Equal(3u, Nested.LinkCount);
+
+            Assert.NotEqual(A.InodeId, Find(Root, "d").InodeId);
+            Assert.Equal(1u, Find(Reader.ReadDir("/d"), "n.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Jfs_HardLinkAllocatesNoData()
+        {
+            var Data = UniquePayload();
+            var Single = Build(new JfsFsBuilder(0L),
+                Tree(Data, WithNestedLink: false, WithSecondLink: false));
+            var Linked = Build(new JfsFsBuilder(0L),
+                Tree(Data, WithNestedLink: false));
+
+            // The aggregate size is derived from the last used block, so a duplicate
+            // copy of the payload would also make the image bigger.
+            Assert.Equal(Single.Length, Linked.Length);
+            Assert.Equal(1, CountOccurrences(Linked, Marker(Data)));
+        }
+
+        [Fact]
+        public void Jfs_BuilderImageLoadStoreRoundTrip()
+        {
+            var Data = Content();
+            var Image = Build(new JfsFsBuilder(0), Tree(Data));
+
+            var Fs = new LinuxFilesystem();
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Jfs,
+                new JfsReader(Image)).ReadToFs(Fs);
+
+            var Items = Fs.Fs.Root.Items;
+            var ItemA = Items.Single(I => I.Filename == "a.txt");
+            var ItemB = Items.Single(I => I.Filename == "b.txt");
+            var ItemNested = ((FDir)Items.Single(I => I.Filename == "d")).Items
+                .Single(I => I.Filename == "d/c.txt");
+            Assert.Equal(ItemA.HardlinkId, ItemB.HardlinkId);
+            Assert.Equal(ItemA.HardlinkId, ItemNested.HardlinkId);
+
+            var Stored = Build(new JfsFsBuilder(0), Fs);
+            var ReReader = new JfsReader(Stored);
+            Assert.Equal(Data, ReReader.Read("/d/c.txt"));
+            var ReRoot = ReReader.ReadDir("/");
+            Assert.Equal(Find(ReRoot, "a.txt").InodeId, Find(ReRoot, "b.txt").InodeId);
+            Assert.Equal(3u, Find(ReRoot, "a.txt").LinkCount);
+        }
+
+        [Fact]
+        public void Jfs_RealImageLoadStore()
+        {
+            var Image = ReadGzipFixture("jfs", "jfs_populated.img.gz");
+            if (Image == null)
+                return;
+
+            var Fs = new LinuxFilesystem();
+            var JfsImageReader = new JfsReader(Image);
+            new BaseFsReader(NyaFs.ImageFormat.Types.FsType.Jfs, JfsImageReader).ReadToFs(Fs);
+
+            var RootEntries = JfsImageReader.ReadDir("/");
+            Assert.NotEmpty(RootEntries);
+            Assert.All(RootEntries, E => Assert.NotNull(E.InodeId));
+            Assert.All(RootEntries.Where(E => E.NodeType == FilesystemItemType.Directory),
+                E => Assert.True(E.LinkCount >= 2));
+
+            var Stored = Build(new JfsFsBuilder(0), Fs);
+            var Reader = new JfsReader(Stored);
+            Assert.NotNull(Reader.ReadDir("/"));
+        }
+
+        // ------------------------------------------------------- builder contracts
+
+        [Theory]
+        [InlineData("ufs1")]
+        [InlineData("ufs2")]
+        [InlineData("reiserfs")]
+        [InlineData("gfs2")]
+        [InlineData("ocfs2")]
+        [InlineData("jfs")]
+        public void HardLinkBuilderRejectsInvalidTargets(string Format)
+        {
+            var Builder = NewFsBuilder(Format);
+            var Hl = (IFilesystemHardlinkBuilder)Builder;
+            var Data = Content();
+
+            Builder.Directory("/", 0, 0, 0x1ED);
+            Builder.File("a.txt", Data, 0, 0, 0x1A4);
+            Builder.File("c.txt", Data, 0, 0, 0x1A4);
+            Builder.Directory("d", 0, 0, 0x1ED);
+
+            Assert.Throws<ArgumentException>(() => Hl.HardLink("b.txt", "missing.txt", 0, 0, 0x1A4));
+            Assert.Throws<ArgumentException>(() => Hl.HardLink("x", "d", 0, 0, 0x1ED));
+
+            // A second name that already exists must not silently retarget the entry.
+            Hl.HardLink("b.txt", "a.txt", 0, 0, 0x1A4);
+            Assert.Throws<ArgumentException>(() => Hl.HardLink("b.txt", "c.txt", 0, 0, 0x1A4));
+        }
+
+        [Theory]
+        [InlineData("ufs1")]
+        [InlineData("ufs2")]
+        [InlineData("reiserfs")]
+        [InlineData("gfs2")]
+        [InlineData("ocfs2")]
+        [InlineData("jfs")]
+        public void HardLinkBuilderSharesSymlinkAndDeviceInodes(string Format)
+        {
+            var Builder = NewFsBuilder(Format);
+            var Hl = (IFilesystemHardlinkBuilder)Builder;
+
+            Builder.Directory("/", 0, 0, 0x1ED);
+            Builder.SymLink("s", "target", 0, 0, 0x1FF);
+            Builder.Char("c", 1, 3, 0, 0, 0x1B6);
+            Builder.Fifo("p", 0, 0, 0x1A4);
+            Builder.Socket("k", 0, 0, 0x1A0);
+            Hl.HardLink("s2", "s", 0, 0, 0x1FF);
+            Hl.HardLink("c2", "c", 0, 0, 0x1B6);
+            Hl.HardLink("p2", "p", 0, 0, 0x1A4);
+            Hl.HardLink("k2", "k", 0, 0, 0x1A0);
+
+            var Image = Builder.GetFilesystemImage();
+            var Root = NewFsReader(Format, Image).ReadDir("/");
+
+            Assert.Equal(Find(Root, "s").InodeId, Find(Root, "s2").InodeId);
+            Assert.Equal(2u, Find(Root, "s2").LinkCount);
+            Assert.Equal(Find(Root, "c").InodeId, Find(Root, "c2").InodeId);
+            Assert.Equal(2u, Find(Root, "c2").LinkCount);
+            Assert.Equal(Find(Root, "p").InodeId, Find(Root, "p2").InodeId);
+            Assert.Equal(2u, Find(Root, "p2").LinkCount);
+            Assert.Equal(Find(Root, "k").InodeId, Find(Root, "k2").InodeId);
+            Assert.Equal(2u, Find(Root, "k2").LinkCount);
+        }
+
+        [Theory]
+        [InlineData("ufs1")]
+        [InlineData("ufs2")]
+        [InlineData("reiserfs")]
+        [InlineData("gfs2")]
+        [InlineData("ocfs2")]
+        [InlineData("jfs")]
+        public void HardLinkBuilderSupportsNestedFirstTarget(string Format)
+        {
+            var Data = Content();
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+
+            // The nested name is written first, so the root-level name has to add a
+            // link whose target lives in a subdirectory.
+            var Dir = new FDir("d", 0, 0, 0x1ED);
+            Dir.Items.Add(new FFile("d/c.txt", 0, 0, 0x1A4, Data) { HardlinkId = LinkId });
+            Fs.Fs.Root.Items.Add(Dir);
+            Fs.Fs.Root.Items.Add(new FFile("b.txt", 0, 0, 0x1A4, Data) { HardlinkId = LinkId });
+
+            var Image = Build(NewFsBuilder(Format), Fs);
+            var Reader = NewFsReader(Format, Image);
+
+            Assert.Equal(Data, Reader.Read("/b.txt"));
+            Assert.Equal(Data, Reader.Read("/d/c.txt"));
+
+            var B = Find(Reader.ReadDir("/"), "b.txt");
+            var C = Find(Reader.ReadDir("/d"), "c.txt");
+            Assert.NotNull(B.InodeId);
+            Assert.Equal(B.InodeId, C.InodeId);
+            Assert.Equal(2u, B.LinkCount);
+            Assert.Equal(2u, C.LinkCount);
+        }
+
+        [Fact]
+        public void HardLinkPayloadMarkerDetectsDuplicateCopies()
+        {
+            // Sanity check for the "stored once" assertions: two independent inodes
+            // carrying the same payload must show two copies of the marker.
+            var Data = UniquePayload();
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Items.Add(new FFile("a.txt", 0, 0, 0x1A4, Data));
+            Fs.Fs.Root.Items.Add(new FFile("c.txt", 0, 0, 0x1A4, Data));
+
+            var Image = Build(new UfsFsBuilder(UfsSize, "NYAHL", 1), Fs);
+            Assert.Equal(2, CountOccurrences(Image, Marker(Data)));
+        }
+
+        private static IFilesystemBuilder NewFsBuilder(string Format)
+        {            switch (Format)
+            {
+                case "ufs1": return new UfsFsBuilder(UfsSize, "NYAHL", 1);
+                case "ufs2": return new UfsFsBuilder(UfsSize, "NYAHL", 2);
+                case "reiserfs": return new ReiserfsFsBuilder(ReiserfsSize);
+                case "gfs2": return new Gfs2FsBuilder(Gfs2Size);
+                case "ocfs2": return new Ocfs2FsBuilder(Ocfs2Size);
+                default: return new JfsFsBuilder(0);
+            }
+        }
+
+        private static IFilesystemReader NewFsReader(string Format, byte[] Image)
+        {
+            switch (Format)
+            {
+                case "ufs1":
+                case "ufs2": return new UfsReader(Image);
+                case "reiserfs": return new ReiserfsReader(Image);
+                case "gfs2": return new Gfs2Reader(Image);
+                case "ocfs2": return new Ocfs2Reader(Image);
+                default: return new JfsReader(Image);
+            }
+        }
+
+        // ------------------------------------------------------------- helpers
+
+        /// <summary>A 32-byte slice of the payload that appears exactly once per copy.</summary>
+        private static byte[] Marker(byte[] Data) => Data.Skip(5000).Take(32).ToArray();
+
+        private static int CountOccurrences(byte[] Haystack, byte[] Needle)
+        {
+            int Count = 0;
+            int Position = 0;
+            var Span = new ReadOnlySpan<byte>(Haystack);
+            var Pattern = new ReadOnlySpan<byte>(Needle);
+            while (Position <= Haystack.Length - Needle.Length)
+            {
+                int Found = Span.Slice(Position).IndexOf(Pattern);
+                if (Found < 0)
+                    break;
+                Count++;
+                Position += Found + 1;
+            }
+
+            return Count;
+        }
+
+        private static ulong Le64(byte[] Data, int Offset) =>
+            Le32(Data, Offset) | ((ulong)Le32(Data, Offset + 4) << 32);
+
+        private static uint Be32(byte[] Data, int Offset) =>
+            (uint)((Data[Offset] << 24) | (Data[Offset + 1] << 16) | (Data[Offset + 2] << 8) | Data[Offset + 3]);
+
+        private static byte[] ReadGzipFixture(string Directory, string Name)
+        {
+            var Path = System.IO.Path.Combine(AppContext.BaseDirectory, "Fixtures", Directory, Name);
+            if (!File.Exists(Path))
+                return null;
+
+            using (var Stream = File.OpenRead(Path))
+            using (var Gzip = new GZipStream(Stream, CompressionMode.Decompress))
+            using (var Output = new MemoryStream())
+            {
+                Gzip.CopyTo(Output);
+                return Output.ToArray();
             }
         }
 

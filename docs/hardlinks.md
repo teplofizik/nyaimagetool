@@ -31,10 +31,16 @@ from the **first** name; conflicting metadata on later names is ignored.
 |---|---|---|
 | ext2/ext3/ext4 | yes (`i_ino`, `i_links_count`) | yes (`Ext2FsBuilder.HardLink`, inode + nlink) |
 | XFS | yes (`di_ino`, `di_nlink`) | yes (`XfsWriter.HardLink`, shared inode + `di_nlink`) |
+| UFS1/UFS2 | yes (`Rec.Ino`, `di_nlink`) | yes (`UfsFsBuilder.HardLink`) |
+| ReiserFS | yes (`dir_id/objectid`, stat-data nlink) | yes (`ReiserfsFsBuilder.HardLink`) |
+| GFS2 | yes (dinode address, `di_nlink`) | yes (`Gfs2FsBuilder.HardLink`) |
+| OCFS2 | yes (dinode block, `i_links_count`) | yes (`Ocfs2FsBuilder.HardLink`) |
+| JFS | yes (`di_number`, `di_nlink`) | yes (`JfsFsBuilder.HardLink`) |
 | others | no (default `null`/1) | no — files are duplicated |
 
-Planned stages: UFS1/2, ReiserFS, GFS2, OCFS2, JFS, then Btrfs/NTFS/APFS.
-HFS+ hardlinks use special “hardlink files” and need a separate implementation.
+Planned stages: Btrfs (`INODE_REF`/`EXTENT_DATA_REF`), NTFS (multiple FILE_NAME
+records) and APFS (directory records on a shared inode). HFS+ hardlinks use
+special “hardlink files” and need a separate implementation.
 
 ## Limits
 
@@ -44,7 +50,8 @@ HFS+ hardlinks use special “hardlink files” and need a separate implementati
 - The writers do not verify that grouped names have identical content; the
   first name is authoritative.
 - Builders are single-use; `HardLink` is idempotent for a repeated identical
-  link on the same builder.
+  link on the same builder. UFS/OCFS2/GFS2 link counts are 16-bit (practical
+  limit ~32k names).
 - XFS `ContentSize()` still counts every hardlinked name, so an auto-sized
   image may be slightly larger than needed (explicit `FsSize` is unaffected).
 
