@@ -96,3 +96,4 @@ store fresh.hfs ramfs hfs
   key of each child, folder/file threads matching parent and name, extent
   bounds, `drFreeBks`, and SHA-256 of the file contents against the source
   directory.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

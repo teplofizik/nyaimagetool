@@ -108,3 +108,4 @@ store fresh.minix ramfs minix
   versus referenced zones (no double allocation, padding bits set), `.`/`..`
   and directory links, `nlink = 2 + subdirs`, and the file SHA-256 values
   against the source directory.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

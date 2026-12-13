@@ -110,3 +110,4 @@ store rootfs.img ramfs xfs
 - No `system.` xattrs. XFS does not provide file compression; use Btrfs,
   SquashFS or EROFS when space is the priority.
 - Fixed geometry: 4 KiB blocks, 512-byte inodes, two AGs, 4 MiB log.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

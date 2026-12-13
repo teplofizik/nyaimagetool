@@ -87,3 +87,4 @@ store rootfs.img ramfs gfs2
   groups.
 - Sockets are supported by the builder, but `BaseFsWriter` does not dispatch
   them, so the `store` pipeline drops sockets (same gap as for other filesystems).
+Manual reference generation and verification commands: [oracles.md](oracles.md).

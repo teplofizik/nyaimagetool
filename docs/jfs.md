@@ -81,3 +81,4 @@ page boundaries, as required by fsck.
 
 Reference: <https://jfs.sourceforge.net/> and
 <https://github.com/pgiffuni/JFSfuse>.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

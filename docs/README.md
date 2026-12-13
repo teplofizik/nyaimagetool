@@ -11,6 +11,7 @@ Verification:
 - [hash.md](hash.md) - `hash`/`hash verify` for images, files and rootfs contents
 - [remove.md](remove.md) - `remove` for host-side cleanup of test artefacts
 - [analyze.md](analyze.md) - `inspect --analyze` (entropy/strings/magic)
+- [oracles.md](oracles.md) - generate reference images and verify them with external tools (fsck, mount, TSK, debugfs)
 
 Declarative builds:
 
@@ -26,7 +27,7 @@ Formats:
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),
   [jffs2.md](jffs2.md), [yaffs2.md](yaffs2.md), [erofs.md](erofs.md),
   [exfat.md](exfat.md), [cimg.md](cimg.md), [jeefs.md](jeefs.md),
-  [eefs.md](eefs.md), [eepromfs.md](eepromfs.md), [mjolnfs.md](mjolnfs.md), [osfs.md](osfs.md), [rt11.md](rt11.md), [v6.md](v6.md), [mfs.md](mfs.md), [xv6.md](xv6.md), [efs.md](efs.md), [sfs.md](sfs.md), [sfs161.md](sfs161.md), [btrfs.md](btrfs.md), [trdos.md](trdos.md), [dos33.md](dos33.md), [dfs.md](dfs.md), [os9.md](os9.md), [andos.md](andos.md), [microdos.md](microdos.md), [nord.md](nord.md), [stfs.md](stfs.md), [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md), [jfs.md](jfs.md), [minix.md](minix.md), [hfs.md](hfs.md), [ntfs.md](ntfs.md), [xfs.md](xfs.md)
+  [eefs.md](eefs.md), [eepromfs.md](eepromfs.md), [mjolnfs.md](mjolnfs.md), [osfs.md](osfs.md), [rt11.md](rt11.md), [v6.md](v6.md), [mfs.md](mfs.md), [xv6.md](xv6.md), [efs.md](efs.md), [sfs.md](sfs.md), [sfs161.md](sfs161.md), [btrfs.md](btrfs.md), [trdos.md](trdos.md), [dos33.md](dos33.md), [dfs.md](dfs.md), [os9.md](os9.md), [andos.md](andos.md), [microdos.md](microdos.md), [nord.md](nord.md), [stfs.md](stfs.md), [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md), [jfs.md](jfs.md), [minix.md](minix.md), [hfs.md](hfs.md), [ntfs.md](ntfs.md), [xfs.md](xfs.md), [hfsplus.md](hfsplus.md), [apfs.md](apfs.md), [reiserfs.md](reiserfs.md), [ufs.md](ufs.md), [gfs2.md](gfs2.md), [ocfs2.md](ocfs2.md)
 - [keys.md](keys.md) - signing keys and KeyStore
 - [old-phones.md](old-phones.md) - Sony Ericsson / Motorola / Nokia firmware research (samples and headers)
 - [archive.md](archive.md) - `archive` command and registered archive formats

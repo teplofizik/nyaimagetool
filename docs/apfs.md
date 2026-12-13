@@ -125,3 +125,4 @@ store rootfs.img ramfs apfs
 - Multi-volume: labels come from top-level directory names; `apfs.name` is
   ignored in split mode; the APFS volume-count limit follows the container
   size (≤2 volumes up to 512 MiB, more only with larger containers, max 100).
+Manual reference generation and verification commands: [oracles.md](oracles.md).

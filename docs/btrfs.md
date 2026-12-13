@@ -199,3 +199,4 @@ content: { dir: rootfs }
   filesystem, not an edited copy of an existing one; hardlinks are recreated as
   separate entries. Xattr values must fit in a single tree block; compressed
   extents are limited to 128 KiB.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

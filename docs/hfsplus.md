@@ -96,3 +96,4 @@ store rootfs.img ramfs hfsplus
 - `.NET` FormD is used for canonical decomposition; a few compatibility
   characters (U+2000–2FFF, U+F900–FAFF) may differ from Apple's Unicode 3.2
   tables.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

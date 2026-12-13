@@ -136,3 +136,4 @@ store rootfs.img ramfs ufs2     # UFS2
   above).
 - Writer images must fit a `byte[]` (< 2 GiB); one file is limited to 1 GiB in
   the UFS2 writer.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

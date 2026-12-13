@@ -91,3 +91,4 @@ store rootfs.img ramfs ocfs2
   (the builder and reader support sockets; the same gap exists for HFS+/JFS).
 - Indexed-directory reading is index-agnostic and was not exercised on a real
   dx image (no tool can create one without mounting OCFS2).
+Manual reference generation and verification commands: [oracles.md](oracles.md).

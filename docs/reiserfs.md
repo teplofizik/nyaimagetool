@@ -93,3 +93,4 @@ store rootfs.img ramfs reiserfs
   the root uses the build time. The objectid map is one contiguous
   `[1, N+1)` interval.
 - `store` writes a fresh volume, it does not edit a ReiserFS image in place.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

@@ -97,3 +97,4 @@ store rootfs.img ramfs ntfs
   read descriptor.
 - The MFT bitmap fits one cluster, so the record count is limited to about
   32k entries.
+Manual reference generation and verification commands: [oracles.md](oracles.md).
