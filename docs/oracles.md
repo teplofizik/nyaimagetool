@@ -128,6 +128,6 @@ export output.img OUT
 - **SquashFS 1/2/3 writers** still use build time for timestamps (4.0 preserves
   supplied times).
 - **Hardlinks**: readers expose `FilesystemEntry.InodeId`/`LinkCount`;
-  ext2/3/4, XFS, UFS1/2, ReiserFS, GFS2, OCFS2, JFS and Btrfs recreate
+  ext2/3/4, XFS, UFS1/2, ReiserFS, GFS2, OCFS2, JFS, Btrfs and NTFS recreate
   hardlinks; other writers currently duplicate the file (see
   [`hardlinks.md`](hardlinks.md)).
