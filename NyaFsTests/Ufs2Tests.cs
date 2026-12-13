@@ -53,7 +53,7 @@ namespace NyaFsTests
 
         /// <summary>
         /// Populate the builder directly so every supported item type (including
-        /// sockets, which BaseFsWriter does not forward) is exercised.
+        /// sockets) is exercised.
         /// </summary>
         private static void Populate(UfsFsBuilder Builder, FDir Dir)
         {
@@ -540,7 +540,7 @@ namespace NyaFsTests
             // Rebuild from the imported tree and re-read it.
             Loaded.FsSize = TestSize;
             var Again = Build(Loaded, "ROUND2");
-            CheckTree(new UfsReader(Again), false);
+            CheckTree(new UfsReader(Again));
         }
 
         // -------------------------------------------------------------- plugins
@@ -568,8 +568,7 @@ namespace NyaFsTests
             Assert.NotNull(Image);
             Assert.True(UfsReader.IsUfs2(Image));
 
-            // BaseFsWriter (used by the plugin) does not forward sockets; every
-            // other item type must survive the pipeline.
+            // BaseFsWriter forwards every supported item type, including sockets.
             var Reader = Plugin.GetFilesystemReader(Image);
             var Loaded = new LinuxFilesystem();
             Reader.ReadToFs(Loaded);
@@ -580,7 +579,7 @@ namespace NyaFsTests
             Assert.Equal(320, (Loaded.Fs.Root.Items
                 .First(I => I.ShortFilename == "many") as FDir).Items.Count);
             Assert.Contains(Loaded.Fs.Root.Items, I => I.ShortFilename == "fifo");
-            Assert.DoesNotContain(Loaded.Fs.Root.Items, I => I.ShortFilename == "sock");
+            Assert.Contains(Loaded.Fs.Root.Items, I => I.ShortFilename == "sock");
         }
 
         [Fact]

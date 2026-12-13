@@ -38,6 +38,10 @@ namespace NyaFsBtrfs
             public uint Mode;
             public ulong RDev;
             public ulong Flags;
+            public DateTime Atime;
+            public DateTime Mtime;
+            public DateTime Ctime;
+            public DateTime Otime;
         }
 
         private sealed class DirEntry
@@ -299,8 +303,21 @@ namespace NyaFsBtrfs
                 Gid = BtrfsFormat.U32(Data, 48),
                 Mode = BtrfsFormat.U32(Data, 52),
                 RDev = BtrfsFormat.U64(Data, 56),
-                Flags = BtrfsFormat.U64(Data, 64)
+                Flags = BtrfsFormat.U64(Data, 64),
+                Atime = ReadTime(Data, 112),
+                Mtime = ReadTime(Data, 124),
+                Ctime = ReadTime(Data, 136),
+                Otime = ReadTime(Data, 148)
             };
+        }
+
+        /// <summary>btrfs_timespec: little-endian u64 seconds + u32 nanoseconds.</summary>
+        private static DateTime ReadTime(byte[] Data, int Offset)
+        {
+            if (Offset + 12 > Data.Length)
+                return DateTime.MinValue;
+
+            return NyaFs.Filesystem.Universal.Helper.FsHelper.UnixSecondsToTime((long)BtrfsFormat.U64(Data, Offset));
         }
 
         private static IEnumerable<DirEntry> ParseDirEntries(byte[] Data)
@@ -639,6 +656,12 @@ namespace NyaFsBtrfs
             {
                 var Entry = new FilesystemEntry(Child.Type, Child.Path, Child.User, Child.Group,
                     Child.Mode, Child.Size);
+                if (Child.Inode != null)
+                {
+                    Entry.Modified = Child.Inode.Mtime;
+                    if (Child.Inode.Otime != DateTime.MinValue)
+                        Entry.Created = Child.Inode.Otime;
+                }
                 if ((Child.Xattrs != null) && (Child.Xattrs.Count > 0))
                     Entry.Xattrs = Child.Xattrs;
                 Result.Add(Entry);

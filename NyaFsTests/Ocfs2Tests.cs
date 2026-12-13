@@ -53,7 +53,7 @@ namespace NyaFsTests
 
         /// <summary>
         /// Populate the builder directly so every supported item type (including
-        /// sockets, which BaseFsWriter does not forward) is exercised.
+        /// sockets) is exercised.
         /// </summary>
         private static void Populate(Ocfs2FsBuilder Builder, NyaFs.Filesystem.Universal.Items.Dir Dir)
         {
@@ -458,8 +458,7 @@ namespace NyaFsTests
             Assert.NotNull(Image);
             Assert.True(Ocfs2Reader.IsOcfs2(Image));
 
-            // BaseFsWriter (used by the plugin) does not forward sockets; every
-            // other item type must survive the pipeline.
+            // BaseFsWriter forwards every supported item type, including sockets.
             var Reader = Plugin.GetFilesystemReader(Image);
             var Loaded = new LinuxFilesystem();
             Reader.ReadToFs(Loaded);
@@ -493,7 +492,7 @@ namespace NyaFsTests
             var Image = Writer.RawStream;
             Assert.NotNull(Image);
             Assert.True(Ocfs2Reader.IsOcfs2(Image));
-            CheckTree(new Ocfs2Reader(Image), false);
+            CheckTree(new Ocfs2Reader(Image));
         }
 
         [Fact]
@@ -530,7 +529,7 @@ namespace NyaFsTests
             var Reader = new Ocfs2Reader(Image);
             Assert.Equal("hello ocfs2", Encoding.ASCII.GetString(Reader.Read("/hello.txt")));
             Assert.Equal("deep", Encoding.ASCII.GetString(Reader.Read("/dir/nested/deep.txt")));
-            Assert.Null(Reader.ReadDir("/").SingleOrDefault(E => E.Path == "/sock"));
+            Assert.NotNull(Reader.ReadDir("/").SingleOrDefault(E => E.Path == "/sock"));
         }
 
         private static NyaFs.ImageFormat.Plugins.Base.FilesystemPlugin CreatePlugin() =>

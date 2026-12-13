@@ -52,7 +52,7 @@ namespace NyaFsTests
 
         /// <summary>
         /// Populate the builder directly so every supported item type (including
-        /// sockets, which BaseFsWriter does not forward) is exercised.
+        /// sockets) is exercised.
         /// </summary>
         private static void Populate(Gfs2FsBuilder Builder, NyaFs.Filesystem.Universal.Items.Dir Dir)
         {
@@ -416,8 +416,7 @@ namespace NyaFsTests
             Assert.NotNull(Image);
             Assert.True(Gfs2Reader.IsGfs2(Image));
 
-            // BaseFsWriter (used by the plugin) does not forward sockets; every
-            // other item type must survive the pipeline.
+            // BaseFsWriter forwards every supported item type, including sockets.
             var Reader = Plugin.GetFilesystemReader(Image);
             var Loaded = new LinuxFilesystem();
             Reader.ReadToFs(Loaded);
@@ -428,7 +427,7 @@ namespace NyaFsTests
             Assert.Equal(320, (Loaded.Fs.Root.Items
                 .First(I => I.ShortFilename == "many") as FDir).Items.Count);
             Assert.Contains(Loaded.Fs.Root.Items, I => I.ShortFilename == "fifo");
-            Assert.DoesNotContain(Loaded.Fs.Root.Items, I => I.ShortFilename == "sock");
+            Assert.Contains(Loaded.Fs.Root.Items, I => I.ShortFilename == "sock");
         }
 
         [Fact]
@@ -496,7 +495,7 @@ namespace NyaFsTests
             var Reader = new Gfs2Reader(Image);
             Assert.Equal("hello gfs2", Encoding.ASCII.GetString(Reader.Read("/hello.txt")));
             Assert.Equal("deep", Encoding.ASCII.GetString(Reader.Read("/dir/nested/deep.txt")));
-            Assert.Null(Reader.ReadDir("/").SingleOrDefault(E => E.Path == "/sock"));
+            Assert.NotNull(Reader.ReadDir("/").SingleOrDefault(E => E.Path == "/sock"));
         }
 
         private static NyaFs.ImageFormat.Plugins.Base.FilesystemPlugin CreatePlugin() =>

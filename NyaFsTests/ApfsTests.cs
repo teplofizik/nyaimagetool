@@ -432,8 +432,6 @@ namespace NyaFsTests
             var Builder = new ApfsFsBuilder(Fs.FsSize, "XATTR");
             BaseFsWriter.Populate(Builder, Fs);
 
-            // Sockets are not part of the universal writer walk.
-            Builder.Socket("/socket", 0, 0, 0x1A4);
 
             var Image = Builder.GetFilesystemImage();
             MaybeDump(Image, "xattrs.img");

@@ -76,6 +76,8 @@ namespace NyaFsBtrfs
             public uint Group;
             public uint Mode;
             public ulong RDev;
+            public DateTime Created;
+            public DateTime Modified;
             public FsNode Parent;
             public readonly List<FsNode> Children = new();
             public readonly Dictionary<string, byte[]> Xattrs = new(StringComparer.Ordinal);
@@ -229,7 +231,9 @@ namespace NyaFsBtrfs
                     Content = (Item as FsFile)?.Content,
                     User = Item.User,
                     Group = Item.Group,
-                    Mode = Item.Mode
+                    Mode = Item.Mode,
+                    Created = Item.Created,
+                    Modified = Item.Modified
                 });
             }
         }
@@ -252,7 +256,9 @@ namespace NyaFsBtrfs
                 Type = FilesystemItemType.Directory,
                 User = Fs.Fs.Root.User,
                 Group = Fs.Fs.Root.Group,
-                Mode = Fs.Fs.Root.Mode & 0xFFF
+                Mode = Fs.Fs.Root.Mode & 0xFFF,
+                Created = Fs.Fs.Root.Created,
+                Modified = Fs.Fs.Root.Modified
             };
             foreach (var X in Fs.Fs.Root.Xattrs)
                 Root.Xattrs[X.Key] = X.Value;
@@ -318,6 +324,8 @@ namespace NyaFsBtrfs
                     User = Item.User,
                     Group = Item.Group,
                     Mode = Item.Mode & 0xFFF,
+                    Created = Item.Created,
+                    Modified = Item.Modified,
                     Parent = Parent
                 };
                 foreach (var X in Item.Xattrs)
@@ -488,7 +496,7 @@ namespace NyaFsBtrfs
                 var RelocItems = new List<BuildItem>
                 {
                     new(BtrfsFormat.FirstFreeObjectid, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, (ulong)NodeSize, 0x41ED, 0, 0, 0, 0)),
+                        InodeItem(0, (ulong)NodeSize, 0x41ED, 0, 0, 0, 0, default, default)),
                     new(BtrfsFormat.FirstFreeObjectid, BtrfsFormat.KeyInodeRef,
                         BtrfsFormat.FirstFreeObjectid,
                         InodeRef(0, ".."))
@@ -512,7 +520,7 @@ namespace NyaFsBtrfs
                     new(BtrfsFormat.FsTreeObjectid, BtrfsFormat.KeyRootItem, 0,
                         RootItem(FsRoot2, FsLevel, (ulong)FsBlocks.Count * (ulong)NodeSize, 256, FsId)),
                     new(BtrfsFormat.RootTreeDirObjectid, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, (ulong)NodeSize, 0x41ED, 0, 0, 0, 0)),
+                        InodeItem(0, (ulong)NodeSize, 0x41ED, 0, 0, 0, 0, default, default)),
                     new(BtrfsFormat.RootTreeDirObjectid, BtrfsFormat.KeyInodeRef,
                         BtrfsFormat.RootTreeDirObjectid, InodeRef(0, "..")),
                     new(BtrfsFormat.RootTreeDirObjectid, BtrfsFormat.KeyDirItem,
@@ -786,7 +794,7 @@ namespace NyaFsBtrfs
                 RootDirSize += (ulong)Encoding.UTF8.GetByteCount(Child.Name);
 
             Items.Add(new BuildItem(Root.Ino, BtrfsFormat.KeyInodeItem, 0,
-                InodeItem(2 * RootDirSize, 0, ModeOf(Root), Root.User, Root.Group, 0, 0)));
+                InodeItem(2 * RootDirSize, 0, ModeOf(Root), Root.User, Root.Group, 0, 0, Root.Created, Root.Modified)));
             Items.Add(new BuildItem(Root.Ino, BtrfsFormat.KeyInodeRef, Root.Ino,
                 InodeRef(0, "..")));
             AddXattrItems(Items, Root.Ino, Root.Xattrs);
@@ -815,7 +823,7 @@ namespace NyaFsBtrfs
                     foreach (var Child in Node.Children)
                         DirSize += (ulong)Encoding.UTF8.GetByteCount(Child.Name);
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(2 * DirSize, 0, ModeOf(Node), Node.User, Node.Group, 0, 0)));
+                        InodeItem(2 * DirSize, 0, ModeOf(Node), Node.User, Node.Group, 0, 0, Node.Created, Node.Modified)));
                     continue;
                 }
 
@@ -826,7 +834,7 @@ namespace NyaFsBtrfs
                     (Node.Type == FilesystemItemType.Block))
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, Node.RDev, 0, 0)));
+                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, Node.RDev, 0, Node.Created, Node.Modified)));
                     continue;
                 }
 
@@ -834,14 +842,14 @@ namespace NyaFsBtrfs
                     (Node.Type == FilesystemItemType.Socket))
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0)));
+                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0, Node.Created, Node.Modified)));
                     continue;
                 }
 
                 if (Content.Length == 0)
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0)));
+                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0, Node.Created, Node.Modified)));
                     continue;
                 }
 
@@ -849,7 +857,7 @@ namespace NyaFsBtrfs
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
                         InodeItem((ulong)Content.Length, (ulong)Content.Length, ModeOf(Node),
-                            Node.User, Node.Group, 0, Flags)));
+                            Node.User, Node.Group, 0, Flags, Node.Created, Node.Modified)));
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyExtentData, 0,
                         InlineExtent(Content)));
                     continue;
@@ -860,7 +868,7 @@ namespace NyaFsBtrfs
                 Array.Copy(Content, 0, Input, 0, Content.Length);
                 Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
                     InodeItem((ulong)Content.Length, Allocated, ModeOf(Node),
-                        Node.User, Node.Group, 0, Flags)));
+                        Node.User, Node.Group, 0, Flags, Node.Created, Node.Modified)));
 
                 ulong FileOffset = 0;
                 ulong ReadOffset = 0;
@@ -1052,7 +1060,8 @@ namespace NyaFsBtrfs
         }
 
         private static byte[] InodeItem(ulong Size, ulong Nbytes, uint Mode, uint User,
-            uint Group, ulong RDev, uint Flags, ulong GenerationOverride = Generation)
+            uint Group, ulong RDev, uint Flags, DateTime Created, DateTime Modified,
+            ulong GenerationOverride = Generation)
         {
             var Data = new byte[160];
             WriteU64(Data, 0, GenerationOverride);
@@ -1064,8 +1073,22 @@ namespace NyaFsBtrfs
             WriteU32(Data, 52, Mode);
             WriteU64(Data, 56, RDev);
             WriteU64(Data, 64, Flags);
+
+            if (NyaFs.Filesystem.Universal.Helper.FsHelper.HasTimestamp(Modified))
+            {
+                long M = NyaFs.Filesystem.Universal.Helper.FsHelper.ToUnixSeconds(Modified);
+                WriteTime(Data, 112, M);   // atime
+                WriteTime(Data, 124, M);   // mtime
+                WriteTime(Data, 136, M);   // ctime
+            }
+            if (NyaFs.Filesystem.Universal.Helper.FsHelper.HasTimestamp(Created))
+                WriteTime(Data, 148, NyaFs.Filesystem.Universal.Helper.FsHelper.ToUnixSeconds(Created)); // otime
+
             return Data;
         }
+
+        private static void WriteTime(byte[] Data, int Offset, long Seconds) =>
+            WriteU64(Data, Offset, (ulong)Seconds);
 
         private static byte[] InodeRef(int Index, string Name)
         {

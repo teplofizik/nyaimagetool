@@ -63,7 +63,7 @@ namespace NyaFsTests
 
         /// <summary>
         /// Populate the builder directly so every supported item type (including
-        /// sockets, which BaseFsWriter does not forward) is exercised.
+        /// sockets) is exercised.
         /// </summary>
         private static void Populate(ReiserfsFsBuilder Builder, NyaFs.Filesystem.Universal.Items.Dir Dir)
         {
@@ -578,7 +578,7 @@ namespace NyaFsTests
             var Reader = new ReiserfsReader(Image);
             Assert.Equal("hello reiserfs", Encoding.ASCII.GetString(Reader.Read("/hello.txt")));
             Assert.Equal("deep", Encoding.ASCII.GetString(Reader.Read("/dir/nested/deep.txt")));
-            Assert.Null(Reader.ReadDir("/").SingleOrDefault(E => E.Path == "/sock"));
+            Assert.NotNull(Reader.ReadDir("/").SingleOrDefault(E => E.Path == "/sock"));
         }
 
         [Fact]
