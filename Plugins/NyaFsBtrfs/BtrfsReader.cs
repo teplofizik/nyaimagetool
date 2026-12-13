@@ -101,6 +101,7 @@ namespace NyaFsBtrfs
 
         private Node Root;
         private ulong DefaultSubvolId = BtrfsFormat.FsTreeObjectid;
+        private ulong RootTreeId = BtrfsFormat.FsTreeObjectid;
 
         public bool IsComplete { get; private set; } = true;
         public long VolumeBytes => (long)TotalBytes;
@@ -440,6 +441,7 @@ namespace NyaFsBtrfs
             var RootItem = Roots[TreeId];
             var Inode = LoadTree(TreeId)?.Inodes.GetValueOrDefault(RootItem.RootDirId);
 
+            RootTreeId = TreeId;
             Root = NewNode("", "", FilesystemItemType.Directory, TreeId, RootItem.RootDirId, Inode);
             ApplyXattrs(Root, LoadTree(TreeId));
             Nodes[""] = Root;
@@ -662,6 +664,16 @@ namespace NyaFsBtrfs
                     if (Child.Inode.Otime != DateTime.MinValue)
                         Entry.Created = Child.Inode.Otime;
                 }
+
+                // Inode numbers are per subvolume, so names living in another subvolume/tree get
+                // a tree-qualified identity; two names of one inode then always compare equal.
+                // (Subvolume ids and inode numbers are 32-bit quantities in practice, so both
+                // halves are masked before they are combined.)
+                Entry.InodeId = (Child.TreeId == RootTreeId)
+                    ? Child.Ino
+                    : (((Child.TreeId & 0xFFFFFFFFUL) << 32) | (Child.Ino & 0xFFFFFFFFUL));
+                Entry.LinkCount = Child.Inode?.NLink ?? 1;
+
                 if ((Child.Xattrs != null) && (Child.Xattrs.Count > 0))
                     Entry.Xattrs = Child.Xattrs;
                 Result.Add(Entry);

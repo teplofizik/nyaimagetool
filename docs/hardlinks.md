@@ -36,11 +36,12 @@ from the **first** name; conflicting metadata on later names is ignored.
 | GFS2 | yes (dinode address, `di_nlink`) | yes (`Gfs2FsBuilder.HardLink`) |
 | OCFS2 | yes (dinode block, `i_links_count`) | yes (`Ocfs2FsBuilder.HardLink`) |
 | JFS | yes (`di_number`, `di_nlink`) | yes (`JfsFsBuilder.HardLink`) |
+| Btrfs | yes (INODE_ITEM objectid, `nlink`) | yes (one INODE_ITEM, several INODE_REF/DIR_ITEM, one EXTENT_DATA set) |
 | others | no (default `null`/1) | no — files are duplicated |
 
-Planned stages: Btrfs (`INODE_REF`/`EXTENT_DATA_REF`), NTFS (multiple FILE_NAME
-records) and APFS (directory records on a shared inode). HFS+ hardlinks use
-special “hardlink files” and need a separate implementation.
+Planned stages: NTFS (multiple FILE_NAME records) and APFS (directory records
+on a shared inode). HFS+ hardlinks use special “hardlink files” and need a
+separate implementation.
 
 ## Limits
 

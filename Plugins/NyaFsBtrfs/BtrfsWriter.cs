@@ -81,6 +81,13 @@ namespace NyaFsBtrfs
             public FsNode Parent;
             public readonly List<FsNode> Children = new();
             public readonly Dictionary<string, byte[]> Xattrs = new(StringComparer.Ordinal);
+
+            /// <summary>Set on a second name of an inode: the node owns no inode or content.</summary>
+            public FsNode LinkTo;
+
+            /// <summary>Directory entries pointing at this inode (INODE_ITEM nlink).</summary>
+            public uint Links = 1;
+
             public ulong Ino;
             public int Index;
         }
@@ -137,6 +144,9 @@ namespace NyaFsBtrfs
             Iterate(Fs, N =>
             {
                 Items++;
+                // Every name of a hard-linked inode reports the same content, so this is a
+                // conservative estimate; the writer still stores the payload once and grows the
+                // image when it runs out of space.
                 if ((N.Type == FilesystemItemType.File) || (N.Type == FilesystemItemType.HardLink))
                     Content += N.Content?.LongLength ?? 0;
             });
@@ -266,7 +276,7 @@ namespace NyaFsBtrfs
             if (!CheckXattrs(Root, ref Error))
                 return false;
 
-            return CollectDir(Fs.Fs.Root, Root, ref Error);
+            return CollectDir(Fs.Fs.Root, Root, new Dictionary<ulong, FsNode>(), ref Error);
         }
 
         private bool CheckXattrs(FsNode Node, ref string Error)
@@ -295,7 +305,8 @@ namespace NyaFsBtrfs
             return true;
         }
 
-        private bool CollectDir(Dir Dir, FsNode Parent, ref string Error)
+        private bool CollectDir(Dir Dir, FsNode Parent, Dictionary<ulong, FsNode> Hardlinks,
+            ref string Error)
         {
             var Names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var Item in Dir.Items)
@@ -315,6 +326,33 @@ namespace NyaFsBtrfs
                 {
                     Error = $"Btrfs duplicate name: {Name}";
                     return false;
+                }
+
+                // Directories cannot be hard linked in Btrfs; refuse instead of writing a copy
+                // with a shared inode number (which would corrupt the tree).
+                if ((Item.ItemType == FilesystemItemType.Directory) && Item.HardlinkId.HasValue)
+                {
+                    Error = $"Btrfs hard links of directories are not supported: {Name}";
+                    return false;
+                }
+
+                // A hard link is a second name of an inode that was already collected: it only
+                // adds a directory entry and an inode reference. Its own metadata, content and
+                // xattrs are ignored - everything comes from the first name.
+                if ((Item.ItemType != FilesystemItemType.Directory) && Item.HardlinkId.HasValue &&
+                    Hardlinks.TryGetValue(Item.HardlinkId.Value, out var First))
+                {
+                    Parent.Children.Add(new FsNode
+                    {
+                        Name = Name,
+                        Type = First.Type,
+                        User = First.User,
+                        Group = First.Group,
+                        Mode = First.Mode,
+                        Parent = Parent,
+                        LinkTo = First
+                    });
+                    continue;
                 }
 
                 var Node = new FsNode
@@ -338,7 +376,7 @@ namespace NyaFsBtrfs
                     case FilesystemItemType.Directory:
                         Node.IsDir = true;
                         Parent.Children.Add(Node);
-                        if (!CollectDir((Dir)Item, Node, ref Error))
+                        if (!CollectDir((Dir)Item, Node, Hardlinks, ref Error))
                             return false;
                         break;
 
@@ -380,6 +418,9 @@ namespace NyaFsBtrfs
                         Error = $"Btrfs has no entry type for {Item.ItemType} ({Name})";
                         return false;
                 }
+
+                if (Item.HardlinkId.HasValue)
+                    Hardlinks[Item.HardlinkId.Value] = Node;
             }
 
             return true;
@@ -766,6 +807,13 @@ namespace NyaFsBtrfs
             Nodes.Add(Root);
             ulong Next = BtrfsFormat.FirstFreeObjectid + 1;
             AssignChildren(Root, Nodes, ref Next);
+
+            // nlink is the number of directory entries that point at the inode. The traversal
+            // order (and therefore the order of the names) does not matter, so the count is
+            // collected in a second pass.
+            foreach (var Node in Nodes)
+                if (Node.LinkTo != null)
+                    Node.LinkTo.Links++;
         }
 
         private static void AssignChildren(FsNode Parent, List<FsNode> Nodes, ref ulong Next)
@@ -774,9 +822,15 @@ namespace NyaFsBtrfs
             int Index = 2;
             foreach (var Child in Parent.Children)
             {
-                Child.Ino = Next++;
                 Child.Index = Index++;
                 Nodes.Add(Child);
+
+                // A second name of an inode shares the target inode and its data: it only needs
+                // its own directory entries and inode reference.
+                if (Child.LinkTo != null)
+                    continue;
+
+                Child.Ino = Next++;
                 if (Child.IsDir)
                     AssignChildren(Child, Nodes, ref Next);
             }
@@ -794,10 +848,15 @@ namespace NyaFsBtrfs
                 RootDirSize += (ulong)Encoding.UTF8.GetByteCount(Child.Name);
 
             Items.Add(new BuildItem(Root.Ino, BtrfsFormat.KeyInodeItem, 0,
-                InodeItem(2 * RootDirSize, 0, ModeOf(Root), Root.User, Root.Group, 0, 0, Root.Created, Root.Modified)));
+                InodeItem(2 * RootDirSize, 0, ModeOf(Root), Root.User, Root.Group, 0, 0,
+                    Root.Created, Root.Modified, Root.Links)));
             Items.Add(new BuildItem(Root.Ino, BtrfsFormat.KeyInodeRef, Root.Ino,
                 InodeRef(0, "..")));
             AddXattrItems(Items, Root.Ino, Root.Xattrs);
+
+            // INODE_REF key = (inode, parent), so every name of one inode inside the same parent
+            // ends up in a single item whose value is a list of (index, name) records.
+            var Refs = new Dictionary<(ulong Ino, ulong Parent), List<byte>>();
 
             ulong Cursor = DataAddress;
 
@@ -806,15 +865,20 @@ namespace NyaFsBtrfs
                 if (Node.Parent == null)
                     continue;
 
+                ulong Target = (Node.LinkTo != null) ? Node.LinkTo.Ino : Node.Ino;
                 byte Ft = FileTypeOf(Node.Type);
                 Items.Add(new BuildItem(Node.Parent.Ino, BtrfsFormat.KeyDirItem,
-                    NameHash(Node.Name), DirValue(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
+                    NameHash(Node.Name), DirValue(Target, BtrfsFormat.KeyInodeItem, 0,
                         Node.Name, Ft)));
                 Items.Add(new BuildItem(Node.Parent.Ino, BtrfsFormat.KeyDirIndex,
-                    (ulong)Node.Index, DirValue(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
+                    (ulong)Node.Index, DirValue(Target, BtrfsFormat.KeyInodeItem, 0,
                         Node.Name, Ft)));
-                Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeRef, Node.Parent.Ino,
-                    InodeRef(Node.Index, Node.Name)));
+                AddInodeRef(Refs, Target, Node.Parent.Ino, Node.Index, Node.Name);
+
+                // A hard link shares the inode, its content, xattrs and timestamps.
+                if (Node.LinkTo != null)
+                    continue;
+
                 AddXattrItems(Items, Node.Ino, Node.Xattrs);
 
                 if (Node.IsDir)
@@ -823,7 +887,8 @@ namespace NyaFsBtrfs
                     foreach (var Child in Node.Children)
                         DirSize += (ulong)Encoding.UTF8.GetByteCount(Child.Name);
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(2 * DirSize, 0, ModeOf(Node), Node.User, Node.Group, 0, 0, Node.Created, Node.Modified)));
+                        InodeItem(2 * DirSize, 0, ModeOf(Node), Node.User, Node.Group, 0, 0,
+                            Node.Created, Node.Modified, Node.Links)));
                     continue;
                 }
 
@@ -834,7 +899,8 @@ namespace NyaFsBtrfs
                     (Node.Type == FilesystemItemType.Block))
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, Node.RDev, 0, Node.Created, Node.Modified)));
+                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, Node.RDev, 0,
+                            Node.Created, Node.Modified, Node.Links)));
                     continue;
                 }
 
@@ -842,14 +908,16 @@ namespace NyaFsBtrfs
                     (Node.Type == FilesystemItemType.Socket))
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0, Node.Created, Node.Modified)));
+                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0,
+                            Node.Created, Node.Modified, Node.Links)));
                     continue;
                 }
 
                 if (Content.Length == 0)
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
-                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0, Node.Created, Node.Modified)));
+                        InodeItem(0, 0, ModeOf(Node), Node.User, Node.Group, 0, 0,
+                            Node.Created, Node.Modified, Node.Links)));
                     continue;
                 }
 
@@ -857,7 +925,8 @@ namespace NyaFsBtrfs
                 {
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
                         InodeItem((ulong)Content.Length, (ulong)Content.Length, ModeOf(Node),
-                            Node.User, Node.Group, 0, Flags, Node.Created, Node.Modified)));
+                            Node.User, Node.Group, 0, Flags, Node.Created, Node.Modified,
+                            Node.Links)));
                     Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyExtentData, 0,
                         InlineExtent(Content)));
                     continue;
@@ -868,7 +937,8 @@ namespace NyaFsBtrfs
                 Array.Copy(Content, 0, Input, 0, Content.Length);
                 Items.Add(new BuildItem(Node.Ino, BtrfsFormat.KeyInodeItem, 0,
                     InodeItem((ulong)Content.Length, Allocated, ModeOf(Node),
-                        Node.User, Node.Group, 0, Flags, Node.Created, Node.Modified)));
+                        Node.User, Node.Group, 0, Flags, Node.Created, Node.Modified,
+                        Node.Links)));
 
                 ulong FileOffset = 0;
                 ulong ReadOffset = 0;
@@ -909,8 +979,28 @@ namespace NyaFsBtrfs
                 }
             }
 
+            foreach (var Ref in Refs)
+                Items.Add(new BuildItem(Ref.Key.Ino, BtrfsFormat.KeyInodeRef, Ref.Key.Parent,
+                    Ref.Value.ToArray()));
+
             DataEnd = Cursor;
             return Items;
+        }
+
+        /// <summary>
+        /// Adds one INODE_REF record. Several names of the same inode in the same parent share
+        /// a single tree item, because the key only carries the inode and the parent.
+        /// </summary>
+        private static void AddInodeRef(Dictionary<(ulong Ino, ulong Parent), List<byte>> Refs,
+            ulong Ino, ulong Parent, int Index, string Name)
+        {
+            if (!Refs.TryGetValue((Ino, Parent), out var Value))
+            {
+                Value = new List<byte>();
+                Refs[(Ino, Parent)] = Value;
+            }
+
+            Value.AddRange(InodeRef(Index, Name));
         }
 
         private void CompressChunk(byte[] Input, out byte Compression, out byte[] Stored,
@@ -1061,13 +1151,13 @@ namespace NyaFsBtrfs
 
         private static byte[] InodeItem(ulong Size, ulong Nbytes, uint Mode, uint User,
             uint Group, ulong RDev, uint Flags, DateTime Created, DateTime Modified,
-            ulong GenerationOverride = Generation)
+            uint NLink = 1, ulong GenerationOverride = Generation)
         {
             var Data = new byte[160];
             WriteU64(Data, 0, GenerationOverride);
             WriteU64(Data, 16, Size);
             WriteU64(Data, 24, Nbytes);
-            WriteU32(Data, 40, 1);
+            WriteU32(Data, 40, NLink);
             WriteU32(Data, 44, User);
             WriteU32(Data, 48, Group);
             WriteU32(Data, 52, Mode);
