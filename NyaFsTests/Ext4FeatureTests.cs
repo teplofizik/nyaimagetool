@@ -282,7 +282,9 @@ namespace NyaFsTests
         {
             var Raw = L.INode(Ino);
             var Generation = U32(Raw, 0x64);
+            bool Indexed = (U32(Raw, 0x20) & 0x1000) != 0;
             int Tail = L.BlockSize - 12;
+            int Logical = 0;
 
             foreach (var Run in Runs)
             {
@@ -290,14 +292,42 @@ namespace NyaFsTests
                 {
                     var Block = L.Block(Run.Physical + B);
 
-                    // ext4_dir_entry_tail
-                    Assert.Equal(0u, U32(Block, Tail));
-                    Assert.Equal(12u, U16(Block, Tail + 4));
-                    Assert.Equal(0, Block[Tail + 6]);
-                    Assert.Equal(0xDE, Block[Tail + 7]);
+                    bool IsRoot = Indexed && (Logical == 0);
+                    bool IsNode = Indexed && !IsRoot && (U32(Block, 0) == 0) &&
+                                  (U16(Block, 4) == (uint)L.BlockSize) && (Block[6] == 0);
 
-                    var CrcValue = Crc(CrcLe32(CrcLe32(L.Seed, Ino), Generation), Block, 0, Tail);
-                    Assert.Equal(CrcValue, U32(Block, Tail + 8));
+                    if (IsRoot || IsNode)
+                    {
+                        // dx_root (countlimit after the fake "."/"..") or a dx_node (after the
+                        // 8-byte fake dirent); the dx_tail is DT_RESERVED + crc32c (8 bytes).
+                        int CountOffset = IsRoot ? 32 : 8;
+                        int Limit = (int)U16(Block, CountOffset);
+                        int Count = (int)U16(Block, CountOffset + 2);
+                        int Tail8 = L.BlockSize - 8;
+
+                        Assert.Equal((uint)((L.BlockSize - CountOffset - 8) / 8), (uint)Limit);
+                        Assert.InRange(Count, 1, Limit);
+                        Assert.Equal(12u, U16(Block, Tail8));
+                        Assert.Equal(0xDE, Block[Tail8 + 3]);
+
+                        var DxCrc = Crc(CrcLe32(CrcLe32(L.Seed, Ino), Generation), Block, 0, CountOffset + Count * 8);
+                        DxCrc = Crc(DxCrc, Block, Tail8, 4);
+                        DxCrc = CrcLe32(DxCrc, 0);
+                        Assert.Equal(DxCrc, U32(Block, Tail8 + 4));
+                    }
+                    else
+                    {
+                        // ext4_dir_entry_tail
+                        Assert.Equal(0u, U32(Block, Tail));
+                        Assert.Equal(12u, U16(Block, Tail + 4));
+                        Assert.Equal(0, Block[Tail + 6]);
+                        Assert.Equal(0xDE, Block[Tail + 7]);
+
+                        var CrcValue = Crc(CrcLe32(CrcLe32(L.Seed, Ino), Generation), Block, 0, Tail);
+                        Assert.Equal(CrcValue, U32(Block, Tail + 8));
+                    }
+
+                    Logical++;
                 }
             }
         }

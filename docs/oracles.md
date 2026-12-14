@@ -40,7 +40,7 @@ export output.img OUT
 
 | FS | Generate reference | Structural check | Content check |
 |---|---|---|---|
-| ext2/3/4 | `truncate -s 32M ref.img; mkfs.ext4 -F ref.img` (or `mkfs.ext2`/`mkfs.ext3`; modern: `-O metadata_csum,64bit`; inline: `-O inline_data,metadata_csum,64bit`) | `e2fsck -fn ref.img` | mount (`mount -o loop,ro`), `debugfs -R 'ls -l /'`, `debugfs -R 'stat /file'`, `dumpe2fs -h` |
+| ext2/3/4 | `truncate -s 32M ref.img; mkfs.ext4 -F ref.img` (or `mkfs.ext2`/`mkfs.ext3`; modern: `-O metadata_csum,64bit`; inline: `-O inline_data,metadata_csum,64bit`) | `e2fsck -fn ref.img` | mount (`mount -o loop,ro`), `debugfs -R 'ls -l /'`, `debugfs -R 'stat /file'`, `dumpe2fs -h`; dirs: `debugfs -R 'htree /dir'`, `e2fsck -Dn` |
 | XFS | `truncate -s 32M ref.img; mkfs.xfs -f ref.img` (sparse: `-i sparse=1`) | `xfs_repair -n ref.img`; `xfs_logprint -t ref.img` (`<CLEAN>`) | mount rw/ro; `xfs_db -r -c 'sb 0' -c 'p features_incompat' ref.img`; `xfs_io`/`setfattr`; `getfattr` or Python `os.listxattr`/`getxattr` |
 | Btrfs | `truncate -s 64M ref.img; mkfs.btrfs -f ref.img` | `btrfs check --readonly ref.img` (and `--check-data-csum`) | mount; `btrfs inspect-internal dump-tree ref.img`; `btrfs subvolume list` |
 | NTFS | `truncate -s 32M ref.img; mkfs.ntfs -F ref.img` | `ntfsfix -n ref.img` | mount (`ntfs-3g`), TSK `fls -f ntfs`/`icat -f ntfs`; symlinks: `ln -s`, `readlink`, `setxattr system.ntfs_reparse_data`, `ntfsinfo -F` |
@@ -126,8 +126,10 @@ export output.img OUT
   inodes, `metadata_csum`, `64bit`, `flex_bg`, `sparse_super`,
   `resize_inode` (inode 7 + reserved GDT blocks), `orphan_file` (inode 12),
   `large_file`/`huge_file`/`dir_nlink`, `signed_directory_hash`; ext2/ext3
-  keep 128-byte inodes and no csum. `dir_index` is a bit only — directories
-  are linear (htree writing is a later stage), which `e2fsck` accepts.
+  keep 128-byte inodes and no csum. `dir_index` (1.26.1) writes real htree:
+  directories that fit one block stay linear, larger ones get a
+  `dx_root`/`dx_node`/leaf tree (HALF_MD4, ≤2 levels, `dx_tail` checksum);
+  `e2fsck -D` may rebalance leaves (exit 1 = modified, then clean).
   `dumpe2fs -g` matches `mke2fs`'s group layout at the tested sizes.
 - **ext4 names** are UTF-8 with a 255-**byte** limit; a 1.23.0 fix stopped
   truncating names whose byte length exceeds their character count.

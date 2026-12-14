@@ -17,9 +17,9 @@ flex_bg, sparse_super, resize_inode, orphan_file).
     extent 64bit flex_bg metadata_csum_seed sparse_super large_file huge_file
     dir_nlink extra_isize metadata_csum` plus `signed_directory_hash`
     (`s_flags = 0x1`) — identical to `mke2fs -t ext4` 1.47.2; `inline_data` is
-    added only with the `ext4.inline-data` option. `dir_index` is currently the
-    feature bit only: directories are written linearly (valid; htree writing is
-    a later stage);
+    added only with the `ext4.inline-data` option. `dir_index` is a real htree:
+    directories that fit one block stay linear, larger ones get a
+    `dx_root`/`dx_node`/leaf tree (HALF_MD4, up to two levels);
   - **64bit**: 64-byte group descriptors (`s_desc_size = 64`), high halves of
     the bitmap/inode-table/free counters, `s_blocks_count_hi`;
   - **metadata_csum** (`crc32c`): `s_checksum_type = 1`, deterministic
@@ -53,6 +53,17 @@ flex_bg, sparse_super, resize_inode, orphan_file).
     `i_size = 32 × block_size` zeroed blocks and a valid orphan-file tail;
   - `large_file`, `huge_file`, `dir_nlink` bits with the standard 512-byte
     `i_blocks` semantics; `signed_directory_hash` (r5 hash with signed chars);
+  - **htree (`dir_index`)**: a directory that exceeds one block gets
+    `EXT4_INDEX_FL` (0x1000); block 0 is a `dx_root` (fake dirent, `dx_root_info`
+    with `hash_version = 1` (HALF_MD4), `info_length = 8`, `indirect_levels`,
+    hash-sorted `dx_entry` array whose first hash field carries `{limit, count}`,
+    and an 8-byte `dx_tail`); leaves are normal dirent blocks with the 12-byte
+    dirent tail; one `dx_node` level is added when the root cannot address all
+    leaves (at most two levels, >1.5M names). `s_def_hash_version = 1`,
+    `s_hash_seed = 0` (MD4 default state), dx checksum is
+    `crc32c(seed→ino→gen, block[0 .. count_offset + count*8), dt_reserved, 0)`
+    with `dt_reserved = 0xDE00000C`; inline directories convert
+    inline → linear → htree;
   - geometry follows mke2fs: `s_inodes_per_group` from the inode ratio,
     `s_blocks_count` equals the block count, reserved-GDT count scaled by
     volume size.
@@ -71,9 +82,11 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   backup groups, unlinked `resize_inode`/orphan-file inodes, 256-byte inodes,
   `s_orphan_file_inum` and signed directory hashes. Unlinked reserved inodes
   are not listed.
-- Metadata checksums are parsed but not verified; indexed (htree) directories
-  are read as linear leaf blocks (internal dx nodes are not traversed as an
-  index).
+- Metadata checksums are parsed but not verified. Indexed (htree) directories
+  are enumerated through the dx index (root → nested `dx_node` levels → leaf
+  blocks, skipping fake dirents and `dx_tail`); a root that is not a valid
+  `dx_root` falls back to the linear block scan. Reading is enumeration-based
+  (no hash lookup).
 
 ## Verification
 
@@ -89,6 +102,13 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   sweeps; `e2fsck -fn` + mount ro/rw + SHA-256; round-trip of a real
   `mke2fs -t ext4` (1.47.2 defaults) image; linear 300-entry directory and a
   multi-MB file. Fixture: `Fixtures/ext4/ext4-default.img.gz`.
+- `NyaFsTests/Ext4HtreeTests.cs` — 7 tests: an independent crc32c/HALF_MD4/dx
+  layout verifier; 0/1/2/10/100/500-entry directories (linear → indexed,
+  including the single-leaf boundary), 5000 entries (root only) and 20000
+  entries (`dx_node` level), long/UTF-8/255-byte names, inline_data interop,
+  the WSL oracle, and reading a kernel-built fixture then load→store→read
+  (SHA-256). Fixture: `Fixtures/ext4/ext4-htree.img.gz` (32 MiB, `/big` with
+  1500 files, `/utf8`).
 - `NyaFsTests/ExtWriterTests.cs` — UTF-8 names on ext2/ext3/ext4 (Cyrillic
   directory and file name, byte length != char length) and device major/minor
   round-trip (`1:3`, `8:1`).
@@ -116,6 +136,14 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   request, 300 files, 30 MB file, Cyrillic): features exactly the mke2fs list,
   `signed_directory_hash`, `Reserved GDT blocks: 256`, `Orphan file inode: 12`,
   sparse groups 2/4 without superblocks, 303 files readable.
+- htree oracle: `debugfs -R 'htree /big'` matches the kernel layout (hash
+  version 1, info length 8, count/limit, ascending hashes, checksum); a
+  5000-entry directory is root-only (count 96/limit 123), 20000 entries use one
+  `dx_node` level (root count 4); `e2fsck -fn` clean, mount ro looks up every
+  name, rw create/delete followed by `e2fsck -fn` clean; `e2fsck -fyD`
+  rebalances leaves (valid) and leaves the image clean. Independent CLI image:
+  `/many` with 300 files has `Flags: 0x81000`, `Size: 7168`, a 6-leaf `dx_root`
+  (limit 123), `e2fsck -fn` clean, mount ro sees 300 files, hash half_md4.
 - Checksum conventions were cross-checked against mke2fs output before trusting
   e2fsck (sb `crc32c(~0, sb[0..0x3FC])`, GDT `seed→group→desc`, inode
   `seed→ino→gen→inode`, dir `seed→ino→gen→block[0..bs-12]`, extent tail at
@@ -128,8 +156,12 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   always use the external block, so the inline capacity is not reduced;
   `ea_inode` is not supported.
 - No `bigalloc`, fscrypt, fsverity, casefold or project quotas.
-- `dir_index` is set as a feature bit but directories are written linearly
-  (no `EXT4_INDEX_FL`/htree blocks yet); `e2fsck` accepts this.
+- htree writing supports at most two levels (`indirect_levels` 0/1); deeper
+  trees (which require `large_dir`) are rejected. The writer emits only
+  HALF_MD4 (`s_def_hash_version = 1`) with an all-zero hash seed (valid; the
+  kernel uses the MD4 default state), reads legacy/TEA too; the leaf
+  distribution is valid but not byte-identical to `e2fsck -D` (which may
+  rebalance and exit 1).
 - The journal is fixed at 1 MiB (1024 blocks) and no `lost+found` is created;
   `s_r_blocks_count` is the shared ext2 constant (5% clamped), so the data-area
   placement can differ from mke2fs while the group descriptors are identical.

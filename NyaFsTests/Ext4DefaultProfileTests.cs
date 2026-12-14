@@ -25,8 +25,9 @@ namespace NyaFsTests
     ///   flex_bg metadata_csum_seed sparse_super large_file huge_file dir_nlink
     ///   extra_isize metadata_csum
     ///
-    /// plus s_flags = EXT2_FLAGS_SIGNED_HASH. Directories are written linearly (no htree blocks
-    /// yet); dir_index is only the feature bit, which e2fsck accepts.
+    /// plus s_flags = EXT2_FLAGS_SIGNED_HASH. Directories that no longer fit one block are
+    /// written as real htrees (dir_index, dx_root/dx_node blocks); single-block directories stay
+    /// linear.
     ///
     /// Everything is verified twice: independently against the on-disk structures (own crc32c)
     /// and, when WSL with e2fsprogs 1.47.2 is available, against the real oracles
@@ -722,10 +723,10 @@ namespace NyaFsTests
             }
         }
 
-        // ---- tests: 300-entry directory + multi-MB file stay linear/clean ----
+        // ---- tests: 300-entry directory (htree) + multi-MB file stay clean ----
 
         [Fact]
-        public void Ext4_DefaultProfile_LinearDirectories_And_MultiMegabyteFile()
+        public void Ext4_DefaultProfile_IndexedDirectories_And_MultiMegabyteFile()
         {
             var Big = Pattern(21, 6 * 1024 * 1024);
             var Image = Build(new Ext4FsBuilder(48u << 20), FullTree(48L << 20, Big));
@@ -738,12 +739,17 @@ namespace NyaFsTests
             Assert.Equal(Hello, Reader.Read("/hello.txt"));
             Assert.Equal("dir/inside.bin", Reader.ReadLink("/link"));
 
-            // Directories are linear: no EXT4_INDEX_FL and no htree root dx_root in i_block.
-            foreach (var Dir in new[] { "/", "/dir", "/many" })
+            // Single-block directories stay linear; a multi-block directory becomes a real
+            // hashed directory (EXT4_INDEX_FL + dx_root in block 0).
+            foreach (var Dir in new[] { "/", "/dir" })
             {
                 var Node = ReadDirINode(L, Image, Reader, Dir);
                 Assert.Equal(0u, U16(Node, 0x20) & 0x1000);   // EXT4_INDEX_FL
             }
+
+            var Many = ReadDirINode(L, Image, Reader, "/many");
+            Assert.NotEqual(0u, U16(Many, 0x20) & 0x1000);    // EXT4_INDEX_FL
+            Assert.True(U32(Many, 0x04) > 1024, "the 300-entry directory must span several blocks");
 
             if (!OracleAvailable())
                 return;
