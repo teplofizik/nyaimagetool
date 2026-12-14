@@ -19,6 +19,18 @@ non-resident, including `$ATTRIBUTE_LIST` extension records: the Windows
 Link entries are reported as `SymLink` with size 0 and mode 0777; the raw
 reparse data is never exposed as file content.
 
+**Compressed files (LZNT1)** are decoded: a non-resident attribute with the
+compressed flag (`0x0001`) and a `compression_unit` exponent (offset `0x22`)
+is processed in units of `1 << compression_unit` clusters (typically 4 → 16
+clusters = 64 KiB). A unit whose clusters are all allocated is copied raw
+(NTFS stores incompressible units this way); a unit with a sparse tail is a
+sequence of 4096-byte LZNT1 chunks (2-byte header: 12-bit length + signature 3
++ compressed flag `0x8000`; dynamic displacement/length bit split, LSB-first
+flags, overlapping back-references), the rest of the unit is zero-filled, and
+the last unit is clipped to the data size. Malformed streams stop decoding
+safely and leave the remainder zero; compressed DATA in `$ATTRIBUTE_LIST`
+extension records uses the same path.
+
 ## Writing
 
 A new volume is built from scratch:
@@ -101,7 +113,15 @@ store rootfs.img ramfs ntfs
   >16 KiB rejection, unknown-tag and type-mismatch rejection, the `store`
   pipeline (`set ramfs ntfs.symlink-tag ...`), reading real ntfs-3g fixtures
   (including an rw-mounted one that grew `$MFT` into two runs), and
-  load→store→read. NTFS group: **30/30**.
+  load→store→read. NTFS group: **34/34**.
+- `NyaFsTests/NtfsCompressedTests.cs` — 4 tests: reading a real
+  ntfs-3g-created compressed fixture (repetitive 20/64/130 KiB files,
+  incompressible raw unit, mixed compressed/raw units, a raw 4 KiB LZNT1
+  sub-block inside a compressed unit, sparse/zeros/empty files, nested dir,
+  symlink, hardlink; bytes + SHA-256), load→store→read dense round-trip, LZNT1
+  chunk boundary/malformed-stream safety tests. Fixture
+  `Fixtures/ntfs/ntfs_compressed.img.gz`, generator
+  `tools/make_ntfs_compressed_fixture.py`.
 - Oracle checks in WSL with `ntfs-3g`/`ntfsfix`:
   - 32 MiB image with 404 files (2 MB text, 1 MB random data, 400-entry
     directory): `ntfsfix -n` clean, read-only mount, SHA-256 of every file
@@ -122,6 +142,16 @@ store rootfs.img ramfs ntfs
   creates new symlinks stays clean and our reader reads them back.
   Independent CLI check: 32 MiB image with abs/rel/dir/long/nested links,
   `ntfsfix -n` clean, `readlink` exact, `stat` reports symbolic links.
+- Compressed-file oracle (WSL, ntfs-3g 2022.10.3): a 64 MiB volume created by
+  `mkfs.ntfs -F -Q`, mounted `ntfs-3g -o loop,compression`, `/cdir` marked
+  compressed with `setxattr system.ntfs_attrib = 0x800`, files written, then
+  `ntfsfix -n` clean and SHA-256 recorded on a ro mount. Our reader exports
+  every one of the 12 files with matching SHA-256 (e.g. `rep20k`
+  `71a0d6aa…`, `chunkmix` `c7638cd1…`, `random200k` `39e32db7…`) and
+  `readlink cdir/link` = `rep20k.bin`. The rebuilt dense image passes
+  `ntfsfix -n` and ntfs-3g ro mount with all files matching; `ntfsinfo -F`
+  shows DATA flags `0x0001`, `Compression unit: 4` and the expected
+  compressed/raw/sparse run layouts.
 
 ## Limitations
 
@@ -139,9 +169,11 @@ store rootfs.img ramfs ntfs
 - Non-resident `$REPARSE_POINT` is used above ~700 bytes (ntfs-3g-readable but
   unconventional for Windows); reparse data is capped at 16 KiB; attribute
   lists are followed one level.
-- No compression, encryption, sparse user files, quotas, USN journal,
-  `$Extend` children (`$ObjId`/`$Quota`/`$Reparse`); archive hardlinks keep
-  their identities via several FILE_NAME attributes.
+- Compressed files are read (LZNT1, compression units); EFS encryption is not
+  supported. The writer writes dense data only (no compressed or sparse
+  output). Compression-unit exponents above 16 fall back to the plain reader.
+- No quotas, USN journal or `$Extend` children (`$ObjId`/`$Quota`/`$Reparse`);
+  archive hardlinks keep their identities via several FILE_NAME attributes.
 - `$Secure` is limited to the two standard descriptors; all files use the
   read descriptor.
 - The MFT bitmap fits one cluster, so the record count is limited to about

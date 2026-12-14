@@ -43,7 +43,7 @@ export output.img OUT
 | ext2/3/4 | `truncate -s 32M ref.img; mkfs.ext4 -F ref.img` (or `mkfs.ext2`/`mkfs.ext3`; modern: `-O metadata_csum,64bit`; inline: `-O inline_data,metadata_csum,64bit`) | `e2fsck -fn ref.img` | mount (`mount -o loop,ro`), `debugfs -R 'ls -l /'`, `debugfs -R 'stat /file'`, `dumpe2fs -h`; dirs: `debugfs -R 'htree /dir'`, `e2fsck -Dn` |
 | XFS | `truncate -s 32M ref.img; mkfs.xfs -f ref.img` (sparse: `-i sparse=1`) | `xfs_repair -n ref.img`; `xfs_logprint -t ref.img` (`<CLEAN>`) | mount rw/ro; `xfs_db -r -c 'sb 0' -c 'p features_incompat' ref.img`; `xfs_io`/`setfattr`; `getfattr` or Python `os.listxattr`/`getxattr` |
 | Btrfs | `truncate -s 64M ref.img; mkfs.btrfs -f ref.img` | `btrfs check --readonly ref.img` (and `--check-data-csum`) | mount; `btrfs inspect-internal dump-tree ref.img`; `btrfs subvolume list` |
-| NTFS | `truncate -s 32M ref.img; mkfs.ntfs -F ref.img` | `ntfsfix -n ref.img` | mount (`ntfs-3g`), TSK `fls -f ntfs`/`icat -f ntfs`; symlinks: `ln -s`, `readlink`, `setxattr system.ntfs_reparse_data`, `ntfsinfo -F` |
+| NTFS | `truncate -s 32M ref.img; mkfs.ntfs -F ref.img` | `ntfsfix -n ref.img` | mount (`ntfs-3g`), TSK `fls -f ntfs`/`icat -f ntfs`; symlinks: `ln -s`, `readlink`, `setxattr system.ntfs_reparse_data`, `ntfsinfo -F`; compressed: mount `-o compression`, `setxattr system.ntfs_attrib 0x800` |
 | FAT12/16/32 | `mkfs.fat -F 32 ref.img` (or `mkfs.vfat`) | `fsck.fat -n ref.img` (`dosfstools`; also `fsck.vfat`) | mount, `mdir`/`mcopy` (`mtools`), TSK `fls -f fat` |
 | exFAT | `mkfs.exfat ref.img` | `fsck.exfat -n ref.img` | mount (kernel exfat), TSK `fls -f exfat` |
 | F2FS | `mkfs.f2fs -f ref.img` | `fsck.f2fs -f ref.img` | mount; `dump.f2fs -i <ino>` |
@@ -143,6 +143,11 @@ export output.img OUT
   resolved to a mount path by ntfs-3g. Directory reparse points are read
   as directories but load→store degrades them to empty directories.
   `$Extend\$Reparse` index entries are not created; `ntfsfix -n` is clean.
+- **NTFS compression**: ntfs-3g can create compressed files — mount
+  `ntfs-3g -o loop,compression` and mark a directory with
+  `setxattr system.ntfs_attrib = 0x800` (u32 LE) before writing files;
+  `ntfsinfo -F` reports `Compression unit: 4`. The reader decodes LZNT1
+  (raw units, compressed units, sparse tails); the writer stays dense.
 - **XFS xattrs** use shortform, leaf/leafn/node and remote value blocks
   (≤64 KiB), but no attribute btree (`di_aformat=3`); the attr extent map
   must fit the inode, so extreme fragmentation is rejected. `getfattr` may
