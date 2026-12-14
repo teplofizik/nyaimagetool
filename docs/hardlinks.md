@@ -39,10 +39,13 @@ from the **first** name; conflicting metadata on later names is ignored.
 | Btrfs | yes (INODE_ITEM objectid, `nlink`) | yes (one INODE_ITEM, several INODE_REF/DIR_ITEM, one EXTENT_DATA set) |
 | NTFS | yes (MFT record number, FILE_NAME count) | yes (several FILE_NAME + `$I30` entries, one record/data) |
 | APFS | yes (inode id, `nchildren_or_nlink`) | yes (several drec + sibling records, one inode/data) |
+| HFS+/HFSX | yes (inode CNID, `linkCount`) | yes (Apple indirect inode `iNode<CNID>`, `hlnk` link records, chain) |
 | others | no (default `null`/1) | no — files are duplicated |
 
-HFS+ hardlinks use special “hardlink files” and still need a separate
-implementation.
+HFS+ hardlinks use Apple's indirect-inode scheme: a hidden `HFS+ Private Data`
+folder (four U+0000 + name), `iNode<CNID>` inode files and `hlnk`/`hfs+` link
+records with a first/prev/next chain and the `com.apple.system.hfs.firstlink`
+xattr.
 
 ## Limits
 

@@ -20,7 +20,7 @@ dotnet build NyaImageTool.sln -c Debug -maxcpucount:1
 dotnet test  NyaImageTool.sln -c Debug --no-build
 ```
 
-- Ожидаемый результат: **1214/1214** (в dev — 1440 = 1358 быстрых + 82 тяжёлых; разница — скрытые/приватные тесты).
+- Ожидаемый результат: **1226/1226** (в dev — 1452 = 1370 быстрых + 82 тяжёлых; разница — скрытые/приватные тесты).
 - Регрессия читает corpus `F:\NYAFS\Images` (env `NYAIMAGETOOL_IMAGES`) и сверяет с `NyaFsTests/Regression/golden.json`.
 - Перегенерация golden: `$env:NYAIMAGETOOL_REGEN="1"; dotnet test ... --no-build`. **Всегда** бэкапить golden и сверять `Compare-Object` до/после (принимать только чистые добавления/осознанные изменения).
 
