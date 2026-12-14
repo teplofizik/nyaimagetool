@@ -433,13 +433,19 @@ namespace NyaFsTests
             HugeFile.Xattrs["user.a"] = new byte[250];
             HugeFile.Xattrs["user.b"] = new byte[250];
             HugeAttr.Fs.Root.Items.Add(HugeFile);
-            Assert.False(new XfsWriter(TestSize).CheckFilesystem(HugeAttr));
+            Assert.True(new XfsWriter(TestSize).CheckFilesystem(HugeAttr));
 
             var HugeValue = new LinuxFilesystem();
             var ValueFile = new FFile("f", 0, 0, 0x1A4, new byte[1]);
             ValueFile.Xattrs["user.a"] = new byte[256];
             HugeValue.Fs.Root.Items.Add(ValueFile);
-            Assert.False(new XfsWriter(TestSize).CheckFilesystem(HugeValue));
+            Assert.True(new XfsWriter(TestSize).CheckFilesystem(HugeValue));
+
+            var TooLargeValue = new LinuxFilesystem();
+            var TooTall = new FFile("f", 0, 0, 0x1A4, new byte[1]);
+            TooTall.Xattrs["user.a"] = new byte[65537];
+            TooLargeValue.Fs.Root.Items.Add(TooTall);
+            Assert.False(new XfsWriter(TestSize).CheckFilesystem(TooLargeValue));
 
             var LongLink = new LinuxFilesystem();
             LongLink.Fs.Root.Items.Add(new FLink("link", 0, 0, 0x1FF, new string('t', 5000)));
