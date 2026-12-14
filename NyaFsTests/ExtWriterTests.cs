@@ -120,9 +120,12 @@ namespace NyaFsTests
         [Fact]
         public void Ext4_Large_Fragmented_File_Uses_Index_Block_And_RoundTrips()
         {
-            var Content = Pattern(3, 35 * 1024 * 1024);
+            // 74 MiB in an 88 MiB volume: with sparse_super the data run is interrupted by the
+            // backup superblock/GDT areas of groups 1, 3, 5, 7 and 9, so the extent tree needs
+            // more than the four entries of the in-inode root and gets an index block.
+            var Content = Pattern(3, 74 * 1024 * 1024);
 
-            var B = new Ext4FsBuilder(48 * 1024 * 1024);
+            var B = new Ext4FsBuilder(88 * 1024 * 1024);
             B.Directory("/", 0, 0, 0x1ED);
             B.File("/big.bin", Content, 0, 0, 0x1A4);
 

@@ -133,7 +133,7 @@ namespace NyaFsTests
         private static readonly byte[] Big = Pattern(12, 30 * 1024 * 1024);
         private static readonly byte[] FixtureData = Enumerable.Range(0, 5000).Select(I => (byte)((I * 7 + 3) & 0xFF)).ToArray();
 
-        private static LinuxFilesystem Tree(long Size, bool Large = true)
+        private static LinuxFilesystem Tree(long Size, bool Large = true, byte[] BigContent = null)
         {
             var Fs = new LinuxFilesystem { FsSize = Size };
             Fs.Fs.Root.Mode = 0x1ED;
@@ -152,7 +152,7 @@ namespace NyaFsTests
 
             Fs.Fs.Root.Items.Add(new FLink("link", 0, 0, 0x1FF, "dir/inside.bin"));
             if (Large)
-                Fs.Fs.Root.Items.Add(new FFile("big.bin", 0, 0, 0x1A4, Big));
+                Fs.Fs.Root.Items.Add(new FFile("big.bin", 0, 0, 0x1A4, BigContent ?? Big));
 
             var Many = new FDir("many", 0, 0, 0x1ED);
             for (int i = 0; i < 300; i++)
@@ -337,9 +337,19 @@ namespace NyaFsTests
             Assert.True((L.Incompat & 0x2) != 0);
             Assert.True((L.Incompat & 0x40) != 0);
             Assert.True((L.Incompat & 0x80) != 0);
+            Assert.True((L.Incompat & 0x200) != 0, "flex_bg");
             Assert.True((L.Incompat & 0x2000) != 0);
+            Assert.True((L.RoCompat & 0x1) != 0, "sparse_super");
+            Assert.True((L.RoCompat & 0x2) != 0, "large_file");
+            Assert.True((L.RoCompat & 0x8) != 0, "huge_file");
+            Assert.True((L.RoCompat & 0x20) != 0, "dir_nlink");
             Assert.True((L.RoCompat & 0x40) != 0);
             Assert.True((L.RoCompat & 0x400) != 0);
+            Assert.True((L.Compat & 0x4) != 0, "has_journal");
+            Assert.True((L.Compat & 0x8) != 0, "ext_attr");
+            Assert.True((L.Compat & 0x10) != 0, "resize_inode");
+            Assert.True((L.Compat & 0x20) != 0, "dir_index");
+            Assert.True((L.Compat & 0x1000) != 0, "orphan_file");
             Assert.False((L.RoCompat & 0x10) != 0, "GDT_CSUM must be clear when METADATA_CSUM is set");
 
             VerifyMetadataChecksums(Image);
@@ -348,9 +358,11 @@ namespace NyaFsTests
         [Fact]
         public void Ext4_Writer_Checksums_Directories_Extents_And_Xattrs()
         {
-            // 48 MiB / 6 block groups: the 20 MiB file crosses group metadata, so the extent
-            // tree gets an index block; "many" is a multi-block directory.
-            var Image = Build(new Ext4FsBuilder(48u << 20), Tree(48L << 20));
+            // 96 MiB / 12 block groups; the 74 MiB file is interrupted by the sparse_super backup
+            // areas of groups 1, 3, 5, 7 and 9, so the extent tree gets an index block;
+            // "many" is a multi-block directory.
+            var Huge = Pattern(13, 74 * 1024 * 1024);
+            var Image = Build(new Ext4FsBuilder(96u << 20), Tree(96L << 20, BigContent: Huge));
             var L = new Layout(Image);
 
             Assert.True(L.GroupCount >= 3);
@@ -429,7 +441,7 @@ namespace NyaFsTests
             ulong Total = 0;
             foreach (var Run in BigRuns)
                 Total += Run.Length;
-            Assert.Equal((ulong)(Big.Length / 1024), Total);
+            Assert.Equal((ulong)(Huge.Length / 1024), Total);
 
             // hello.txt: 256-byte inode with a real extra area, i_crtime, external xattr block.
             uint HelloIno = 0;

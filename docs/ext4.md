@@ -1,8 +1,9 @@
 # ext2 / ext3 / ext4
 
 ext2, ext3 and ext4 are read and written (`fs.ext2`, `fs.ext3`, `fs.ext4`).
-ext2/ext3 keep their legacy layout; **ext4 writes a modern 256-byte-inode
-filesystem with extents, 64-bit descriptors and metadata checksums**.
+ext2/ext3 keep their legacy layout; **ext4 writes the modern mke2fs default
+profile** (256-byte inodes, extents, 64-bit descriptors, metadata checksums,
+flex_bg, sparse_super, resize_inode, orphan_file).
 
 ## Writer
 
@@ -12,9 +13,13 @@ filesystem with extents, 64-bit descriptors and metadata checksums**.
 - **ext4**:
   - 256-byte inodes (`s_inode_size = 256`, `s_min/want_extra_isize = 32`,
     `i_extra_isize`, `i_crtime`/nsec);
-  - features: `has_journal filetype extent 64bit metadata_csum_seed extra_isize
-    metadata_csum`; `inline_data` is added only with the `ext4.inline-data`
-    option;
+  - features: `has_journal ext_attr resize_inode dir_index orphan_file filetype
+    extent 64bit flex_bg metadata_csum_seed sparse_super large_file huge_file
+    dir_nlink extra_isize metadata_csum` plus `signed_directory_hash`
+    (`s_flags = 0x1`) — identical to `mke2fs -t ext4` 1.47.2; `inline_data` is
+    added only with the `ext4.inline-data` option. `dir_index` is currently the
+    feature bit only: directories are written linearly (valid; htree writing is
+    a later stage);
   - **64bit**: 64-byte group descriptors (`s_desc_size = 64`), high halves of
     the bitmap/inode-table/free counters, `s_blocks_count_hi`;
   - **metadata_csum** (`crc32c`): `s_checksum_type = 1`, deterministic
@@ -34,7 +39,23 @@ filesystem with extents, 64-bit descriptors and metadata checksums**.
     `i_block[0..3]` plus two dirent areas (56 + 68 bytes) and synthesize
     `.`/`..`; larger files/directories fall back to extents/blocks;
   - device nodes use the kernel `old_encode_dev` encoding
-    (`(major << 8) | minor`, major ≤ 0xFFF, minor ≤ 0xFF), fixed in 1.23.1.
+    (`(major << 8) | minor`, major ≤ 0xFFF, minor ≤ 0xFF), fixed in 1.23.1;
+  - **flex_bg** (`s_log_groups_per_flex = 4`): all block bitmaps, inode bitmaps
+    and inode tables of a flex group are packed into its first group, exactly
+    like mke2fs (the group-descriptor pointers are unchanged, only the block
+    placement); single-group flexes keep the 16-block table stride;
+  - **sparse_super**: backup superblocks/GDTs only in groups 0, 1 and powers of
+    3/5/7; the first block of other groups is ordinary allocatable space;
+  - **resize_inode**: unlinked inode 7 with `s_reserved_gdt_blocks`
+    (256 for multi-group volumes, 63 for 8 MiB) reserved in group 0 and
+    referenced by its double-indirect block, so the volume can be grown;
+  - **orphan_file**: unlinked inode 12 (`s_orphan_file_inum`) with
+    `i_size = 32 × block_size` zeroed blocks and a valid orphan-file tail;
+  - `large_file`, `huge_file`, `dir_nlink` bits with the standard 512-byte
+    `i_blocks` semantics; `signed_directory_hash` (r5 hash with signed chars);
+  - geometry follows mke2fs: `s_inodes_per_group` from the inode ratio,
+    `s_blocks_count` equals the block count, reserved-GDT count scaled by
+    volume size.
 - Ext2/ext3 byte layout is preserved (no checksum/64bit features, 32-byte
   descriptors, zero dirent type bytes).
 
@@ -46,6 +67,10 @@ filesystem with extents, 64-bit descriptors and metadata checksums**.
   `system.data` forms; `system.data` is never exposed as a user xattr.
 - Directory content is walked block-by-block so the `metadata_csum` dirent
   tail is not treated as a terminator.
+- Reads real mke2fs-default images: flex_bg metadata locations, sparse_super
+  backup groups, unlinked `resize_inode`/orphan-file inodes, 256-byte inodes,
+  `s_orphan_file_inum` and signed directory hashes. Unlinked reserved inodes
+  are not listed.
 - Metadata checksums are parsed but not verified; indexed (htree) directories
   are read as linear leaf blocks (internal dx nodes are not traversed as an
   index).
@@ -54,9 +79,16 @@ filesystem with extents, 64-bit descriptors and metadata checksums**.
 
 - `NyaFsTests/Ext4FeatureTests.cs` — 6 tests: modern feature bits, checksums
   for directories/extents/xattrs, multi-block group descriptors, a 300-entry
-  directory + 30 MiB file with extent index, `e2fsck`/`dumpe2fs`/`debugfs`/
-  mount oracle, round-trip of a real `mke2fs -O metadata_csum,64bit` image,
-  and ext2/ext3 legacy layout.
+  directory + extent-index file, `e2fsck`/`dumpe2fs`/`debugfs`/mount oracle,
+  round-trip of a real `mke2fs -O metadata_csum,64bit` image, and ext2/ext3
+  legacy layout.
+- `NyaFsTests/Ext4DefaultProfileTests.cs` — 8 tests: the exact mke2fs feature
+  string and `s_flags`; resize_inode (inode 7, reserved GDT count) and
+  orphan_file (inode 12, size/blocks, zeroed tails); flex_bg packing and
+  sparse_super backup locations (`dumpe2fs -g`); 8/48/144/256 MiB structural
+  sweeps; `e2fsck -fn` + mount ro/rw + SHA-256; round-trip of a real
+  `mke2fs -t ext4` (1.47.2 defaults) image; linear 300-entry directory and a
+  multi-MB file. Fixture: `Fixtures/ext4/ext4-default.img.gz`.
 - `NyaFsTests/ExtWriterTests.cs` — UTF-8 names on ext2/ext3/ext4 (Cyrillic
   directory and file name, byte length != char length) and device major/minor
   round-trip (`1:3`, `8:1`).
@@ -76,6 +108,14 @@ filesystem with extents, 64-bit descriptors and metadata checksums**.
   `mke2fs -t ext4 -b 1024 -O metadata_csum,64bit` image (3 groups, flex_bg,
   131 files) loads/stores cleanly. Fixture:
   `NyaFsTests/Fixtures/ext4/ext4-modern.img.gz`.
+- Default-profile oracle: `dumpe2fs -g` is **byte-identical** to `mke2fs` at
+  8, 16, 24, 40, 48, 96, 136, 144, 256 MiB and 2 GiB; `debugfs -R 'stat <7>'`
+  (resize inode) and `'stat <12>'` (orphan file, 32 blocks) match mke2fs'
+  sizes/block counts; `e2fsck -fn` clean for 2 MiB–2 GiB, mount ro + SHA-256,
+  rw create/delete + repeated `e2fsck` clean. Independent CLI image (48 MiB
+  request, 300 files, 30 MB file, Cyrillic): features exactly the mke2fs list,
+  `signed_directory_hash`, `Reserved GDT blocks: 256`, `Orphan file inode: 12`,
+  sparse groups 2/4 without superblocks, 303 files readable.
 - Checksum conventions were cross-checked against mke2fs output before trusting
   e2fsck (sb `crc32c(~0, sb[0..0x3FC])`, GDT `seed→group→desc`, inode
   `seed→ino→gen→inode`, dir `seed→ino→gen→block[0..bs-12]`, extent tail at
@@ -88,11 +128,14 @@ filesystem with extents, 64-bit descriptors and metadata checksums**.
   always use the external block, so the inline capacity is not reduced;
   `ea_inode` is not supported.
 - No `bigalloc`, fscrypt, fsverity, casefold or project quotas.
-- The writer does not build `flex_bg`, `resize_inode`, `dir_index` (htree),
-  `orphan_file`, `sparse_super`, `huge_file`, `dir_nlink` or `large_file`; the
-  emitted feature set is the subset above.
+- `dir_index` is set as a feature bit but directories are written linearly
+  (no `EXT4_INDEX_FL`/htree blocks yet); `e2fsck` accepts this.
+- The journal is fixed at 1 MiB (1024 blocks) and no `lost+found` is created;
+  `s_r_blocks_count` is the shared ext2 constant (5% clamped), so the data-area
+  placement can differ from mke2fs while the group descriptors are identical.
 - Metadata checksums are not verified by the reader; htree index nodes are not
   walked as an index; xattrs are stored in one external block.
-- 64-bit high halves are written as zero (images fit a `byte[]`); ext4 writer
-  images must be ≥ 8 MiB and < 2 GiB.
+- 64-bit high halves are written as zero; the in-memory writer is limited to
+  < 2 GiB and the streaming writer handles ≥ 2 GiB; volumes below ~1.2 MiB are
+  rejected.
 - No sparse file creation.

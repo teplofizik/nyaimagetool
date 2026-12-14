@@ -122,8 +122,13 @@ export output.img OUT
   images need a smaller `-s` journal.
 - **GFS2/OCFS2** need a loop device for `mkfs`; their `fsck` tools work offline
   on the image.
-- **ext4 writer** (1.23.0+) writes 256-byte inodes with `metadata_csum` and
-  `64bit` (`i_crtime` exposed); ext2/ext3 keep 128-byte inodes and no csum.
+- **ext4 writer** (1.26.0+) emits the mke2fs default profile: 256-byte
+  inodes, `metadata_csum`, `64bit`, `flex_bg`, `sparse_super`,
+  `resize_inode` (inode 7 + reserved GDT blocks), `orphan_file` (inode 12),
+  `large_file`/`huge_file`/`dir_nlink`, `signed_directory_hash`; ext2/ext3
+  keep 128-byte inodes and no csum. `dir_index` is a bit only — directories
+  are linear (htree writing is a later stage), which `e2fsck` accepts.
+  `dumpe2fs -g` matches `mke2fs`'s group layout at the tested sizes.
 - **ext4 names** are UTF-8 with a 255-**byte** limit; a 1.23.0 fix stopped
   truncating names whose byte length exceeds their character count.
 - **ext4 device nodes** use the kernel `old_encode_dev` encoding
