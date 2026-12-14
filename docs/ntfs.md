@@ -11,6 +11,14 @@ exposes files, directories, symlinks/reparse points, device nodes and hardlinks
 (as separate entries). It accepts 512-byte sectors and the usual 1-4 KiB
 clusters.
 
+Symbolic links are read from the `$REPARSE_POINT` (0xC0) attribute, resident or
+non-resident, including `$ATTRIBUTE_LIST` extension records: the Windows
+`IO_REPARSE_TAG_SYMLINK` (0xA000000C) and `IO_REPARSE_TAG_MOUNT_POINT`
+(0xA0000003, junction) buffers, the WSL `IO_REPARSE_TAG_LX_SYMLINK`
+(0xA000001D, version + UTF-8 target) and ntfs-3g's Interix `IntxLNK\1` form.
+Link entries are reported as `SymLink` with size 0 and mode 0777; the raw
+reparse data is never exposed as file content.
+
 ## Writing
 
 A new volume is built from scratch:
@@ -42,11 +50,25 @@ A new volume is built from scratch:
 - Every MFT record and INDX block is protected by update sequence arrays; the
   boot sector is mirrored at the last sector of the volume.
 - Runlists encode both run lengths and LCN deltas with signed minimal byte
-  counts (some tools reject unsigned length bytes with the high bit set).
+  counts (some tools reject unsigned length bytes with the high bit set);
+  multi-run `$MFT`/file mappings use `Lcn + (cluster - runVcn)` (a 1.25.0 fix
+  for fragmented `$MFT`).
+- **Symlinks** are written as `$REPARSE_POINT` on an MFT record with
+  `FILE_ATTRIBUTE_REPARSE_POINT` (0x400), no unnamed `$DATA`, and a zero size.
+  Tags: `lx` (default) = `IO_REPARSE_TAG_LX_SYMLINK` (`u32 2` + UTF-8 target),
+  which ntfs-3g and WSL return byte-for-byte; `windows` =
+  `IO_REPARSE_TAG_SYMLINK` (`\??\C:\...` substitute name, `flags=1` for
+  relative links, print name = the original POSIX target). Data is resident
+  while it fits, otherwise one contiguous non-resident run; >16 KiB is
+  rejected. A symlink whose target resolves to a directory in the tree is
+  written as a directory reparse record (empty `$I30`) so it can be traversed.
+  Attributes are emitted in ascending attribute-type order (ntfs-3g requires
+  it). Hardlinked symlinks share one record/reparse attribute.
 
 Options:
 
 - `label` — volume label (up to 32 UTF-16 characters).
+- `ntfs.symlink-tag` — `lx` (default) or `windows`; see the symlink note above.
 
 The image size comes from `Fs.FsSize` (`fs-size` / `set ramfs size`), with a
 16 MiB minimum when unset (the writer grows the image if the content needs
@@ -69,11 +91,17 @@ store rootfs.img ramfs ntfs
 
 ## Verification
 
-- `NyaFsTests/NtfsWriterTests.cs` (5 tests): reader round-trip with resident and
+- `NyaFsTests/NtfsWriterTests.cs` (6 tests): reader round-trip with resident and
   non-resident files, empty files/directories, a 200-character name and a
-  300-entry directory (multi-block index tree), empty volume, rejection of
-  symlinks/devices/fifos/sockets/256-character names/too-small images, and the
-  script `store` path.
+  300-entry directory (multi-block index tree), empty volume, symlink support,
+  rejection of sockets/256-character names/too-small images, and the script
+  `store` path.
+- `NyaFsTests/NtfsSymlinkTests.cs` — 15 cases: absolute/relative/long (~4 KiB)/
+  empty/nested targets, symlink-to-directory, symlink+hardlink, both tags,
+  >16 KiB rejection, unknown-tag and type-mismatch rejection, the `store`
+  pipeline (`set ramfs ntfs.symlink-tag ...`), reading real ntfs-3g fixtures
+  (including an rw-mounted one that grew `$MFT` into two runs), and
+  load→store→read. NTFS group: **30/30**.
 - Oracle checks in WSL with `ntfs-3g`/`ntfsfix`:
   - 32 MiB image with 404 files (2 MB text, 1 MB random data, 400-entry
     directory): `ntfsfix -n` clean, read-only mount, SHA-256 of every file
@@ -84,15 +112,36 @@ store rootfs.img ramfs ntfs
   - Empty 16 MiB volume: `ntfsfix -n` clean and mounts with an empty root.
 - `ntfsls` lists the volume; `ntfsinfo` reports version 3.1, cluster size
   4096 and the expected MFT/MFTMirr locations.
+- Symlink oracle (WSL, ntfs-3g 2022.10.3): reference built by ntfs-3g itself
+  (`mkfs.ntfs`, mount, `ln -s`, `setxattr system.ntfs_reparse_data`,
+  junctions, WSL links) and rebuilt with our writer. `ntfsfix -n` clean for
+  both tags; ro mount and `readlink` return `/target.txt`, `target.txt`,
+  `/target_dir`, `../x/y` and 4000-character targets exactly (LX tag);
+  regular-file SHA-256 matches. `ntfscat` of a link is empty and `ntfsinfo`
+  shows `REPARSE_POINT` resident/non-resident as expected. A rw mount that
+  creates new symlinks stays clean and our reader reads them back.
+  Independent CLI check: 32 MiB image with abs/rel/dir/long/nested links,
+  `ntfsfix -n` clean, `readlink` exact, `stat` reports symbolic links.
 
 ## Limitations
 
 - Only 4 KiB clusters (512-byte sectors) and images up to 2 GiB.
-- No symlinks, reparse points, device nodes, fifos or sockets; files and
-  directories only. Extended attributes are not written.
+- No device nodes, fifos or sockets; extended attributes are not written.
+  Directory reparse points/junctions are read as directories (`ReadLink` returns
+  the target, but load→store degrades them to empty directories).
+- The `windows` tag uses a fixed `C:` drive for absolute substitute names and a
+  backslash path for relative ones; relative targets that do not exist in the
+  volume make ntfs-3g report "unsupported reparse tag" (the mount stays
+  healthy). The default `lx` tag is POSIX-oriented and not understood by
+  Windows.
+- `$Extend\$Reparse` index entries are not created (`ntfsfix -n` and ntfs-3g
+  ro/rw are clean; no Windows `chkdsk` oracle was available).
+- Non-resident `$REPARSE_POINT` is used above ~700 bytes (ntfs-3g-readable but
+  unconventional for Windows); reparse data is capped at 16 KiB; attribute
+  lists are followed one level.
 - No compression, encryption, sparse user files, quotas, USN journal,
-  `$Extend` children (`$ObjId`/`$Quota`/`$Reparse`) or hardlink identity;
-  archive hardlinks become separate files.
+  `$Extend` children (`$ObjId`/`$Quota`/`$Reparse`); archive hardlinks keep
+  their identities via several FILE_NAME attributes.
 - `$Secure` is limited to the two standard descriptors; all files use the
   read descriptor.
 - The MFT bitmap fits one cluster, so the record count is limited to about

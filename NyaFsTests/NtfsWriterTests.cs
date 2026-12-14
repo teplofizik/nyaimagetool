@@ -105,9 +105,10 @@ namespace NyaFsTests
         [Fact]
         public void Ntfs_WriterRejectsUnsupported()
         {
+            // Symbolic links are written as $REPARSE_POINT entries and are no longer rejected.
             var Link = new LinuxFilesystem();
             Link.Fs.Root.Items.Add(new FLink("link", 0, 0, 0x1FF, "hello.txt"));
-            Assert.False(new NtfsWriter(16L << 20).CheckFilesystem(Link));
+            Assert.True(new NtfsWriter(16L << 20).CheckFilesystem(Link));
 
             var Device = new LinuxFilesystem();
             Device.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Char("dev", 0, 0, 0x1A4));
@@ -116,6 +117,10 @@ namespace NyaFsTests
             var Pipe = new LinuxFilesystem();
             Pipe.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Fifo("pipe", 0, 0, 0x1A4));
             Assert.False(new NtfsWriter(16L << 20).CheckFilesystem(Pipe));
+
+            var Sock = new LinuxFilesystem();
+            Sock.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Socket("sock", 0, 0, 0x1A4));
+            Assert.False(new NtfsWriter(16L << 20).CheckFilesystem(Sock));
 
             var LongName = new LinuxFilesystem();
             LongName.Fs.Root.Items.Add(new FFile(new string('x', 256), 0, 0, 0x1A4,

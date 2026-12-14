@@ -41,9 +41,9 @@ export output.img OUT
 | FS | Generate reference | Structural check | Content check |
 |---|---|---|---|
 | ext2/3/4 | `truncate -s 32M ref.img; mkfs.ext4 -F ref.img` (or `mkfs.ext2`/`mkfs.ext3`; modern: `-O metadata_csum,64bit`; inline: `-O inline_data,metadata_csum,64bit`) | `e2fsck -fn ref.img` | mount (`mount -o loop,ro`), `debugfs -R 'ls -l /'`, `debugfs -R 'stat /file'`, `dumpe2fs -h` |
-| XFS | `truncate -s 32M ref.img; mkfs.xfs -f ref.img` | `xfs_repair -n ref.img`; `xfs_logprint -t ref.img` (`<CLEAN>`) | mount rw/ro; `xfs_db -r -c 'sb 0' -c 'p' ref.img`; `xfs_io`/`getfattr` |
+| XFS | `truncate -s 32M ref.img; mkfs.xfs -f ref.img` (sparse: `-i sparse=1`) | `xfs_repair -n ref.img`; `xfs_logprint -t ref.img` (`<CLEAN>`) | mount rw/ro; `xfs_db -r -c 'sb 0' -c 'p features_incompat' ref.img`; `xfs_io`/`setfattr`; `getfattr` or Python `os.listxattr`/`getxattr` |
 | Btrfs | `truncate -s 64M ref.img; mkfs.btrfs -f ref.img` | `btrfs check --readonly ref.img` (and `--check-data-csum`) | mount; `btrfs inspect-internal dump-tree ref.img`; `btrfs subvolume list` |
-| NTFS | `truncate -s 32M ref.img; mkfs.ntfs -F ref.img` | `ntfsfix -n ref.img` | mount (`ntfs-3g`), TSK `fls -f ntfs`/`icat -f ntfs` |
+| NTFS | `truncate -s 32M ref.img; mkfs.ntfs -F ref.img` | `ntfsfix -n ref.img` | mount (`ntfs-3g`), TSK `fls -f ntfs`/`icat -f ntfs`; symlinks: `ln -s`, `readlink`, `setxattr system.ntfs_reparse_data`, `ntfsinfo -F` |
 | FAT12/16/32 | `mkfs.fat -F 32 ref.img` (or `mkfs.vfat`) | `fsck.fat -n ref.img` (`dosfstools`; also `fsck.vfat`) | mount, `mdir`/`mcopy` (`mtools`), TSK `fls -f fat` |
 | exFAT | `mkfs.exfat ref.img` | `fsck.exfat -n ref.img` | mount (kernel exfat), TSK `fls -f exfat` |
 | F2FS | `mkfs.f2fs -f ref.img` | `fsck.f2fs -f ref.img` | mount; `dump.f2fs -i <ino>` |
@@ -130,6 +130,18 @@ export output.img OUT
   (`(major << 8) | minor`, major ≤ 0xFFF, minor ≤ 0xFF); fixed in 1.23.1
   (earlier writers stored 0:0 and the reader swapped the fields). Verify
   with `debugfs -R 'stat /dev/null'` or `stat -c '%t:%T'` after a ro mount.
+- **NTFS reparse**: the writer defaults to `ntfs.symlink-tag=lx`
+  (`IO_REPARSE_TAG_LX_SYMLINK`, exact under ntfs-3g/WSL, opaque to
+  Windows); `windows` uses `\??\C:\...` substitute names and is
+  resolved to a mount path by ntfs-3g. Directory reparse points are read
+  as directories but load→store degrades them to empty directories.
+  `$Extend\$Reparse` index entries are not created; `ntfsfix -n` is clean.
+- **XFS xattrs** use shortform, leaf/leafn/node and remote value blocks
+  (≤64 KiB), but no attribute btree (`di_aformat=3`); the attr extent map
+  must fit the inode, so extreme fragmentation is rejected. `getfattr` may
+  be missing in WSL — use Python `os.listxattr`/`os.getxattr`.
+- **XFS `sparse`** is opt-in (`xfs.sparse true`); the writer emits dense
+  64-inode chunks, the reader decodes kernel `holemask` records.
 - **ext4 `inline_data`** is written only with `ext4.inline-data true`;
   capacity is 128 bytes (60 `i_block` + 68 `system.data`). Real images can
   use inode-body xattrs; the reader handles both.
