@@ -40,7 +40,7 @@ export output.img OUT
 
 | FS | Generate reference | Structural check | Content check |
 |---|---|---|---|
-| ext2/3/4 | `truncate -s 32M ref.img; mkfs.ext4 -F ref.img` (or `mkfs.ext2`/`mkfs.ext3`) | `e2fsck -fn ref.img` | mount (`mount -o loop,ro`), `debugfs -R 'ls -l /'`, `debugfs -R 'stat /file'` |
+| ext2/3/4 | `truncate -s 32M ref.img; mkfs.ext4 -F ref.img` (or `mkfs.ext2`/`mkfs.ext3`; modern: `-O metadata_csum,64bit`; inline: `-O inline_data,metadata_csum,64bit`) | `e2fsck -fn ref.img` | mount (`mount -o loop,ro`), `debugfs -R 'ls -l /'`, `debugfs -R 'stat /file'`, `dumpe2fs -h` |
 | XFS | `truncate -s 32M ref.img; mkfs.xfs -f ref.img` | `xfs_repair -n ref.img`; `xfs_logprint -t ref.img` (`<CLEAN>`) | mount rw/ro; `xfs_db -r -c 'sb 0' -c 'p' ref.img`; `xfs_io`/`getfattr` |
 | Btrfs | `truncate -s 64M ref.img; mkfs.btrfs -f ref.img` | `btrfs check --readonly ref.img` (and `--check-data-csum`) | mount; `btrfs inspect-internal dump-tree ref.img`; `btrfs subvolume list` |
 | NTFS | `truncate -s 32M ref.img; mkfs.ntfs -F ref.img` | `ntfsfix -n ref.img` | mount (`ntfs-3g`), TSK `fls -f ntfs`/`icat -f ntfs` |
@@ -122,8 +122,17 @@ export output.img OUT
   images need a smaller `-s` journal.
 - **GFS2/OCFS2** need a loop device for `mkfs`; their `fsck` tools work offline
   on the image.
-- **ext4 writer** uses 128-byte inodes (no `i_crtime`); real ext4 images with
-  256-byte inodes expose birth time.
+- **ext4 writer** (1.23.0+) writes 256-byte inodes with `metadata_csum` and
+  `64bit` (`i_crtime` exposed); ext2/ext3 keep 128-byte inodes and no csum.
+- **ext4 names** are UTF-8 with a 255-**byte** limit; a 1.23.0 fix stopped
+  truncating names whose byte length exceeds their character count.
+- **ext4 device nodes** use the kernel `old_encode_dev` encoding
+  (`(major << 8) | minor`, major ≤ 0xFFF, minor ≤ 0xFF); fixed in 1.23.1
+  (earlier writers stored 0:0 and the reader swapped the fields). Verify
+  with `debugfs -R 'stat /dev/null'` or `stat -c '%t:%T'` after a ro mount.
+- **ext4 `inline_data`** is written only with `ext4.inline-data true`;
+  capacity is 128 bytes (60 `i_block` + 68 `system.data`). Real images can
+  use inode-body xattrs; the reader handles both.
 - **FAT/exFAT** timestamps are local DOS wall-clock with 2-second resolution.
 - **SquashFS 1/2/3 writers** still use build time for timestamps (4.0 preserves
   supplied times).

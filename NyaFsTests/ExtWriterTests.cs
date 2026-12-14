@@ -82,6 +82,41 @@ namespace NyaFsTests
             Assert.Equal(Content, R.Read(Name));
         }
 
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Ext_Device_Numbers_RoundTrip(int Version)
+        {
+            Ext2FsBuilder B = Version switch
+            {
+                2 => new Ext2FsBuilder(8 * 1024 * 1024),
+                3 => new Ext3FsBuilder(8 * 1024 * 1024),
+                _ => new Ext4FsBuilder(8 * 1024 * 1024),
+            };
+            B.Directory("/", 0, 0, 0x1ED);
+            B.Char("/char", 5, 200, 0, 0, 0x1A4);
+            B.Block("/blk", 8, 1, 0, 0, 0x1A4);
+
+            var Image = B.GetFilesystemImage();
+            Ext2FsReader R = Version switch
+            {
+                2 => new Ext2FsReader(Image),
+                3 => new Ext3FsReader(Image),
+                _ => new Ext4FsReader(Image),
+            };
+
+            var Char = R.ReadDevice("/char");
+            Assert.NotNull(Char);
+            Assert.Equal(5u, Char.Major);
+            Assert.Equal(200u, Char.Minor);
+
+            var Block = R.ReadDevice("/blk");
+            Assert.NotNull(Block);
+            Assert.Equal(8u, Block.Major);
+            Assert.Equal(1u, Block.Minor);
+        }
+
         [Fact]
         public void Ext4_Large_Fragmented_File_Uses_Index_Block_And_RoundTrips()
         {
