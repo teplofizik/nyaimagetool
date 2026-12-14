@@ -504,3 +504,18 @@ containers unless a concrete device needs them.
   header `BA BE`/`0xBEBA`, version 2-4, block table with load addresses; K750 samples
   (285/81/4 blocks), spec `farid1991/seftool` (GPL-2.0). Tests `BabeTests`.
   semcfs inside `.fbn` is not parsed yet (FAR PhoneFS = OBEX; SEFStool/main2raw closed).
+
+## 2026-12-14: ext4 - remaining after 1.26.1 (practical value)
+
+Done in 1.26: mke2fs default profile (flex_bg, sparse_super, resize_inode, orphan_file, dir_nlink/large_file/huge_file, signed hash) and htree dir_index (dx_root/dx_node/leaves, HALF_MD4, <=2 levels, read+write).
+
+- [ ] **Verify metadata_csum in the reader** (value: medium) - checksums are parsed but not checked; `ExtChecksum` already exists, so inode/bitmap/extent/dir/xattr/GDT/sb mismatches can be flagged. Useful for diagnosing damaged images; no writer impact.
+- [ ] **File holes / unwritten extents (sparse)** (value: medium, large effort) - the universal model stores dense `byte[]`: the reader returns zeros for holes and the writer writes dense data, so real rootfs images with sparse files grow on rebuild. Needs sparse regions in `FilesystemItem`/plans plus ext4/XFS (and other FS) support - a separate cross-format stage.
+- [ ] **ea_inode** (value: low-medium) - xattrs larger than one external block (rare big/many attributes); normal `security.selinux`/`user.*` already fit.
+- [ ] **Random `s_hash_seed`, write TEA/legacy hashes** (value: low) - seed 0 and HALF_MD4 are valid and pass e2fsck/mount; only differs from mke2fs output.
+- [ ] **large_dir / 3-level htree (>1.5M names)** (value: low) - unrealistic on <2 GiB images; currently rejected cleanly.
+- [ ] **lost+found and 4-8 MiB journal like mke2fs** (value: cosmetic) - e2fsck/mount do not require them; only byte similarity to mkfs.
+- [ ] **64-bit high halves** (value: low) - >16 TiB volumes; the streaming writer already handles >=2 GiB with high=0.
+- [ ] **bigalloc, fscrypt, fsverity, casefold, project quotas** (value: low) - rare corporate/encrypted images; fscrypt also needs keys. Only if a real sample appears.
+
+Priority if revisited: metadata_csum verification -> sparse/unwritten (separate plan) -> ea_inode; the rest as samples appear.
