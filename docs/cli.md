@@ -29,7 +29,7 @@ children:
 # Standalone squashfs
 schema: 1
 format: squashfs
-options: { compression: lz4 }
+options: { compression: lz4, block-size: 512K }
 content: { dir: inputs/rootfs }
 ```
 
@@ -96,6 +96,10 @@ store <file> <type> <format>
 
 - composite: `store out.img all rkfw`, `store out.ubi all ubi`, ...
 - filesystem: `store out.cpio ramfs cpio`, `store out.ext4 ramfs ext4`, ...
+- zip archive (NyaFsFiles plugin, convenience export, not a filesystem image):
+  `store out.zip ramfs zip`. Unix modes and symlink type are kept in the
+  Info-ZIP external attributes; uid/gid, device/fifo/socket and xattrs are not
+  represented. Compression level: `set ramfs zip.level 0..9` (default 6).
 
 ## `drop`
 

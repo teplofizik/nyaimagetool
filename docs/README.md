@@ -2,6 +2,8 @@
 
 Start here:
 
+- [release-1.4.0.md](release-1.4.0.md) - what is new in NyaImageTool 1.4.0
+  (NyaFs 1.27.0), upgrade notes, limitations
 - [release-1.1.0.md](release-1.1.0.md) - what is new, upgrade notes, limitations
 - [BUILDING.md](BUILDING.md) - build, test and publish
 - [manual-testing.md](manual-testing.md) - live testing checklist
@@ -12,7 +14,7 @@ Verification:
 - [remove.md](remove.md) - `remove` for host-side cleanup of test artefacts
 - [analyze.md](analyze.md) - `inspect --analyze` (entropy/strings/magic)
 - [oracles.md](oracles.md) - generate reference images and verify them with external tools (fsck, mount, TSK, debugfs)
-- [hardlinks.md](hardlinks.md) - hardlink identity in the universal model (ext2/3/4, XFS)
+- [hardlinks.md](hardlinks.md) - hardlink identity in the universal model (ext2/3/4, XFS, UFS1/2, ReiserFS, GFS2, OCFS2, JFS, Btrfs, NTFS, APFS, HFS+)
 
 Declarative builds:
 

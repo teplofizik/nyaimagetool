@@ -3,6 +3,17 @@
 There is a tool for editing and converting uboot images in different formats: cpio, gz, legacy, FIT etc.
 There is possible to add or update files in ramfs image.
 
+## What's new in 1.4.0
+
+Major filesystem release (`NyaFs` 1.27.0): hardlink identity across all main
+filesystems (ext2/3/4, XFS, UFS1/2, ReiserFS, GFS2, OCFS2, JFS, Btrfs, NTFS,
+APFS, HFS+), modern ext4 (256-byte inodes, `metadata_csum`, `64bit`,
+`inline_data`, mke2fs default profile, htree `dir_index`), full XFS extended
+attributes (leaf/node/remote) and sparse inodes, NTFS symlinks/reparse and
+LZNT1 compressed file reading, plus new filesystem readers/writers (NTFS, XFS,
+Btrfs, HFS+/HFSX, APFS, OCFS2, GFS2, UFS1/2, ReiserFS 3.6, JFS, retro and
+educational filesystems). See [docs/release-1.4.0.md](docs/release-1.4.0.md).
+
 ## What's new in 1.3.1
 
 Packages: `pkg meta` for editing `depends`/`conflicts`/`provides`/custom metadata,

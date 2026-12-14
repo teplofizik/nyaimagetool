@@ -13,6 +13,7 @@ containers/formats we support. Run from a `.nyas` script or the interactive shel
 | `extract <file> <subpath> <out>` | write a sub-image to a file, byte for byte |
 | `store <out> <type> <format>` | write the loaded image back (see below) |
 | `export <dir>` | dump the loaded filesystem to a directory |
+| `fdt get/set/add/del/apply` | inspect/edit the loaded devicetree or apply a `.dtbo` |
 | `signfit <in> <out> <key> [control]` | re-sign existing FIT signature nodes in place; optionally write control DTB |
 | `verifyfit <fit> <key/cert>` | verify FIT config signatures |
 
@@ -357,8 +358,9 @@ load F:\NYAFS\Images\public\mcu\mjolnfs.bin   # MjolnFS AT24C EEPROM
 load F:\NYAFS\Images\public\mcu\osfs.bin      # OSFS Arduino EEPROM
 ```
 
-See [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md), [eefs.md](eefs.md)
-and [eepromfs.md](eepromfs.md). All are read/write:
+See [mpfs2.md](mpfs2.md), [smartfs.md](smartfs.md), [eefs.md](eefs.md),
+[eepromfs.md](eepromfs.md), [mjolnfs.md](mjolnfs.md) and [osfs.md](osfs.md).
+All are read/write:
 
 ```
 load F:\NYAFS\Images\public\mcu\smartfs.bin
@@ -428,12 +430,37 @@ store F:\TEMP\out\bulk.tar ramfs tar
 - `gen.files` reads the local file once and shares one byte array between all
   items; `gen.textfiles` formats the UTF-8 content per index.
 
+
 ## Devicetree
 
 ```
 load F:\NYAFS\Images\devtree\bcm2836-rpi-2-b.dtb.gz
 store F:\TEMP\out\rpi.dtb devtree dtb
 ```
+
+Edit the loaded tree with `fdt`:
+
+```
+fdt get /soc/uart@10000000 status
+fdt get /soc
+fdt set /soc/uart@10000000 status "okay"
+fdt set /chosen bootargs "console=ttyS0,115200 root=/dev/mmcblk0p2"
+fdt set /soc ranges <0x0 0x10000000 0x1000>
+fdt add /soc/new-device
+fdt del /soc/uart@10000000 status
+fdt del /soc/new-device
+fdt apply overlay.dtbo
+```
+
+- Paths are absolute (`/soc/uart@0`) or labels (`&uart0`, resolved via
+  `/__symbols__` when present).
+- Values use dtc syntax: `"text"`, `<cells>` (big-endian u32) or `[bytes]`;
+  a bare number is one cell. No value creates an empty property.
+- `.dtbo` loads like a DTB (same magic). `fdt apply` merges `fragment@N/__overlay__`
+  into the base tree: `target-path` and `target` phandles are resolved through
+  `/__symbols__`/`__fixups__`, and local phandles are relocated via
+  `__local_fixups__`. A base tree stripped of `/__symbols__` cannot resolve
+  label-based fragment targets.
 
 ## Writing back
 
@@ -446,6 +473,25 @@ devtree `dtb`; one-arg `store <out>` writes a FIT.
 load F:\NYAFS\Images\ramfs\cpio\overlay.gz
 store F:\TEMP\out\rootfs.tar.gz ramfs tar.gz
 ```
+
+## Large images (> 2 GB)
+
+`inspect`, `load`, `load.sub` and `extract` read the source through a memory-mapped
+random-access store when it does not fit in a `byte[]`. Filesystems that support a
+random-access store (ext2/3/4) are read straight from that view, so a 30+ GB SD-card
+image works without copying it into RAM.
+
+```
+inspect G:\images\sd.img
+load.sub G:\images\sd.img partition2
+extract G:\images\sd.img partition1 F:\TEMP\boot.img
+```
+
+Notes:
+- `Raw`/plan-based `store` still needs the whole image as `byte[]`; for larger images
+  no build plan is captured, so use `export` for filesystem contents.
+- MBR partitions whose LBA field is stale are retried at the start-CHS offset
+  (255 heads / 63 sectors) when the declared offset holds nothing recognizable.
 
 ## Notes / gaps
 
