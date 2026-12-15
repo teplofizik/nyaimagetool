@@ -55,6 +55,19 @@ written at the corresponding LBAs. A 4Kn GPT image is auto-detected by
 4096). A 4Kn MBR has no on-disk marker for the logical sector size, so the
 library accepts an explicit size via `DiskImage.TryParse(data, 4096, out disk)`
 (and `TryParse(ImageData, 4096, ...)`); the default auto parser assumes 512.
+In scripts set the override before loading:
+
+```text
+set container disk.sector-size 4096
+load disk-4kn.img
+```
+
+`inspect` and `layout export` accept `--sector-size=4096` as well:
+
+```text
+inspect --sector-size=4096 disk-4kn.img
+layout export disk-4kn.img layout.yaml --sector-size=4096
+```
 
 ### Repartitioning and adding partitions
 
@@ -66,11 +79,22 @@ The exported layout can be edited and rebuilt:
 ```text
 layout export old.img layout.yaml
 # edit layout.yaml: move/resize/add/remove partitions or change the table
+layout validate layout.yaml
 build layout.yaml new.img
 ```
 
 Filesystem partitions are exported as editable directories (the same policy as
 other filesystems); raw/unknown partitions are exported as immutable blobs.
+Use `layout export old.img layout.yaml --raw` to keep every partition as an
+immutable byte-for-byte blob (safer for repartitioning filesystem partitions).
+`layout validate` performs a dry run of the disk builder (table options,
+sector size, overlap, metadata reservation, limits) without writing the image.
+
+```text
+layout export old.img layout.yaml --raw
+layout export old-4kn.img layout.yaml --sector-size=4096
+```
+
 The rebuild creates a new disk image from the layout and partition contents.
 A partition may be moved, enlarged (zero-padded) or added in free space; a raw
 blob that does not fit into the new partition size is rejected, and growing a
