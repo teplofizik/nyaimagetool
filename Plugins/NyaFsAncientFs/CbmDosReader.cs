@@ -6,20 +6,32 @@ using System.Collections.Generic;
 namespace NyaFsAncientFs
 {
     /// <summary>
-    /// Read-only Commodore DOS reader for standard 35-track .d64 images.
-    /// CBM DOS is flat: all files live in the root namespace.
+    /// Commodore DOS reader/writer for .d64 (1541), .d71 (1571) and .d81
+    /// (1581) images.  CBM DOS is flat: all files live in the root namespace.
+    ///
+    /// A 1571 image is a 70-track logical disk (side 1 is tracks 36-70), and a
+    /// 1581 image has 80 tracks with 40 sectors each; the directory chain and
+    /// file chains are stored the same way in all three.
     /// </summary>
     public sealed class CbmDosReader : IFilesystemReader
     {
         private const int SectorSize = 256;
         private const int DirectoryTrack = 18;
         private const int DirectorySector = 1;
-        private static readonly int[] SectorCounts = BuildSectorCounts();
+        private const int D81DirectoryTrack = 40;
+
+        private enum CbmType
+        {
+            D64,
+            D71,
+            D81
+        }
 
         private sealed class Node
         {
             public string Name;
             public byte FileType;
+            public uint Mode;
             public byte FirstTrack;
             public byte FirstSector;
             public uint Blocks;
@@ -28,41 +40,160 @@ namespace NyaFsAncientFs
         }
 
         private readonly byte[] Data;
+        private readonly int[] SectorCounts;
+        private readonly int DirectoryStartTrack;
+        private readonly int DirectoryStartSector;
         private readonly Node Root;
         private readonly Dictionary<string, Node> Nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
 
         public long VolumeBytes => Data.Length;
 
-        public CbmDosReader(byte[] Data)
+        public CbmDosReader(byte[] Data, string SourceName = null)
         {
             this.Data = Data ?? throw new ArgumentNullException(nameof(Data));
-            if (!IsCbmDos(this.Data, null))
-                throw new InvalidOperationException("Not a Commodore .d64 filesystem");
+            if (!TryGetGeometry(this.Data, SourceName, out _, out SectorCounts,
+                    out DirectoryStartTrack, out DirectoryStartSector))
+                throw new InvalidOperationException("Not a Commodore DOS image");
 
             Root = new Node { Name = "", FileType = 0 };
             Nodes[""] = Root;
             BuildTree();
         }
 
-        public static bool IsCbmDos(byte[] Data, string SourceName)
+        public static bool IsCbmDos(byte[] Data, string SourceName) =>
+            TryGetGeometry(Data, SourceName, out _, out _, out _, out _);
+
+        private static bool TryGetGeometry(byte[] Data, string SourceName, out CbmType Type,
+            out int[] Counts, out int DirTrack, out int DirSector)
         {
-            if ((Data == null) || (Data.Length < 174848))
-                return false;
-            if (!String.IsNullOrEmpty(SourceName) &&
-                !SourceName.EndsWith(".d64", StringComparison.OrdinalIgnoreCase))
+            Type = CbmType.D64;
+            Counts = null;
+            DirTrack = DirectoryTrack;
+            DirSector = DirectorySector;
+
+            if (Data == null)
                 return false;
 
-            int Bam;
-            if (!TryOffset(DirectoryTrack, 0, out Bam) || (Bam + 4 > Data.Length))
+            bool D64Ext = HasExtension(SourceName, ".d64");
+            bool D71Ext = HasExtension(SourceName, ".d71");
+            bool D81Ext = HasExtension(SourceName, ".d81");
+
+            // .d64: 35 tracks (or 40 with the extended-track variants).
+            if (D64Ext || (String.IsNullOrEmpty(SourceName) && (Data.Length >= 174848)))
+            {
+                if (Data.Length < 174848)
+                    return false;
+
+                Counts = BuildD64Counts();
+                if (!LooksLikeDirectory(Data, Counts, DirectoryTrack, DirectorySector))
+                    return false;
+                Type = CbmType.D64;
+                return true;
+            }
+
+            // .d71: 70 logical tracks (two sides); one directory on track 18.
+            if (D71Ext)
+            {
+                if (Data.Length != 349696)
+                    return false;
+
+                Counts = BuildD71Counts();
+                if (!LooksLikeDirectory(Data, Counts, DirectoryTrack, DirectorySector))
+                    return false;
+                Type = CbmType.D71;
+                return true;
+            }
+
+            // .d81: 80 tracks x 40 sectors; disk header at 40/0 points at the
+            // first directory sector, BAM at 40/1 and 40/2.
+            if (D81Ext)
+            {
+                if (Data.Length != 819200)
+                    return false;
+
+                Counts = BuildD81Counts();
+                if (!LooksLikeD81Header(Data, Counts, out int HeaderDirTrack, out int HeaderDirSector))
+                    return false;
+
+                DirTrack = HeaderDirTrack;
+                DirSector = HeaderDirSector;
+                if (!LooksLikeDirectory(Data, Counts, DirTrack, DirSector))
+                    return false;
+                Type = CbmType.D81;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool HasExtension(string SourceName, string Extension) =>
+            (SourceName != null) && SourceName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
+
+        private static bool LooksLikeDirectory(byte[] Data, int[] Counts, int Track, int Sector)
+        {
+            if (!TryOffset(Data, Counts, Track, Sector, out int Offset))
                 return false;
-            if ((Data[Bam] != DirectoryTrack) || (Data[Bam + 1] != DirectorySector))
+            if (Offset + SectorSize > Data.Length)
                 return false;
 
-            int Dir;
-            if (!TryOffset(DirectoryTrack, DirectorySector, out Dir) || (Dir + 2 > Data.Length))
+            int NextTrack = Data[Offset];
+            int NextSector = Data[Offset + 1];
+            if (NextTrack == 0)
+                return true;
+            return (NextTrack <= Counts.Length) && (NextSector < Counts[NextTrack - 1]);
+        }
+
+        private static bool LooksLikeD81Header(byte[] Data, int[] Counts, out int DirTrack, out int DirSector)
+        {
+            DirTrack = 0;
+            DirSector = 0;
+            if (!TryOffset(Data, Counts, D81DirectoryTrack, 0, out int Header))
+                return false;
+            if (Header + 32 > Data.Length)
                 return false;
 
-            return Data[Dir + 0] != 0 || Data[Dir + 1] != 0;
+            DirTrack = Data[Header];
+            DirSector = Data[Header + 1];
+            if ((DirTrack < 1) || (DirTrack > Counts.Length) || (DirSector >= Counts[DirTrack - 1]))
+                return false;
+            if (Data[Header + 2] != 0x44) // 'D' = 1581 DOS
+                return false;
+
+            if (!TryOffset(Data, Counts, D81DirectoryTrack, 1, out int Bam))
+                return false;
+            if (Bam + 4 > Data.Length)
+                return false;
+            if ((Data[Bam] != D81DirectoryTrack) || (Data[Bam + 1] != 2))
+                return false;
+
+            return true;
+        }
+
+        private static int[] BuildD64Counts()
+        {
+            var Result = new int[40];
+            for (int Track = 1; Track <= Result.Length; Track++)
+                Result[Track - 1] = (Track <= 17) ? 21 : (Track <= 24) ? 19 : (Track <= 30) ? 18 : 17;
+            return Result;
+        }
+
+        private static int[] BuildD71Counts()
+        {
+            var Result = new int[70];
+            for (int Track = 1; Track <= Result.Length; Track++)
+            {
+                int Zone = ((Track - 1) % 35) + 1;
+                Result[Track - 1] = (Zone <= 17) ? 21 : (Zone <= 24) ? 19 : (Zone <= 30) ? 18 : 17;
+            }
+            return Result;
+        }
+
+        private static int[] BuildD81Counts()
+        {
+            var Result = new int[80];
+            for (int Track = 0; Track < Result.Length; Track++)
+                Result[Track] = 40;
+            return Result;
         }
 
         public byte[] Read(string Path)
@@ -92,7 +223,7 @@ namespace NyaFsAncientFs
                     Combine(Parent, Child.Name),
                     0,
                     0,
-                    0x1A4,
+                    Child.Mode,
                     Child.Size));
             }
             return Result.ToArray();
@@ -108,8 +239,8 @@ namespace NyaFsAncientFs
 
         private void BuildTree()
         {
-            int Track = DirectoryTrack;
-            int Sector = DirectorySector;
+            int Track = DirectoryStartTrack;
+            int Sector = DirectoryStartSector;
             int Guard = 0;
 
             while ((Track != 0) && (Guard++ < 256))
@@ -140,6 +271,7 @@ namespace NyaFsAncientFs
                     {
                         Name = Sanitize(Name),
                         FileType = FileType,
+                        Mode = ((Type & 0x40) != 0) ? 0x124u : 0x1A4u,
                         FirstTrack = Data[Entry + 1],
                         FirstSector = Data[Entry + 2],
                         Blocks = (uint)(Data[Entry + 28] | (Data[Entry + 29] << 8))
@@ -160,7 +292,7 @@ namespace NyaFsAncientFs
             var Result = new List<byte>();
             int Guard = 0;
 
-            while ((Track != 0) && (Guard++ < 1024))
+            while ((Track != 0) && (Guard++ < 4096))
             {
                 int Offset;
                 if (!TryOffset(Track, Sector, out Offset) || (Offset + SectorSize > Data.Length))
@@ -181,27 +313,28 @@ namespace NyaFsAncientFs
             return Result.ToArray();
         }
 
-        private static bool TryOffset(int Track, int Sector, out int Offset)
+        private bool TryOffset(int Track, int Sector, out int Offset) =>
+            TryOffset(Data, SectorCounts, Track, Sector, out Offset);
+
+        private static bool TryOffset(byte[] Data, int[] Counts, int Track, int Sector, out int Offset)
         {
             Offset = 0;
-            if ((Track < 1) || (Track > SectorCounts.Length) ||
-                (Sector < 0) || (Sector >= SectorCounts[Track - 1]))
+            if (Counts == null)
+                return false;
+            if ((Track < 1) || (Track > Counts.Length) ||
+                (Sector < 0) || (Sector >= Counts[Track - 1]))
                 return false;
 
             int Sectors = 0;
             for (int I = 0; I < Track - 1; I++)
-                Sectors += SectorCounts[I];
+                Sectors += Counts[I];
 
-            Offset = (Sectors + Sector) * SectorSize;
+            long Position = (long)(Sectors + Sector) * SectorSize;
+            if ((Position < 0) || (Position + SectorSize > Data.Length))
+                return false;
+
+            Offset = (int)Position;
             return true;
-        }
-
-        private static int[] BuildSectorCounts()
-        {
-            var Result = new int[40];
-            for (int Track = 1; Track <= Result.Length; Track++)
-                Result[Track - 1] = (Track <= 17) ? 21 : ((Track <= 24) ? 19 : ((Track <= 30) ? 18 : 17));
-            return Result;
         }
 
         private static string DecodeName(byte[] Data, int Offset, int Length)
@@ -217,7 +350,7 @@ namespace NyaFsAncientFs
                 if ((B >= 0x41) && (B <= 0x5A))
                     Chars[I] = (char)('A' + (B - 0x41));
                 else if ((B >= 0xC1) && (B <= 0xDA))
-                    Chars[I] = (char)('a' + (B - 0xC1));
+                    Chars[I] = (char)('A' + (B - 0xC1));
                 else if ((B >= 0x20) && (B <= 0x7E))
                     Chars[I] = (char)B;
                 else

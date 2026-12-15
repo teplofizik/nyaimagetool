@@ -4,8 +4,9 @@ External plugin for legacy filesystems and wrappers. Supported formats:
 CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Macintosh File System
-(MFS, 1984), UNIX V6 (PDP-11), Disk Copy 4.2 images and StuffIt 1.x/3.x
-archives.
+(MFS, 1984), UNIX V6, RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
+ANDOS, MicroDOS and NORD (Elektronika BK-0010/0011), Disk Copy 4.2 images and
+StuffIt 1.x/3.x archives.
 
 ## TRS-80 DMK (CP/M)
 
@@ -18,16 +19,71 @@ Reads the standard 40-track, 18-sector, 256-byte TRS-80 Model 4 CP/M layout:
 DMK track headers/IDAMs are unpacked into a CP/M sector image (2 reserved
 tracks, 2 KiB blocks, 128 directory entries, skew 2).
 
-## TRS-80 DMK (TRSDOS/LDOS)
+## TRS-80 DMK (TRSDOS family / LS-DOS)
 
 ```text
 load "CHURCH DATA.dmk"
 ls /
+export out/
+
+store fresh.dmk ramfs trsdos
 ```
 
-Scans the Model III/4 directory at track 20 (falling back to track 17) using
-32-byte entries, and follows 3-sector granules from the extent list. System
-files such as `BOOT.SYS` and `DIR.SYS` are exposed like ordinary files.
+Reads TRSDOS 1.3, TRSDOS 2.3, TRSDOS 6, LDOS 5 and LS-DOS 6 disks. The
+directory cylinder comes from the boot sector (normally 17 or 20), sector 0
+holds the granule allocation table, sector 1 the hash index table and the rest
+of the cylinder the directory. TRSDOS 1.3 uses 48-byte entries with 13
+extents, 3-sector granules and 1-based sector numbers; the 2.3 family uses
+32-byte entries with four extents plus FXDE continuation entries and 5-sector
+(SD) or 6-sector (DD) granules. `BOOT.SYS`/`DIR.SYS` and TRSDOS 1.3's
+`SYS0.SYS`..`SYS14.SYS` system files are exposed like ordinary files.
+
+`store` rebuilds a fresh LS-DOS 6.3 data disk (128 entries) by default. Set
+`layout: "1.3"` in the build options, or `set ramfs trsdos.layout 1.3` before
+`store`, for a TRSDOS 1.3 data disk (80 entries, 3-sector granules);
+`layout: "newdos80"` builds a 40-cylinder, single-sided, 18-sector NEWDOS/80
+data disk (5-sector granules, 2 granules per lump, directory at lump 17, 144
+entries, PDRIVE table in cylinder 0 sector 2); `layout: "dosplus"` builds a
+40-cylinder, single-sided, 18-sector DOSPLUS 3.5 data disk (6-sector granules,
+3 per cylinder, GAT version 0x35, lockout table 0xF8, 128 entries); `layout:
+"multidos"` builds a 40-cylinder, single-sided, 10-sector MultiDOS 1.6 data
+disk (5-sector granules, 2 per cylinder, directory cylinder 17, 64 entries,
+`NoDOS/Ind` marker); `layout: "multidos210"` builds a 40-cylinder,
+single-sided, 18-sector MultiDOS 2.10 data disk (6-sector granules, 3 per
+cylinder, directory cylinder 17, 128 entries, GAT version 0xFF). Both MultiDOS
+layouts start from the real resident templates embedded in the plugin, so the
+system files (`DOS/SYS`, `Command/DOL`, `DIR/SYS`, ...) are preserved and the
+result is a full system disk, not just a data disk. The `name` and `date`
+options set the disk label; user files are added without touching the resident.
+
+The reader also decodes NEWDOS/80 (single and double density, single and
+double sided, via its PDRIVE lumps), TRSDOS 2.7DD/2.8, DOSPLUS 3.5/IV,
+MultiDOS 1.5/2.10, double-sided LDOS/LS-DOS images and LDOS/LS-DOS/DOSPLUS
+and NEWDOS/80 partitions inside HDV hard disks. TRSDOS 2.7SD and HDV writing
+are not supported.
+
+## TRS-80 HDV hard disk
+
+```text
+load "m3-ldos531.hdv"
+ls /
+
+load.sub "m4-lsdos631.hdv" "PART-1"
+ls /
+```
+
+Reads the HDV container used by xtrs, FreHD and sdltrs: a 256-byte header
+(`56 CB`, version `10`/`11`) followed by 256-byte sectors in cylinder order,
+head by head. Partitions are not listed in a table; each one starts with a
+boot sector (`00 FE`) and its GAT names the shape. The plugin finds the
+partitions, exposes each as a child (its GAT name, or `partitionN`), and maps
+it to the linear volume that LDOS sees: one side with `heads × 32` sectors per
+logical cylinder. LDOS 5, LS-DOS 6 and DOSPLUS 3 `GAT`/`HIT`/directory layouts
+are read, including head-split partitions (`heads = 1`) and partitions that
+start at a nonzero cylinder or head. NEWDOS/80 partitions are one head each;
+their PDRIVE slots give the cylinder count, granules per lump and sectors per
+granule, and the partition's boot sector gives the directory lump. Reads past a
+trimmed image return zeros. HDV images are read-only.
 
 ## Tandy CoCo Disk BASIC
 
@@ -133,6 +189,64 @@ Reads the V6 filesystem used on RX50/RD52 media: 512-byte blocks, superblock
 at block 1, 32-byte inodes from block 2, 16-byte directory entries and `ILARG`
 single-indirect block mapping. Device nodes are exposed as char/block entries.
 
+## RT-11 (PDP-11 / DVK / UKNC)
+
+```text
+load F:\NYAFS\Images\public\ancient\rt11v53.dsk
+ls /
+```
+
+Reads RT-11 volumes: 512-byte blocks, 2-block directory segments starting at
+block 6, RADIX-50 6.3 names, contiguous files and protected/read-only flags.
+Read-only.
+
+## TR-DOS (ZX Spectrum)
+
+```text
+load F:\NYAFS\Images\public\ancient\trdos-size-matters.trd
+ls /
+```
+
+Reads raw `.trd` images: 256-byte sectors, 16 sectors per track, a 128-entry
+catalogue at 0, disk information at `0x800` and contiguous track/sector data.
+Read-only.
+
+## ANDOS (BK-0010/0011)
+
+```text
+load F:\NYAFS\Images\public\ancient\andos-multi.img
+ls /
+```
+
+Reads ANDOS FAT12 volumes: 512-byte sectors, 4-sector clusters, 112-entry
+root directory, BK load address and flat numbered subdirectories. Read-only.
+
+## MicroDOS (BK-0010/0011)
+
+```text
+load F:\NYAFS\Images\public\ancient\bk-mkdos-chekit.img
+ls /
+ls PROG
+```
+
+Reads the MicroDOS block format: the catalog lives in the first blocks,
+records are 24 bytes, files are contiguous and subdirectories are flat
+numbered records. The same layout is used by NORTON and MKDOS, so those
+disks are readable too; NORD and the AO-DOS extended format are left to
+their own readers. Read-only.
+
+## NORD (BK-0010/0011)
+
+```text
+load F:\NYAFS\Images\public\ancient\nord-1.bkd
+ls DRIVERS
+ls PASCAL
+```
+
+Reads NORD 2.x/3.5 disks: MicroDOS-style catalog, NORD end-of-catalog
+markers, subdirectories and logical disks (`.F:` / `.N:`). Names are KOI8-R.
+Read-only.
+
 ## StuffIt
 
 ```text
@@ -212,3 +326,7 @@ The plugin is read-only for arbitrary images. `store` can rebuild a fresh
 standard `ibm-3740` image (77T/26S/128B, 1 KiB blocks) from a flat root tree.
 `FsType` stays `Unknown` at the core level; the loaded filesystem is identified
 by the plugin format `cpm`.
+
+## Samples
+
+- Validation disks: cpmtools test image `CPM QC.dmk` (CP/M), TRS-80/CoCo dumps (e.g. `Robert Rhythm`), ImageDisk `DISKUTIL IMPORTANT.imd`, WOZ/SCP ProDOS images, RT-11 v5.3 `rtv53_rl.dsk`, ZX Spectrum TR-DOS `.trd`, ANDOS `ANDOS.IMG`, MicroDOS/MKDOS `bk-mkdos-chekit.img`, NORTON `norton-102.bkd`, NORD 3.5 `nord-1.bkd` and NORD 2.11 `nord-bk10-v211.bkd`. Each format has its own test (`DmkCpmTests`, `CocoDosTests`, `WozTests`, `ScpTests`, `Rt11Tests`, `TrDosTests`, `AndosTests`, `MicrodosTests`, `NordTests`, ...).

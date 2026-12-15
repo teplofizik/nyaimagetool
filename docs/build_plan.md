@@ -138,7 +138,29 @@ children:
 | `mkimage <format> <schema.yaml>` | создать план (слоты) для дальнейшего редактирования командами | реализовано |
 | `build <schema.yaml> <out>` | собрать образ по схеме (декларативный путь) | реализовано |
 | `pack <schema.yaml> <bundle>` | упаковать схему и кэшированные блобы в бандл | планируется |
+| `drop <path>` | удалить элемент из загруженного плана (контейнер пересобирается без него) | реализовано |
 | `use`, `import`, `mkfs`, `dir`, `file`, `loaddir`, `set`, `store` | существующие команды редактирования плана |
+
+## Удаление элементов (`drop`)
+
+`drop <path>` помечает узел как удалённый: он остаётся в дереве плана (чтобы
+писатель мог отличить «не указан» от «удалён»), но не попадает в результат.
+Цепочка предков помечается `Dirty`, поэтому контейнер пересобирается без узла.
+
+- Поддержка объявляется самим контейнером
+  (`CompositeImagePlugin.CanDropChildren`); `inspect` показывает у контейнеров
+  `drop=yes` / `drop=no`.
+- Работает для загруженных образов (`load`); для layout-шаблонов (`mkimage`)
+  удаление запрещено — там состав задаётся самой схемой.
+- Поддерживают: FIT, legacy multi, мультитомный UBI, Allwinner WTY, TVIP, RKFW,
+  merged BMU (удаление вложенного BMU), Android vendor_boot, диск (MBR/GPT),
+  NAND и SPI-flash.
+- Для диска/флеша слот сохраняется, но зона опустошается: `0x00` для диска,
+  `0xFF` (erase) для NAND/SPI; полезные данные соседних разделов не меняются.
+- Не поддерживают: single BMU, Zyxel, SWUpdate (нужно обновлять
+  `sw-description`), Fanvil, Android boot.
+- Вложенные контейнеры пересобираются через свой плагин, поэтому `drop`
+  работает и внутри диска/флеша/другого контейнера.
 
 `store` для корня формата, поддерживающего layout, вызывает
 `CompositeImagePlugin.Build`, который различает два режима: «шаблон + замены»
@@ -254,18 +276,14 @@ options: { type: fat16, fs-size: 4M }   # размер тома FAT
 content: { dir: inputs/efi }
 ```
 
-Поддерживаются `squashfs`, `ext2/3/4`, `fat`, `ubifs`, `jffs`, `jffs2`,
-`yaffs`, `yaffs2`, `f2fs`, `erofs`, `cramfs`, `romfs`, `iso9660`, `udf`,
-`cpio`, `tar` и другие
-плагины с записью. XFS, Minix и NTFS читаются (read-only) и в `store`/`build`
-не участвуют.
-`layout validate` проверяет такие схемы; `mkimage` умеет и
+Поддерживаются `squashfs`, `ext2/3/4`, `fat`, `minix`, `hfs`, `ubifs`, `jffs2`, `yaffs2`,
+`f2fs`, `erofs`, `cramfs`, `romfs`, `iso9660`, `udf`, `cpio`, `tar` и другие
+плагины с записью. `layout validate` проверяет такие схемы; `mkimage` умеет и
 composite, и активную ноду чистой ФС, сохранение — `store ... ramfs <format>`.
 Все встроенные писатели реализуют `IFilesystemStreamBuilder` и отдают образ в
 `Stream`. Метаданные-ёмкие ФС (ext2/3/4, ubifs/ubi, f2fs, erofs, udf) пишут через
 `IRandomAccessStore` (`StreamStore`) или `ImageStore`; последовательные форматы
-(cpio, tar, romfs, cramfs, iso9660, fat, exfat, jffs, jffs2, yaffs, yaffs2) —
-сразу в поток.
+(cpio, tar, romfs, cramfs, iso9660, fat, exfat, jffs2, yaffs2) — сразу в поток.
 Если поток не поддерживает seek, писатель собирает образ во внутреннем
 `MemoryStream` и копирует его (UBI/UBIFS — тем же путём).
 
@@ -275,8 +293,7 @@ composite, и активную ноду чистой ФС, сохранение 
 
 - `size: auto` (у слотов) — натуральный размер содержимого;
 - явный `size` — регион: данные длиннее — ошибка, короче — добиваются `fill`;
-- `fill` по умолчанию `0xFF` для NAND/MTD (`ubifs`, `jffs`, `jffs2`, `yaffs`,
-  `yaffs2`) и
+- `fill` по умолчанию `0xFF` для NAND/MTD (`ubifs`, `jffs2`, `yaffs2`) и
   `0x00` для остальных; можно задать явно;
 - `fs-size` — **размер тома** внутри региона, только для форматов с
   фиксированным размером (`ext2/3/4`, `fat`, `f2fs`, MCU); `fs-size > size` —
@@ -290,12 +307,14 @@ NAND/диска; без префикса — только если `format` со
 | опция | значения |
 | --- | --- |
 | `fs-size` | размер тома (ext/fat/f2fs/MCU), не больше `size` |
-| `compression` / `squashfs.compression` | `gzip`, `lzma`, `lz4`, `zstd` |
+| `compression` / `squashfs.compression` | `gzip`, `lzma`, `lz4`, `xz`, `zstd` |
+| `squashfs.block-size` | 4K..1M, степень двойки (по умолчанию 128K) |
+| `squashfs.version` | `1`, `2`, `3`, `4` (1.x/2.x — только gzip, 3.x — gzip/lzma; 4 — текущий) |
+| `squashfs.endian` | `little`/`big` |
 | `ubifs.compression` | `none`, `lzo`, `zlib`, `zstd`; `container: ubi|raw` |
 | `fat.type` | `auto`, `fat12`, `fat16`, `fat32` |
 | `jffs2.compression` | `none`, `zlib`, `rtime`, `lzo`, `priority` |
 | `jffs2.pagesize`, `jffs2.eraseblock` | размеры (4K, 64K, ...) |
-| `jffs.pagesize`, `jffs.eraseblock` | размеры JFFS v1 (4K, 64K, ...) |
 | `udf.vat`, `udf.sparable` | bool (взаимоисключающие) |
 | `erofs.fragments`, `erofs.tail-fragments`, `erofs.shared-xattrs`, `erofs.compression-level`, `erofs.xattr-prefix` | EROFS-опции |
 | `f2fs.compression`, `f2fs.compression.cluster` | `none/lzo/lz4/zstd/lzorle`, 16K..1M |
@@ -431,6 +450,8 @@ children:
 - API плагинов: `SupportLayout`, `CreatePlan`, `Build(Blob, Plugins, ...)`;
 - `PlanPacker` (слоты, выравнивание, повторы, `0xFF`, проверка перекрытий);
 - активная нода: `use` + `GetFs/GetKernel/GetDevTree`, `MarkDirty` по ветке;
+- удаление элементов из загруженного плана (`drop`); поддержку объявляет контейнер
+  (`CanDropChildren`), вложенные контейнеры пересобираются через свой плагин;
 - `mkimage`, `build`, `layout export`, `layout validate`;
 - `content.file`, `content.dir` (каталог → ФС в памяти), `content.blob` (локальный кэш), `content.empty`;
 - `content.compression` (`gzip`, `xz`, `lzma`, `lz4`, `bzip2`, `zstd`): сжимает
@@ -461,7 +482,7 @@ children:
   UDF остаётся data-only.
 - **Потоковая запись ФС**: `IFilesystemStreamBuilder` реализован всеми встроенными
   писателями (cpio, tar, romfs, cramfs, iso9660, fat, exfat, ext2/3/4, squashfs,
-  f2fs, ubifs/ubi, erofs, jffs, jffs2, udf, yaffs, yaffs2); `store`/`build` используют
+  f2fs, ubifs/ubi, erofs, jffs2, udf, yaffs2); `store`/`build` используют
   `WriteFsTo` при seekable-потоке, иначе — внутренний `MemoryStream`.
 - **Потоковые слоты и UBI**: `PlanSlot.WriteData`/`RegionStream` пишут
   `content.dir` непосредственно в слот NAND/диска (`PlanPacker`, `DiskImageBuilder`);

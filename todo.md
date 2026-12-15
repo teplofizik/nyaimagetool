@@ -61,26 +61,110 @@ UBIFS: reader + writer.
 - LZO write (lzop container) — implemented (LZO1X-1 + Adler32).
 - Brotli, lzip (.lz), compress (.Z), 7z/LZMA2-container, zpaq, rzip — not implemented.
 - XZ write via NyaXZ is LZMA2-only: no BCJ/delta filters, full-reset chunks
-  (lower ratio than native xz). Read side (SharpCompress) handles BCJ.
-- XZ decompression now uses SharpCompress.XZStream as the primary path; the small
-  managed LZMA2 decoder is retained as fallback (it does not maintain history
-  across interleaved uncompressed chunks 0x01/0x02 or all reset states). A proper
-  stateful LZMA2 decoder remains a separate task.
-- Keenetic/ZNBG writer: preserve the source SquashFS compression/block size
-  (xz, 512 KiB in the tested 2.04 image) and any FS metadata when rebuilding a
-  dirty rootfs. NyaFs currently rebuilds with defaults, which can exceed the
-  fixed rootfs slot and makes `store` reject the image. Until this is done,
-  read-only/passthrough is the supported mode for Keenetic images.
+  (lower ratio than native xz). Read side handles LZMA2, BCJ, Delta and verifies
+  CRC32/CRC64/SHA-256.
+- XZ decompression: NyaXZ uses its own stateful LZMA2/XZ decoder (no SharpCompress)
+  — multi-block, LZMA2 continuation and uncompressed chunks, BCJ/Delta filters,
+  verified CRC32/CRC64/SHA-256. Concatenated `.xz` streams after the first one are
+  ignored.
+- NyaFs no longer references SharpCompress: SquashFS/CramFS zlib uses SharpZipLib
+  (already required for BZip2/ZIP) and SquashFS xz uses NyaXZ.
+- Keenetic/ZNBG writer: SquashFS compression and block size from the source image
+  are preserved in NyaFs 1.4.6+ (xz + 512 KiB in the tested 2.04 image), so a
+  dirty rootfs can be rebuilt in place. TLV.NDM signatures are still not verified
+  (read-only).
+
+### Archives (deferred, not needed now)
+`archive` supports ZIP and TAR (including compressed TAR). 7z and RAR are not
+implemented; no current need.
+
+- 7z read-only: SharpCompress (MIT) covers solid blocks, encoded headers,
+  BCJ/BCJ2 filters and AES. Low/medium effort; ~0.5-1 day for a basic plugin.
+- RAR read-only: SharpCompress covers RAR4/RAR5 basics, but solid/encrypted
+  headers, multi-volume and recovery records vary by archive; ~1-2 days basic,
+  more for robust coverage.
+- Integration: `SevenZipArchivePlugin` (`.7z`) and `RarArchivePlugin` (`.rar`)
+  plus `GetArchives`/help/tests; the `archive` command needs no changes for
+  single-file archives.
+- Blockers/decisions before implementation:
+  - `ArchivePlugin.Open(byte[])` is single-file; multi-volume `.7z.001` /
+    `.partN.rar` needs a source abstraction or explicit rejection.
+  - no password support in `archive`; add `set archive.password` or an optional
+    argument (needed for encrypted 7z headers before `list`).
+  - SFX `.exe` and exotic filters are separate edge cases.
+- Do not implement writing: RAR is proprietary; 7z write is unnecessary.
+- Tests when done: plain/solid 7z, RAR4, RAR5, broken archive.
 
 ### Composite / vendor images
 OpenWRT.
 D-Link SHRS (DIR-3040): private decryptor done (`NyaFsDLinkEncrypted`, SHRS/AES-128-CBC, SHA-512 checks; key not public). Remaining: signature verification, safe re-encrypt/re-sign (dlink-decrypt has an encrypt mode but signatures are fake), and corpus samples.
-D-Link: reader for WRGG/HDR0/cr6b/uImage done. Remaining: WRGG/HDR0 payload decryption (keys), RU signature verification/regeneration (MD5 + salts), and write support for uImage+rootfs images.
+D-Link: reader for WRGG/WRGN/HDR0/cr6b/uImage done (WRGG + WRGN expose their embedded squashfs 2.x rootfs; cr6b rootfs offsets 0x05000000/0x06000000/0x0a000000/0x0c000000 covered). `DLK6` section container is also done (`image.dlink-dlk`: DIR-140L/506L/510L/640L, early DWR-921; rootfs/web/app SquashFS sections, kernel section stays vendor-compressed). Remaining: HDR0 payload decryption (keys), the `BDCO` body codec (DI-1750/DI-2630/DI-3660; container header is parsed by `image.bdco`, the payload is exposed verbatim — LZSS/LZJB/LZNT1/LZ4/LZF/FastLZ/LZO1X/deflate/LZMA/bzip2 all rejected, see `Plugins/NyaFsDLink/SURVEY.md`), RU signature verification/regeneration (MD5 + salts), and write support for uImage+rootfs images. `encrpted_img` (DIR-X) and `encimg` (DIR-822/842/850L, DAP-1665/2610, DIR-2610) from `devttys0/delink` are implemented (`image.dlink-encrpted`/`image.dlink-encimg`, round-trip tested, no vendor samples yet). Still unimplemented: `MH01`/`R95` cameras, TLV, DAP-1610 — until real samples show up.
 Keenetic: legacy ZNBG reader/writer done; `TLV.NDM` reader (marker, 0x20000 block,
 tags 1/0x12/17, kernel/tlv/rootfs) implemented from the SDK `unpack.sh` and
 validated on real KN-1010 3.09/4.03/5.02, KN-1811 5.02, KN-3710/KN-2310/KN-2110 5.02. Signature (`ndmfw`)
 is not verified; TLV images are read-only. Remaining: test other models/platforms
 and long-term signature handling.
+
+### Fujifilm `FPUPDATE.DAT` (research, deferred)
+Read-only segment layout + extract; no current need.
+
+- Public `fujihack` has no DAT parser; `fffw/ffun` (split/decompress/rebuild DAT,
+  ELF conversion, Linux subsystem) is unpublished.
+- Known from the wiki: header = `type` (model-code size), `code[]`, `version1/2`,
+  `checksum`, `device_type`; payload is bitwise NOT (`~`); checksum is a simple
+  byte sum. `type`/model determines the header layout.
+- `ffun` notes: DAT is split into segments, compressed segments are decompressed,
+  Linux can be extracted; ELF includes ARM only (RL78/IBIS, DSP, video codecs,
+  AI are separate cores/subsystems).
+- First step: recognize header + bit-flip, expose segments as Unknown children
+  with `role`/`arch`/`load address`/`compression`/`checksum` metadata and
+  `archive`-like extract; nested Linux/SquashFS then loads through normal
+  recursion. Writer only after the segment table and compressor are understood.
+- Needs samples, segment table/compressor details, model/header-size table.
+- Do not add Fuji-specific logic to the core; if this is implemented, the generic
+  gap is per-child metadata (`ContainedImage.Options`) and a string architecture
+  (RL78/IBIS are not in `CPU`).
+- License: `fujihack` is GPL-3.0, `fffw` is separate; use findings/specs, do not
+  copy code into the MIT core.
+
+### Ewon Flexy `ewonfwr.edf` / `.edfs` (research, deferred)
+Read-only decrypt + nested SquashFS; no current need.
+
+- 2019 PTP article (firmware 13.x, old `.edf`): plaintext header, encrypted blob
+  starts at `0x140`; Blowfish with a hardcoded key in the Ewon binary, IV in the
+  firmware header; CRC32 of the encrypted blob at `0xB0`; a second `CRC16x2` at
+  `0xA8` was not reproduced. Decrypted payload is SquashFS (`/opt/ewon`).
+- NAND dump is ordinary UBI + rootfs + Ewon SquashFS, already covered by the
+  UBI/UBIFS/SquashFS plugins.
+- Firmware 15.0+ uses a new `.EDFS` secure image; the article and offsets above
+  only cover the old `.edf`. Ewon support pages now offer `.edf` for <15.0 and
+  `.edfs` for >=15.0.
+- Link availability: the article's old `websupport.ewon.biz` download links are
+  dead/TLS-broken; current firmware is behind the HMS/Ewon support product pages
+  (no direct public sample). The article contains only header screenshots, no
+  sample file, key, parser, or CRC16x2 implementation.
+- First step: header parse + list; decrypt only when a key/sample is available.
+  Key via KeyStore/plugin keys, IV from the header. Writer blocked by the unknown
+  CRC16x2; unchanged images can be passthrough.
+- This fits the existing encrypted-composite pattern (TP-Link/D-Link/DJI);
+  core changes are not required.
+
+### UEFI firmware FV/FFS (research, deferred)
+Read-only firmware-volume extraction; not the same as disk boot.
+
+- UEFI firmware image (SPI/BIOS `.bin`/`.fd`/`.cap`): Firmware Volumes (FV) ->
+  FFS files -> sections, GUIDed sections, PE32 modules, Tiano/LZMA compression,
+  NVRAM/VSS, capsule updates. Disk ESP is separate: it is just FAT + PE/COFF
+  `.efi` files.
+- `yeggor/uefi_retool` (MIT, archived): Python `uefi-firmware-parser` + IDA,
+  extracts executable images and firmware components; read-only, no writer.
+- Read-only FV/FFS parser is feasible (public spec, `uefi-firmware-parser` as an
+  oracle); writer is hard (FV/FFS checksums, alignment, compression, signatures,
+  capsules) and usually unnecessary.
+- First step: list/extract FV/FFS modules as opaque/PE children, preserve raw
+  layout; no core changes beyond generic PE metadata.
+- Samples: vendor BIOS updates, `uefi-firmware-parser` test corpus, coreboot/
+  EDK2 builds. Do not conflate with ESP/GPT/MBR work.
 
 ### Bootloader mkimage images (deferred, samples needed)
 Not implemented yet (only enum names exist in `ImageType`/`FitHelper`):
@@ -113,6 +197,10 @@ Root node mode!..
 - ISO9660: сохранять загрузочный сектор / El Torito boot image как отдельный
   элемент образа, а не терять при `load`/`store`.
 - Зависит от общего хранения произвольных (свободных) типов элементов образа.
+- Disk boot / ESP: GPT/MBR + FAT already work; `.efi` is just PE/COFF. Remaining:
+  PE metadata (machine/subsystem/sections) for reporting and preserving the
+  El Torito/hybrid EFI boot image; writer is a normal FAT file replacement.
+  This is separate from UEFI firmware FV/FFS parsing.
 
 ## Composite Images
 Android boot image: v0-4 reader/writer (v4 boot signature preserved)
@@ -207,6 +295,7 @@ Open source/spec exists, read-only feasible (high effort unless noted):
 - Atari DOS 2.x (`.atr`): done (dev, external `NyaFsAncientFs` plugin) - ATR header, sector 360 directory, contiguous files; real DOS 2.5 images validated; fresh 720x128 repack writer.
 - Apple ProDOS 8 (`.po`): done (dev, external `NyaFsAncientFs` plugin) - volume/directory blocks, seedling/sapling/tree, subdirs; real AppleWorks images validated; fresh 140K flat-root repack writer.
 - AXFS: compressed XIP read-only; project is dead; low priority.
+- SquashFS 1.x/2.x/3.x and the LZMA `qshs`/`shsq` variants (DD-WRT/BCM47xx), plus big-endian 4.0 (`sqsh`): only 4.0 little-endian is read today. Real DD-WRT WR1043ND sample (3.1 BE, magic `qshs`) is available; a separate read-only 3.x reader is feasible but sizeable. Deferred.
 - MnemoFS (NuttX): NAND log FS, paper/source; no samples.
 - STORfs: MCU log FS, open source; no samples.
 - Reliance Edge: commercial, source under license, no public on-disk spec.
@@ -216,3 +305,217 @@ Vendor/closed, no public on-disk spec (skip unless a sample/NDA appears):
 - Cypress FFS (source gated), EFTS (QNX), EdgeFS (Tuxera), TargetFFS-NAND,
   SafeFLASH (HCC), emFile (SEGGER), rl-flashfs (Keil), TrueFFS/NTFL (DiskOnChip).
 - MNFS: research FS (mobile multimedia NAND, 2006), paper only.
+## BANG catalog backlog (binaryanalysis-ng)
+
+Reference: https://github.com/armijnhemel/binaryanalysis-ng
+Parser tree: `src/bang/parsers/<category>/<format>/` (995 parsers; categories:
+archivers, filesystem, firmware, executable, image, media, system, ...).
+Each parser has `signatures`/`extensions`; many formats have a Kaitai `.ksy`
+spec and test data under `test/testdata/unpackers/`.
+Device/format notes: `doc/firmware-test-notes.md`.
+
+License note: BANG is GPL-3.0. Reading the code/spec for understanding is fine,
+but do not copy code into this project; implement independently from the on-disk
+format facts (magics, offsets, checksums).
+
+Use this list as a roadmap; formats are only added when there is a real sample
+or a concrete device target. Priorities are ordered by sample availability and
+expected payoff.
+
+### Priority A - sample/spec already available
+
+- [x] TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`, read-only): DONE in public `NyaFsTpLinkMinifs` (v1/v2/v3); magic
+  `MINIFS\0...`; versions 1/2/3. Our Archer C6 v4 sample is v3
+  (`test/tplink/c6-firmware1.bin` @0x157000, or `chunk2_minifs.bin`):
+  `version=3`, `num_files=362`, `largest_file=395008`, `name_table=5116`.
+  BANG spec: `filesystem/tplink_minifs/tplink_minifs.ksy`; reference samples:
+  RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808; paper arXiv:2407.05064.
+  LZMA blobs may contain several files (v3), paths/hashes in v2.
+- [x] SEAMA container (`image.seama`) - DONE in public `NyaFsDLink` (multi-record, DIR-600 revB LZMA image); magic `5E A3 A4 17`; image + metadata;
+  common on Netgear/D-Link NAND. Reference sample: DIR-600 revC1 firmware.
+- [x] D-Link FPKG (`image.dlink-fpkg`) - DONE in public `NyaFsDLink` (DFL-TEST test.pkg); magic `FPKG`; files with names in the
+  header. Complements existing wrgg/HDR0/cr6b support.
+- [x] bFLT (uClinux executable, detection/extraction): DONE in public `NyaFsBflt`
+  (`image.bflt`); magic `bFLT`; version 1-4, plain and gzip (flag 0x4),
+  gzdata/XIP detected but not decoded; exposes text/data/relocations.
+  Validated on Foscam FI8908W plain + gzip v4 executables.
+- [x] CBFS (coreboot filesystem, read-only): DONE in public `NyaFsCbfs`
+  (`fs.cbfs`); components `LARCHIVE` + master header `ORBC`; deleted/free-space
+  entries (type 0xFFFFFFFF) skipped; component paths become directories.
+  Validated on libreboot 20241206 x200_4mb SeaBIOS ROM (4 MiB, 26 components).
+- [ ] YAFFS2 (NAND filesystem, read-only): no fixed magic; chunk headers
+  `03 00 00 00 01 00 00 00 FF FF` (and variants). BANG has 38 test files.
+- [x] AVB/vbmeta (`image.avb`): DONE in public `NyaFsAvb`; magic `AVB0`;
+  header + hash/signature/public key, property/hash/hashtree/cmdline/chain
+  descriptors; read-only metadata. Validated on a real Android 11 vbmeta.img.
+- [x] Android OTA payload (`image.android-update`): DONE in public
+  `NyaFsAndroid` as `image.android-ota`; magic `CrAU`; protobuf manifest,
+  full-payload extraction and SHA-256 verification; delta operations needing
+  the source are reported only. Validated on official AOSP sample payloads.
+- [x] Android imgdata (`image.android-imgdata`): DONE in public `NyaFsAndroid`;
+  magic `IMGDATA!`; header + 40-byte entries, RLE splash images exposed as
+  PNG children; read-only. Validated on the Nexus 5 hhz20h imgdata partition.
+
+### Image metadata (new plugin, read-only)
+
+- [x] `image.image-info` (aliases `imageinfo`, `img-info`, `photo`, `exif`):
+  DONE in public `NyaFsImageInfo`; header-only metadata for JPEG/PNG/GIF/BMP/
+  TIFF/WebP/HEIF/AVIF; dimensions, color/compression, frames, EXIF (camera,
+  orientation, exposure, GPS), ICC/XMP/text presence; no pixel decoding.
+  Validated with small JPEG/GIF/PNG/BMP/TIFF/WebP/AVIF fixtures.
+
+### Priority B - common vendor/SoC containers (sample needed)
+
+- [x] Spreadtrum PAC (`.pac`) - DONE in public `NyaFsAndroid` (`image.spd-pac`): 0x84C header (packer/product/firmware
+  versions, `FA FF FA FF` @0x844, entry count/offset), 0xA14 entries with UTF-16 id/name/version, size, flags, absolute
+  data offset, load addresses; entries exposed as lazy children, truncated PACs still parse. Validated on a real
+  `IQ436_SW_20140315_SW10_FLY.pac` (SC7710G, 21 entries) and a synthetic two-entry fixture; read-only.
+- [x] MediaTek LK image (`image.mtk`): DONE in public `NyaFsAndroid`; magic
+  `0x58881688`; 512-byte LK header (name/load address/mode) + payload,
+  exposed as `lk.bin`; read-only. Synthetic header/payload tests.
+- [x] Nokia/FIH NB0 (`.nb0`) - DONE in public `NyaFsAndroid` (`image.nb0`): u32 entry count + 64-byte entries
+  (lo/hi offset+size, name[48]); no magic, selected by `.nb0` extension and validated by the last-entry-ends-at-EOF rule.
+  Partitions exposed as lazy children. Spec: nb0-unpack `ksy/nb0.ksy` (CC0). Real header validated by range
+  reading the 2 GB Nokia PLE-3320 ZIP: 47 contiguous entries ending exactly at 4 817 871 623 bytes (3 KB table
+  kept as a fixture). Read-only.
+- [x] Samsung/Android DHTB - DONE in public `NyaFsAndroid` (`image.dhtb`): 512-byte header (`DHTB`+v1, SHA-256 @8,
+  payload size LE @0x30) + `ANDROID!` boot image at 0x200; SHA-256 verified, vendor trailer preserved/reported,
+  payload exposed as `boot`. Validated on a real SM-T280 boot.img (14,065,684-byte payload, 660-byte trailer) and a
+  synthetic fixture; read-only.
+- [x] Qualcomm QCDT (`image.qcdt`): DONE in public `NyaFsAndroid`; magic
+  `QCDT`; v1/v2/v3 tables, each entry exposes its FDT as `dtb0`/`dtb1`/...;
+  platform/variant/subtype/SOC revision/PMIC metadata; read-only. Validated
+  on a v1 synthetic sample built from a real DTB.
+- [x] Rockchip RKBoot (`MiniLoaderAll`) - DONE in public `NyaFsRockchip` (`image.rkboot`): packed 0x66 header (`BOOT`/`LDR `,
+  version/merge/date/chip, 471/472/loader entry groups, sign/rc4), 0x39 entries with UCS2 names, trailing rkdeveloptool
+  CRC32 (poly 0x04C10DB7). Entries exposed as lazy children. Validated on a real RK3188 loader from the yk976 firmware
+  (4 entries, CRC ok) and on the RKFW-embedded `MiniLoaderAll.bin`; RKFW plugin priority raised to 120 so the RKAF image is
+  not mistaken for a raw flash dump. Read-only.
+- [x] D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`): DONE in
+  public `NyaFsAndroid`; `DIR600M` header + 28 LZMA-alone streams exposed as
+  `stream00.bin`…`stream27.bin`; read-only. Real v3.08 image validated.
+- [x] D-Link DWR-953/DWR-956/DIR-400 release image (`image.dlink-rtl`): DONE
+  in public `NyaFsAndroid`; LZMA kernel + raw SquashFS rootfs (`hsqs`/`sqsh`),
+  exposes `kernel.bin` and `rootfs`; `DetectBeforeCompression` keeps the
+  trailing rootfs. Real DWR-956, DWR-953 and DIR-400 samples validated;
+  read-only.
+- [x] D-Link DWR-921 release image (`image.dlink-dwr921`): DONE in public
+  `NyaFsAndroid`; uImage kernel + raw SquashFS rootfs, exposes `kernel` and
+  `rootfs`; read-only. Real 4.0.2 sample validated.
+- [x] Android/Qualcomm/LG bootloader (`BOOTLDR!`): DONE in public
+  `NyaFsAndroid` as `image.bootldr`; header + 68-byte image table, exposes
+  `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; nested `imgdata` and `tz`/`rpm`
+  detection works. Validated on the Nexus 5 hhz20h bootloader.
+- [ ] Huawei boot image: magic `3C D6 1A CE`.
+- [x] Samsung TEEGRIS TZAR - DONE in public `NyaFsTeegris` (`fs.tzar`): 16-byte header (`7F A5 54 41` magic,
+  flags, total size, file count) + `i32 name_len, i32 data_len, name+NUL, data` records; paths split into
+  directories, files read-only. Header guess confirmed on a real `startup.tzar` from a Samsung Exynos9820 kernel
+  tree (27 TEE libs/TAs, 5 044 890 B); export verified by SHA-256. Tests `TzarTests.cs`; read-only.
+  Still open: `.fls` (Samsung legacy flash file) needs a sample.
+- [x] BDL firmware package (`ibdl`) - DONE in public `NyaFsBdl` (`image.bdl`): 2345-byte header, `ipkg` packages,
+  276-byte entries with package-relative offsets, files exposed as lazy children. Spec: `theubusu/unixtract`
+  `src/formats/bdl`; synthetic fixtures only. Read-only.
+- [x] Sercomm router firmware - DONE in public `NyaFsSercomm` (`image.sercomm`): 0xA0 header (type1/type2), derived AES-256-CBC
+  key (MD5 chains + Sercomm hexdigest quirk + permutation table), gzip stage-2 records exposed as blocks. Validated by a
+  Type 1 round-trip test; vendor image (Speedport W724V Type C / Entry 2 / Neo) still to be fetched for field validation. Read-only.
+- [x] Luxul LXL firmware - DONE in public `NyaFsLuxul` (`image.lxl`): `LXL#` header v0-v3 (flags/board/release,
+  blobs offset+len), payload exposed as `image`, `D#` certificate/signature blobs as children. Spec: OpenWrt
+  `firmware-utils/src/lxlfw.c`; validated with synthetic v1/v3 fixtures. Read-only.
+- [x] PX4 firmware - DONE in public `NyaFsPx4` (`image.px4`): `.px4` is a JSON manifest (`magic` `PX4FWv2`, board/version/git
+  fields, `image`/`parameter_xml`/`airframe_xml` as base64+zlib), decoded fields exposed as `image`, `parameters.xml`,
+  `airframe.xml`. Validated on `modalai_voxl2-io_default.px4` (PX4-Autopilot v1.18.0); read-only.
+
+### Priority C - camera/IoT vendor formats (sample needed)
+
+- [x] Reolink/Swann PAK - DONE in public `NyaFsPak` (`image.pak`): magic `13 59 72 32`
+  (`0x32725913`), 32/64-bit header (magic, CRC32, type), then `name[32] version[24] start len`
+  sections and 76-byte MTD parts; section count derived from the first section start.
+  Sections exposed as lazy children (BCL1/uImage/SquashFS detected normally); CRC verified on
+  the full image. Validated on Reolink D400 136_20121001 (5 068 155 B, 11 sections, CRC ok,
+  rootfs 253 entries + Linux 4.1.0 kernel). Spec: `pakler` 0.2.0 (MIT). Read-only.
+- [x] Anjvision/Anjoy - DONE in public `NyaFsAnjoy` (`image.anjoy`): `ANJOY888` +
+  checksum + total size; info block (version 3, kernel offset/size, kernel CRC32,
+  board model), uImage kernel + SquashFS rootfs. Real FCA30/MC300/MC500L samples;
+  kernel CRC32 verified, outer checksum algorithm still unknown. `AnjoyTests.cs`.
+- [x] INSTAR BNEG - DONE in public `NyaFsInstar` (`image.bneg`): 20-byte header
+  (`BNEG`, major/minor 1.1, kernel/rootfs lengths), children `kernel`/`rootfs`.
+  Real IN-2905 v2 sample: kernel = ZIP with `linux.bin` (bFLT), rootfs = big-endian
+  ROMFS (115 entries). Spec: binaryanalysis-ng `instar_bneg.ksy` (MIT); tests
+  `BnegTests.cs`; read-only. Newer `update.pkg` is also done: `archive.instar-pkg`
+  restores permuted `PK\x03\x07`/`PK\x01\x08`/`PK\x05\x09` signatures, drops the 128-byte
+  trailer and reuses the ZIP reader (real IN-8015 sample, 368 files, `InstarPkgTests`).
+- [ ] Milbeaut (Fujitsu): magic `MILBEAUT`.
+- [ ] Sunplus burn file: magic `SUNP BURN FILE\0\0`.
+- [ ] Zcomax: magic `firm` (`66 69 72 6D`).
+- [ ] GDFW: magic `GDFW`.
+- [ ] LOD: magic `#$mode=flsh_spi32m`.
+- [ ] AH00 / AIH0: magic `AH00` / `AIH0`.
+- [ ] Ambarella container: magic `90 EB 24 A3` @0x818 (we already have
+  Amba ROMFS and private Z-CAM/FiMi variants; this is the generic container).
+- [ ] Linux x86 bzImage: `HdrS` @514 (if not already covered by the kernel
+  readers).
+
+### Filesystem backlog additions
+
+- [ ] PFS (`PFS/0.9\0`, plus 40-byte entry variant).
+- [x] Parrot PLF - DONE in public `NyaFsParrot` (`fs.plf`): `PLF!` header 56,
+  20-byte entries, 0x09 filesystem elements (dirs/files/symlinks, gzip payloads),
+  partitions exposed as `part_*`. Real Bebop 2 4.7.1 sample (1313 entries, 388
+  symlinks); spec `InfectedPacket/vulture`; tests `PlfTests`.
+- [ ] WDK 2.0 (`WDK 2.0\0` @18; LZMA inodes).
+- [ ] D-Link ROMFS (`ROMFS v9` @16).
+- [ ] DTO (`D7 B7 AB 1E`).
+- [ ] SquashFS 1.x/2.x/3.x + LZMA `qshs`/`shsq` + BE `sqsh` (already tracked
+  above; DD-WRT WR1043ND sample available).
+
+### Archive/compressor coverage
+
+We have: gzip, bzip2, xz, lzma, lzo, lz4, zstd, tar, zip, cpio.
+Missing (BANG has parsers):
+- [ ] 7z (general archive, not only the DJI nested case).
+- [ ] cab, wim, xar, mozilla_mar, rpm, ar.
+- [ ] lzip, lrzip, snappy, stone, zchunk, compress (.Z), lz4legacy.
+- [ ] respack, ds_store, appledouble, android_backup.
+Add on demand; several are easy magic+index parsers.
+
+### Executable formats
+
+- [ ] bFLT (priority A above).
+- [ ] BTF, NAPP header, PEF, SWF, WebAssembly, xo65.
+- [ ] DEX/VDEX (Android) and Java class files.
+- [ ] LLVM IR wrapper.
+
+### Other BANG categories
+
+Images/media/fonts/documents/browser/system files are out of scope for firmware
+containers unless a concrete device needs them.
+
+### Useful BANG sample sources
+
+- `test/testdata/unpackers/` (yaffs2, xar, lzip, snappy, srec, ihex, simg,
+  squashfs, jffs2, ...).
+- `doc/firmware-test-notes.md` (router/camera firmware -> formats, including
+  SEAMA/D-Link, bFLT/Foscam, Amba/ROMFS, MemFS).
+- MiniFS samples: RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808.
+
+## Old phones
+
+- [x] Sony Ericsson BABE (`.mbn`/`.fbn`) - DONE in public `NyaFsSonyEricsson` (`image.babe`):
+  header `BA BE`/`0xBEBA`, version 2-4, block table with load addresses; K750 samples
+  (285/81/4 blocks), spec `farid1991/seftool` (GPL-2.0). Tests `BabeTests`.
+  semcfs inside `.fbn` is not parsed yet (FAR PhoneFS = OBEX; SEFStool/main2raw closed).
+
+## 2026-12-14: ext4 - remaining after 1.26.1 (practical value)
+
+Done in 1.26: mke2fs default profile (flex_bg, sparse_super, resize_inode, orphan_file, dir_nlink/large_file/huge_file, signed hash) and htree dir_index (dx_root/dx_node/leaves, HALF_MD4, <=2 levels, read+write).
+
+- [ ] **Verify metadata_csum in the reader** (value: medium) - checksums are parsed but not checked; `ExtChecksum` already exists, so inode/bitmap/extent/dir/xattr/GDT/sb mismatches can be flagged. Useful for diagnosing damaged images; no writer impact.
+- [ ] **File holes / unwritten extents (sparse)** (value: medium, large effort) - the universal model stores dense `byte[]`: the reader returns zeros for holes and the writer writes dense data, so real rootfs images with sparse files grow on rebuild. Needs sparse regions in `FilesystemItem`/plans plus ext4/XFS (and other FS) support - a separate cross-format stage.
+- [ ] **ea_inode** (value: low-medium) - xattrs larger than one external block (rare big/many attributes); normal `security.selinux`/`user.*` already fit.
+- [ ] **Random `s_hash_seed`, write TEA/legacy hashes** (value: low) - seed 0 and HALF_MD4 are valid and pass e2fsck/mount; only differs from mke2fs output.
+- [ ] **large_dir / 3-level htree (>1.5M names)** (value: low) - unrealistic on <2 GiB images; currently rejected cleanly.
+- [ ] **lost+found and 4-8 MiB journal like mke2fs** (value: cosmetic) - e2fsck/mount do not require them; only byte similarity to mkfs.
+- [ ] **64-bit high halves** (value: low) - >16 TiB volumes; the streaming writer already handles >=2 GiB with high=0.
+- [ ] **bigalloc, fscrypt, fsverity, casefold, project quotas** (value: low) - rare corporate/encrypted images; fscrypt also needs keys. Only if a real sample appears.
+
+Priority if revisited: metadata_csum verification -> sparse/unwritten (separate plan) -> ea_inode; the rest as samples appear.

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>1.0.0</Version>
+    <Version>1.4.0</Version>
   </PropertyGroup>
 
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
@@ -16,7 +16,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NyaFs" Version="1.4.3" />
+    <PackageReference Include="NyaFs" Version="1.27.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\multidos16.raw.gz" LogicalName="NyaFsAncientFs.multidos16.raw.gz" />
+    <EmbeddedResource Include="Resources\multidos210.raw.gz" LogicalName="NyaFsAncientFs.multidos210.raw.gz" />
   </ItemGroup>
 
 </Project>

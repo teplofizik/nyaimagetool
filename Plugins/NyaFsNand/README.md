@@ -18,7 +18,13 @@ Candidates for `(page, oob)` are scored by data that validates itself:
 - UBIFS index/data nodes with a valid CRC;
 - well-known magics (`ANDROID!`, SquashFS, uImage, FIT, ...);
 - how "spare-like" the trailing bytes of every used page look (a real OOB area is
-  dominated by `0x00`/`0xFF`, a wrongly guessed one contains file data).
+  dominated by `0x00`/`0xFF`, a wrongly guessed one contains file data);
+- the dominant spare-area convention: `all-ff`, `ecc-only` (Linux MTD large-page:
+  first 40 spare bytes erased, last 24 = 8×3 Hamming), `yaffs2` (`FF 55` + 16 bytes
+  of packed tags), `small-page` (≤16 bytes, byte 5 = bad-block marker) or `mixed`;
+- for large-page dumps, an exact check of the Linux MTD soft-Hamming ECC over the
+  sampled pages — a match is the strongest geometry signal. `nandinfo` prints the
+  detected class and the Hamming result (`valid/checked`).
 
 The eraseblock size is inferred from the distance between UBI erase-counter
 headers (or defaults to 128 KiB, validated against the file length).
@@ -111,3 +117,7 @@ Writing raw (OOB/ECC) dumps back is intentionally not supported: the vendor ECC
   Amlogic Meson NAND driver), `nandinfo` reports the count as unknown instead of
   guessing.
 - YAFFS1/YAFFS2 need the spare area for their tags; it is not reconstructed here.
+
+## Samples
+
+- Raw NAND dumps with OOB/ECC from vendor devices (geometry notes in `AGENTS.md`); tests are synthetic: `NyaFsTests/NandTests.cs`, `NandPlanTests.cs`.

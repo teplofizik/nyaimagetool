@@ -11,7 +11,7 @@ namespace NyaFsTests
         [Fact]
         public void Sign_Matches_Mkimage_And_Verifies()
         {
-            var Dir = Environment.GetEnvironmentVariable("NYAIMAGETOOL_FIT_FIXTURE") ?? @"F:\TEMP\fitsign";
+            var Dir = Environment.GetEnvironmentVariable("NYAIMAGETOOL_FIT_FIXTURE") ?? TestCorpus.Sample("fitsign");
             var Fit = Path.Combine(Dir, "test.fit");
             var Key = Path.Combine(Dir, "keys", "test.key");
             var Cert = Path.Combine(Dir, "keys", "test.crt");

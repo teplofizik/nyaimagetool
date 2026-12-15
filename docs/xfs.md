@@ -1,38 +1,149 @@
-# XFS (read-only)
+# XFS
 
-`NyaFs` reads XFS v4 and v5 images. Writing is not supported.
+XFS v5 volumes are read and written (`fs.xfs`, alias `xfs`). The writer builds
+a fresh "first clean snapshot"; it does not edit an existing filesystem.
 
-## Commands
+## Reading
 
-```text
-load disk.img
-export out/
+The reader supports v4 and v5, both byte orders, 4 KiB blocks, extents and
+btree data forks, shortform/block/leaf/node directories, symlinks (including
+v5 remote `XSLM` blocks), device nodes (v5 `(major << 18) | minor` encoding),
+shortform/leaf/leafn/node extended attributes with remote value blocks, and
+inobt records with sparse inode chunks (`ir_holemask`). Hardlinks are exposed
+as separate entries.
+
+## Writing
+
+The writer emits a **v5 (CRC) filesystem** with this fixed feature set:
+
+```
+crc=1, finobt=0, rmapbt=0, reflink=0, inobtcount=0, bigtime=0,
+sparse=0, nrext64=0
 ```
 
-The reader is used automatically when `XFSB` is detected. It is also available
-inside disk images and other containers.
+With `xfs.sparse true` the writer sets `SPINODES`
+(`features_incompat = 0x3`), `versionnum = 0xB4B5`, `inoalignmt = 8` and
+`spino_align = 4`, and keeps dense 64-inode chunks (`ir_holemask = 0`), as
+mkfs does. Default output (sparse off) is unchanged.
 
-## Reader support
+Geometry: 4096-byte blocks, 512-byte sectors, 512-byte inodes, exactly **two
+allocation groups**, `agblocks >= 4096` (16 MiB), an internal **4 MiB log**
+(1024 blocks) at AG1 block 4, and 4-block AGFLs. The image size is taken from
+`Fs.FsSize` (`fs-size`) or grows from 32 MiB with the content.
 
-- v4 and v5 superblocks (`XFSB`), 512-byte sectors, 512..65536-byte blocks;
-- inode v1/v2/v3, `NREXT64` extent counters, data forks: local, extents, btree;
-- AG-encoded fsblock numbers (`agno << agblklog | agbno`);
-- shortform directories, single-block directories and data/leaf/node directories;
-- files, directories, symlinks (inline and remote), FIFOs and devices;
-- sparse files (holes read as zeros) and unwritten extents;
-- `users`/`groups`/mode/size.
+Layout follows mkfs:
 
-## Limitations
+- block 0 of each AG holds the superblock, AGF, AGI and AGFL (sectors 0-3);
+- AG0 roots: bnobt block 1, cntbt block 2, inobt block 3; AGFL 4-7; the first
+  64-inode chunk at block 8 (`rootino 64`, `rbmino 65`, `rsumino 66`);
+- AG1: same headers/btrees, log at block 4, AGFL after the log, free space
+  after that;
+- all free-space btrees and the inode btree are single-leaf trees; additional
+  inode chunks are taken from AG0's free extent, and all AGF/AGI/sb counters
+  (`fdblocks`, `icount`, `ifree`, `longest`, ...) are kept exact;
+- every metadata buffer gets a CRC32C (superblock, AG headers, btree blocks,
+  inodes, directory blocks, remote-symlink blocks), and the log gets mkfs's
+  initial clean-unmount record. A fully zeroed log can make the kernel choose
+  the "totally zeroed log" recovery path and hang on unmount after a large
+  checkpoint, so the record is written explicitly.
 
-- read-only: `store`/`build` with `format: xfs` are not available;
-- xattrs/attr fork are not exposed;
-- v5 metadata CRCs are not verified;
-- project ids and timestamps are not exposed by the reader interface.
+Supported entries:
+
+- **files**: hardlinks share one inode and directory entries (`di_nlink`);
+  inline extent lists while they fit the data fork, otherwise a
+  level-1 `BMA3` bmbt leaf (up to ~5020 extents); files may span both AGs,
+  empty files are allowed;
+- **directories**: shortform while they fit the 336-byte data fork, a single
+  `XDB3` block, `XDD3` data blocks with a leaf1 block, or the `XEBE` node /
+  leafn / free (`XDF3`) tree (two levels, up to ~250 000 entries);
+- **symlinks**: local while they fit the inode, otherwise a single-block
+  remote symlink with the v5 `XSLM` header (target up to 4040 bytes);
+- **special files**: character/block devices (v5 `(major << 18) | minor`),
+  fifos and sockets;
+- **xattrs**: shortform attribute fork while the set fits; otherwise a real v5
+  attribute fork (`di_aformat = 2`, attr extent map) with hash-sorted
+  `ATTR3_LEAF` blocks, an `ATTR3_NODE` block when more than one leaf is needed,
+  and `ATTR3_RMT` remote value blocks for values that do not fit in a leaf
+  entry (up to 64 KiB, multi-block). Every block carries the v5
+  `owner/blkno/uuid/lsn` and CRC32C; `di_anextents`/`di_nblocks` include the
+  attribute blocks. Namespaces `user.`, `trusted.` and `security.`;
+- 255-byte UTF-8 names, uid/gid, permissions, 32-bit timestamps.
+
+Limits: 32 MiB - 2 GiB, exactly 2 AGs; one bmbt level; directories at most two
+node levels; xattrs may use shortform, leaf/node and remote values, but the
+attribute extent map must fit the inode (no attribute btree, `di_aformat=3`);
+no `system.` xattrs. XFS has no file compression, so none is implemented.
+
+Options: `xfs.name` (volume label, <=12 bytes) and `xfs.sparse` (sparse inode
+chunks, default false).
+
+```yaml
+schema: 1
+format: xfs
+size: 32M
+options: { fs-size: 32M }
+content: { dir: rootfs }
+```
+
+```text
+load rootfs.tar
+set ramfs size 32M
+store rootfs.img ramfs xfs
+```
 
 ## Verification
 
-- fixtures generated with `xfsprogs 6.18` (`mkfs.xfs -p`): v4 300 MiB,
-  v5 300 MiB with block/node directories, a 118-extent btree file and sparse files;
-- a 72 KiB synthetic image (`xfs_min_sample.img`) for a fast detection/read smoke test;
-- `XfsTests` covers v4/v5 detection, shortform/block/node dirs, extents/btree,
-  sparse files, symlinks and data hashes.
+- `NyaFsTests/XfsWriterTests.cs` (16 tests): reader round-trip, empty volume,
+  shortform/XDB3/XDD3/leaf/node directories (including 300- and 1500-entry
+  trees), the single-block entry-count boundary, inline and bmbt (multi-extent,
+  AG-spanning) files, local/remote symlinks, character/block devices, fifo,
+  socket, shortform xattrs, the clean-log record, directory hash vectors,
+  rejections, reader support for `XSLM` links / v5 rdev / xattrs, and the
+  script `store` path.
+- Oracle checks in WSL (kernel 6.18, xfsprogs 6.18) on a 40 MiB image with
+  allocation capped at four blocks per run to force fragmentation: 300- and
+  1500-entry directories, 64- and 384-extent bmbt files, a bmbt+xattr file,
+  3-extent file, local 11/200-byte and remote 500-byte symlinks, char 1:3,
+  block 8:1, fifo, socket and xattrs (`user.*`, `trusted.*`, `security.*`) on
+  files, directories, the root, devices and symlinks:
+  - `xfs_repair -n` clean before and after read-write use;
+  - `hex_v5/crc_scan.py` reports **0 BAD** (1893 structures);
+  - `xfs_logprint -t` reports the log state `<CLEAN>`;
+  - read-write mount lists/reads 300/1500 entries, `readlink`/`stat` show the
+    expected targets and device numbers, `getxattr` returns every value, and
+    SHA-256/size of all files match;
+  - creating files/directories and a new xattr, then unmounting, leaves
+    `xfs_repair -n` clean and the data readable after remount.
+- The same checks were run with 32/40/48/64 MiB images, including
+  non-power-of-two `agblocks`.
+- `NyaFsTests/XfsAttrTests.cs` (10 tests): shortform boundary (255 vs 256),
+  leaf + remote values (256/4096/65536 bytes), multi-leaf node on a file,
+  directory, symlink and the root, namespaces/space/UTF-8 names, hardlink
+  shared inode + xattr, the `xfs.sparse` option through the builder/plugin/
+  pipeline, reading a real `mkfs.xfs -i sparse=1` image (120 + 300 attrs,
+  64 KiB values, root 5000-byte value), and load→store→read.
+- Independent oracle on a CLI-built 32 MiB image (122 xattrs, 256/4096/5000
+  byte values, `xfs.sparse true`): `xfs_repair -n` rc=0, `xfs_db` reports
+  `features_incompat = 0x3`, `inoalignmt = 8`, `spino_align = 4`; ro mount,
+  `os.listxattr`/`getxattr` return all 122 names and SHA-256 of every value
+  matches.
+- Reference fixture: `NyaFsTests/Fixtures/xfs/xfs-attrs-sparse.img.gz`
+  (320 MiB mkfs image, sparse=1, large/many attrs).
+
+## Limitations
+
+- Hardlinks are supported (one inode, `di_nlink`); directories cannot be
+  hardlinked. No reflink/rmap, quotas, realtime device or `bigtime`.
+- No sparse/unwritten **file extents** (holes are read as zeros; the writer
+  cannot create them); one bmbt level; directories at most two node levels.
+- No attribute btree (`di_aformat=3`): the attribute extent map must fit the
+  inode, so extreme fragmentation is rejected instead of producing a corrupt
+  image. The reader handles one-level attribute btrees only.
+- Attribute values are capped at XFS's 64 KiB limit; the reader does not verify
+  attr-block CRC/owner/uuid and skips `XFS_ATTR_INCOMPLETE` entries.
+- `xfs.sparse` writes dense 64-inode chunks only (no partial chunks); the
+  reader decodes kernel `holemask` records.
+- No `system.` xattrs. XFS does not provide file compression; use Btrfs,
+  SquashFS or EROFS when space is the priority.
+- Fixed geometry: 4 KiB blocks, 512-byte inodes, two AGs, 4 MiB log.
+Manual reference generation and verification commands: [oracles.md](oracles.md).

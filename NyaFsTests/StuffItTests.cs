@@ -29,14 +29,12 @@ namespace NyaFsTests
 
         private static string Corpus(string Rel)
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\Images";
-            var Relative = Rel.Replace('/', System.IO.Path.DirectorySeparatorChar);
-            var Path = System.IO.Path.Combine(Root, Relative);
+            var Path = TestCorpus.Resolve(Rel);
             if (File.Exists(Path))
                 return Path;
 
-            var Local = System.IO.Path.Combine(@"F:\TEMP\mac_samples",
+            var Relative = Rel.Replace('/', System.IO.Path.DirectorySeparatorChar);
+            var Local = System.IO.Path.Combine(TestCorpus.Sample("mac_samples"),
                 Relative.StartsWith("mac" + System.IO.Path.DirectorySeparatorChar)
                     ? Relative.Substring(4)
                     : Relative);

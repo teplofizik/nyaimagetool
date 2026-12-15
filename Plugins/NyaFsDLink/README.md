@@ -1,0 +1,82 @@
+# NyaFsDLink
+
+D-Link router firmware reader (`dlink`, aliases `dir`, `d-link`).
+
+The ftp.dlink.ru firmware family uses several containers:
+
+| Variant | Start | Payload |
+|---|---|---|
+| `wrgg` | `wrgg..` signature + magic `0x20040220`/`0x20080321` | SquashFS 2.x rootfs or encrypted/opaque (OEM WRGG) |
+| `wrgn` | `wrgns01_...` signature (DIR-685) | boot code + SquashFS 2.x rootfs |
+| `HDR0` | `HDR0` + length | encrypted/opaque |
+| `cr6b` | `cr6b` header + rootfs offset (`0x05000000`/`0x06000000`/`0x0a000000`/`0x0c000000`) | SquashFS rootfs (xz) |
+| `uimage` | uImage named `DIR_...` | uImage kernel + SquashFS rootfs (xz) |
+
+Modern images end with a D-Link RU signature: 16-byte MD5, `00 c0 ff ee`,
+and usually a `DATAM<version>DATAM` marker.
+
+The plugin exposes:
+- `uimage`: `kernel` + `rootfs`;
+- `cr6b`: `header` + `rootfs`;
+- `wrgg`/`wrgn`: `rootfs` when the embedded SquashFS is present;
+- `HDR0` and rootfs-less `wrgg`: `header` + opaque `payload` (no rootfs without decryption).
+
+SquashFS detection accepts 4.0 superblocks and the packed legacy 1.x/2.x
+layout (DIR-300A1, DIR-685 carry 2.0 rootfs images, usually big-endian on
+WRGG and little-endian on WRGN).
+
+Two additional D-Link containers are provided by the same assembly:
+
+- `image.dlink-dlk` (aliases `dlink-dlk`, `dlk6`, `dlk`) — `DLK6` section
+  container (DIR-140L/506L/510L/640L, early DWR-921): `0x50`-byte records with
+  the payload after them, sections tile the file, nothing is encrypted. Exposes
+  `rootfs`, `kernel` (opaque vendor blob) and `squashfs`/`squashfs2` for the
+  web/app partitions. Read-only.
+
+- `image.dlink-encrpted` (aliases `dlink-encrpted`, `encrpted_img`) — DIR-X
+  series `encrpted_img` container: fixed AES-256-CBC over 128 KiB blocks,
+  decrypted payload is a UBI volume (`ubi`). Key/IV from `devttys0/delink`
+  (MIT); validated by round-trip because no vendor sample is available.
+- `image.dlink-encimg` (aliases `dlink-encimg`, `encimg`) — DIR-822/842,
+  DIR-850L A1/B1, DAP-1665/2610, DIR-2610: AES-256-CBC with a key derived from
+  the image signature and a vendor seed, exposes `firmware`. Round-trip tested.
+- `image.bdco` (aliases `bdco`, `bdcom`) — BDCOM build for DI-1750/DI-2630/
+  DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
+  version tag, the vendor-compressed body is exposed as `payload`. The codec is
+  not reversed yet; `tools/bdco_strings.py` recovers readable strings from it.
+  Codec notes and dead ends: [BDCO.md](BDCO.md).
+- `image.seama` (aliases `seama`, `dlink-seama`) — SEAMA records
+  (`5E A3 A4 17`): metadata + MD5 + image; a file may contain a
+  signature-only record followed by the real image. Each image is exposed as
+  `image`, `image2`, ... for recursive detection (LZMA/uImage/SquashFS).
+  Real sample: DIR-600 revB firmware (LZMA image, 3,653,664 bytes).
+- `image.dlink-fpkg` (aliases `fpkg`) — FPKG archive (`FPKG`): container name
+  and named file entries (`regular`/`checksum`/`signature` types), each file
+  exposed as a child. Real sample: `test.pkg` (`DFL-TEST`,
+  apple/banana/cherry).
+
+## Limitations
+
+- HDR0 OEM payloads are encrypted; no decryption keys/algorithm here.
+- D-Link RU signatures are detected/described but not verified or regenerated.
+- Writing is not supported (signed/encrypted updates).
+
+Validated on real ftp.dlink.ru images: DIR-300A1, DIR-320, DIR-620C1,
+DIR-685, DIR-825R, DIR-842E, DIR-878, DIR-X1860, DIR-140L, DIR-506L,
+DIR-510L, DIR-640L, DWR-921 v2.01.
+
+## Survey
+
+[SURVEY.md](SURVEY.md) holds the full format inventory of
+`support.d-link.ru/pub/Router` (224 model folders, 372 files, 86% covered), the
+exact layouts of the still-unsupported containers (`BDCO` for
+DI-1750/DI-2630/DI-3660, `DLK6` for DIR-140L/640L/506L/510L, the old
+`D-Link_W/D/T` and `fa32` blobs) and the reference links, including the
+`encrpted_img` container whose public decryptor ships without its AES key.
+
+The inventory is reproducible with `tools/dlink_survey.py` (listings plus 64 KiB
+`Range` requests, one request per second).
+
+## Samples
+
+- D-Link firmware server `support.d-link.ru/pub/Router` (survey in `SURVEY.md`); reference keys/formats: https://github.com/devttys0/delink and https://dose.0wnz.at/ipcams/. Corpus: `private/vendor-raw/dlk6-*`, `bdco-*`; tests: `DLinkTests`, `DlkTests`, `BdcoTests`, `DLinkSeamaFpkgTests`.

@@ -3,6 +3,17 @@
 There is a tool for editing and converting uboot images in different formats: cpio, gz, legacy, FIT etc.
 There is possible to add or update files in ramfs image.
 
+## What's new in 1.4.0
+
+Major filesystem release (`NyaFs` 1.27.0): hardlink identity across all main
+filesystems (ext2/3/4, XFS, UFS1/2, ReiserFS, GFS2, OCFS2, JFS, Btrfs, NTFS,
+APFS, HFS+), modern ext4 (256-byte inodes, `metadata_csum`, `64bit`,
+`inline_data`, mke2fs default profile, htree `dir_index`), full XFS extended
+attributes (leaf/node/remote) and sparse inodes, NTFS symlinks/reparse and
+LZNT1 compressed file reading, plus new filesystem readers/writers (NTFS, XFS,
+Btrfs, HFS+/HFSX, APFS, OCFS2, GFS2, UFS1/2, ReiserFS 3.6, JFS, retro and
+educational filesystems). See [docs/release-1.4.0.md](docs/release-1.4.0.md).
+
 ## What's new in 1.3.1
 
 Packages: `pkg meta` for editing `depends`/`conflicts`/`provides`/custom metadata,
@@ -43,13 +54,55 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 4. Other legacy uImage types (standalone, firmware, script, vendor boot images) are exposed as opaque payloads (inspect/extract/import).
 5. Vendor: TVIP firmware (`TVIP`; kernel/rootfs/splash/uboot sections, `load ... all tvip` / `store ... all tvip`).
 6. Android vendor_boot (`VNDRBOOT` v3/v4: vendor ramdisk fragments, DTB, bootconfig; `all vendorboot`).
+7. Vendor: Philips Titan OS TV packages (`TIMG` classic and `TIMGPKGVER40`, `NFSB` dm-verity wrapper; components and the inner SquashFS are exposed, read-only).
+8. Vendor: Fullhan HUFH recovery ROM (`<product>_recovery.rom`; header + partition table, exposes the raw uboot/kernel/appfs copies, read-only).
+9. Vendor: Sony camera firmware (`FirmwareData_*.dat`: DAT/FDAT with CXD90014 double-AES, exposes `firmware.tar` + cramfs `updater.img`; TPZL partition images are decompressed, read-only).
+10. Android: sparse images (`image.sparse`, expands chunks to `disk.img`) and dynamic-partition `super.img` (`image.super`, LP metadata v10.0–10.2, exposes `system_a`/`vendor_a`/...; read-only).
+11. Vendor: Amlogic burn images (`image.amlogic-burn`: USB Burning Tool/`aml_sdc_burn` items, boot/rootfs sparse) and `AML_RES!` resource images (`image.amlogic-res`).
+12. Vendor: SJCAM/Allwinner eGON `full_img.fex` (`image.egon`: boot0 + Android boot + SquashFS/JFFS2/JPEG) and Novatek BCL1 camera firmware (`image.bcl1`: Mona LZ decompression).
+13. Vendor: TP-Link classic v1/v2/v3 firmware header (`image.tplink-fw`: bootloader + kernel + rootfs; stock and OpenWrt factory images).
+14. Vendor: raw SPI-NOR flash dumps (`image.flash`: `mtdparts` or a heuristic partition map; IPC cameras and Broadcom/Realtek router dumps, read/write slot-preserving).
+15. Vendor: TP-Link/EcoNet EN75xx DSL/GPON firmware (`image.tplink-en75xx`: `03 00 00 03`, two LZMA streams + SquashFS rootfs).
+16. Vendor: old TP-Link VxWorks firmware (`image.tplink-vxworks`: header + zlib application + MemFS) and the read-only VxWorks MemFS filesystem (`fs.memfs`, `OWOW...`).
+17. Vendor: Linksys WRT54G/GS v5-v6 VxWorks images (`image.linksys-vxworks`: 0x200 header, file descriptors, endian-neutral checksum; "VxWorks Killer"/prep images).
+18. Vendor: TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`: v1/v2/v3, LZMA blobs; Archer C6 v4, RE450, TL-WA850RE).
+19. Vendor: D-Link firmware (`image.dlink`: wrgg/wrgn/HDR0/cr6b/uImage, `image.seama`: multi-record SEAMA, `image.dlink-fpkg`: FPKG archives; read-only).
+20. Executable/ROM: uClinux bFLT (`image.bflt`: plain and gzip, text/data/relocations; read-only) and coreboot CBFS (`fs.cbfs`: `LARCHIVE` components and `ORBC` master header; read-only).
+21. Android Verified Boot 2.0 vbmeta (`image.avb`: header, hash/signature/public key, property/hash/hashtree/cmdline/chain descriptors; read-only).
+22. Android A/B OTA payload (`image.android-ota`: `CrAU` manifest, full-payload `REPLACE`/`REPLACE_BZ`/`REPLACE_XZ`/`ZERO`/`MOVE` extraction with SHA-256 checks; delta partitions requiring the source are reported only).
+23. Qualcomm/LG bootloader imgdata (`image.android-imgdata`: `IMGDATA!` splash container, lists images and exposes them as PNG; Nexus 5 / LG, read-only).
+24. Qualcomm/LG `BOOTLDR!` bootloader container (`image.bootldr`: Nexus 5/LG image table with `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; read-only).
+25. Image metadata (`image.image-info`: JPEG/PNG/GIF/BMP/TIFF/WebP/HEIF/AVIF headers, dimensions, EXIF/ICC/XMP; no pixel decoding).
+26. Qualcomm QCDT device-tree tables (`image.qcdt`: v1/v2/v3 entries, FDT children, platform/variant/PMIC metadata; read-only).
+27. MediaTek LK image (`image.mtk`: 0x58881688 header, name/load address/mode, `lk.bin` payload; read-only).
+28. D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`: `DIR600M` header + 28 LZMA streams, `stream00.bin`…; read-only).
+29. D-Link DWR-953/DWR-956/DIR-400 release image (`image.dlink-rtl`: LZMA kernel + raw SquashFS rootfs, `kernel.bin`/`rootfs`; read-only).
+30. D-Link DWR-921 release image (`image.dlink-dwr921`: uImage kernel + raw SquashFS rootfs, `kernel`/`rootfs`; read-only).
+31. D-Link DLK6 section container (`image.dlink-dlk`: DIR-140L/506L/510L/640L, early DWR-921; `rootfs`/`kernel`/`squashfs` sections, kernel stays opaque; read-only).
+32. D-Link `encrpted_img` (DIR-X series, fixed AES-256-CBC, decrypted UBI as `ubi`; read-only).
+33. D-Link `encimg` (DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610; key from image signature + seed, `firmware`; read-only).
+34. D-Link/BDCOM `BDCO` (DI-1750/2630/3660; big-endian header with `1.3.1S` version tag, payload exposed as `payload`, codec still unknown; read-only).
+35. Spreadtrum/Unisoc PAC (`.pac`, `image.spd-pac`: product/firmware version, 0xA14 entries exposed as lazy children; read-only).
+36. Samsung DHTB boot container (`image.dhtb`: SHA-256 header + `ANDROID!` payload as `boot`; read-only).
+37. PX4 firmware manifest (`image.px4`: JSON with base64+zlib `image`/`parameters.xml`/`airframe.xml`; read-only).
+38. Sercomm router firmware (`image.sercomm`: 0xA0 header, derived AES-256-CBC stage 2, gzip record blocks; read-only).
+39. Rockchip RKBoot/MiniLoaderAll (`image.rkboot`: BOOT/LDR header, entries as lazy children, rkdeveloptool CRC32; read-only).
+40. Luxul LXL firmware (`image.lxl`: LXL# header, payload as `image`, D# certificate/signature blobs; read-only).
+41. BDL firmware package (`image.bdl`: `ibdl` container, `ipkg` packages, files as lazy children; read-only).
+42. Nokia/FIH `.nb0` firmware (`image.nb0`: entry table, partitions as lazy children; read-only).
+43. Reolink/Swann `.pak` firmware (`image.pak`: 32/64-bit section table + MTD parts, sections as lazy children, CRC32; read-only).
+44. INSTAR BNEG firmware (`image.bneg`: 20-byte header, `kernel` + `rootfs` as lazy children) and
+    `update.pkg` (`archive.instar-pkg`: ZIP with permuted `PK\x03\x07`/`PK\x01\x08`/`PK\x05\x09` signatures + trailer; read-only).
+45. Anjvision/Anjoy firmware (`image.anjoy`: `ANJOY888` header, uImage kernel + SquashFS rootfs as lazy children, kernel CRC32 verified; read-only).
+46. Parrot PLF firmware (`fs.plf`: `PLF!` entries as a read-only filesystem, partitions as `part_*` files).
+47. Sony Ericsson BABE firmware (`image.babe`: `.mbn`/`.fbn` blocks as `blk_<address>`; read-only).
 
 ## Supported filesystems
 Supported at now:
 1. CPIO ASCII (RW)
 2. TAR (RW, GNU long names, PAX xattrs)
 3. EXT2 / EXT3 / EXT4 (RW; xattr: external block + inline/EA-inode read)
-4. SquashFs (RW; extended inodes + xattr table)
+4. SquashFs (RW; extended inodes + xattr table; read-only Allwinner/Tina shuffled-superblock variant via the `NyaFsAllwinner` plugin)
 5. CramFs (RW; little-/big-endian detection, selectable output endian, 16-byte-inode TVIP variant)
 6. RomFs (RW)
 7. FAT12 / FAT16 / FAT32 (RW, VFAT long names)
@@ -66,25 +119,34 @@ Supported at now:
 16. JFFS2 (RW basic; raw MTD, little/big endian, zlib/rtime/lzo, cleanmarkers, xattrs).
 17. YAFFS v1 (RW; classic 512+16 OOB tags, SmartMedia ECC, serial duplicate resolution).
 18. JFFS v1 (RW; Axis 60-byte raw inodes, LE/BE, eraseblock padding).
-19. XFS v4/v5 (read-only; shortform/block/leaf dirs, extents/btree, sparse, symlinks).
-20. Minix v1/v2/v3 (read-only; 14/30/60-char names, indirect blocks, symlinks/devices).
-21. NTFS (read-only; MFT tree, resident/non-resident DATA, runlists, sparse).
-22. HFS classic / Mac OS Standard (read-only; MDB, catalog B-tree, extents overflow).
-23. CP/M 2.2/3 (external `NyaFsAncientFs` plugin; 8.3 names, user areas, skew, extents; flat `ibm-3740` repack writer).
-24. MFS / Macintosh File System (external `NyaFsAncientFs` plugin, read-only; flat 400K volumes).
-25. Disk Copy 4.2 image wrapper (external `NyaFsAncientFs` plugin; unwraps MFS/HFS volumes).
-26. StuffIt 1.x/3.x `.sit` archives (external `NyaFsAncientFs` plugin; method 0/13 data forks).
-27. UNIX V6 / PDP-11 filesystem (external `NyaFsAncientFs` plugin; RX50/RD52, read-only).
-28. Commodore DOS / `.d64` (external `NyaFsAncientFs` plugin; 1541 BAM/directory/file chains).
-29. Amiga OFS/FFS / `.adf` (external `NyaFsAncientFs` plugin; 880K ADF reader + flat FFS repack writer).
-30. Atari DOS 2.x / `.atr` (external `NyaFsAncientFs` plugin; flat directory, contiguous sectors, 720x128 repack writer).
-31. Apple ProDOS 8 / `.po` (external `NyaFsAncientFs` plugin; seedling/sapling/tree, directories, flat-root repack writer).
-32. TRS-80 DMK with CP/M (external `NyaFsAncientFs` plugin; Model 4 40T/18S/256B, read-only).
-33. TRS-80 TRSDOS/LDOS (external `NyaFsAncientFs` plugin; DMK, track 20/17 directory, 3-sector granules, read-only).
-34. Tandy CoCo Disk BASIC (external `NyaFsAncientFs` plugin; raw 35/40T `.dsk`, granule map).
-35. ImageDisk `.imd` (external `NyaFsAncientFs` plugin; uniform-geometry raw sector extraction).
-36. WOZ Apple II 5.25" (external `NyaFsAncientFs` plugin; 6-and-2 GCR, ProDOS order).
-37. SCP Apple II flux (external `NyaFsAncientFs` plugin; PLL + 6-and-2 GCR, ProDOS order).
+19. XFS v4/v5 (RW; v5 CRC writer, shortform/block/leaf/node dirs incl. >167 entries, inline/bmbt extents, symlinks, devices, fifo/socket, shortform xattrs).
+20. Minix v1/v2/v3 (RW; 14/30/60-char names, indirect blocks, symlinks/devices).
+21. NTFS (RW; fresh 3.1 volume, MFT, resident/non-resident DATA, B+tree indexes).
+22. HFS classic / Mac OS Standard and HFS+/HFSX (RW; MDB/volume header, catalog B-tree, Unicode keys, extents overflow, inline xattrs, symlinks/devices).
+23. OCFS2 (RW; max-compat volume, system files, extent lists, symlinks/devices, JBD2 journal).
+24. GFS2 (RW; fresh lock_nolock volume, resource groups/bitmaps, hash dirs, journal, symlinks/devices).
+25. UFS1 / FFS (RW; BSD fast filesystem, cylinder groups/bitmaps, direct+indirect, symlinks/devices, multiple CGs).
+26. UFS2 (RW; 64-bit inodes, superblock @64K, direct+indirect, symlinks/devices, multiple CGs).
+27. ReiserFS 3.6 (RW; B+tree, r5 hash, journal, tails/indirect, symlinks/devices).
+28. APFS (RW; populated multi-volume containers: files/dirs/links/devices, inline and stream xattrs, split-volumes, NXSB/APSB, omap, fs-tree, apfsck-validated).
+29. CP/M 2.2/3 (external `NyaFsAncientFs` plugin; 8.3 names, user areas, skew, extents; flat `ibm-3740` repack writer).
+30. MFS / Macintosh File System (external `NyaFsAncientFs` plugin, read-only; flat 400K volumes).
+31. Disk Copy 4.2 image wrapper (external `NyaFsAncientFs` plugin; unwraps MFS/HFS volumes).
+32. StuffIt 1.x/3.x `.sit` archives (external `NyaFsAncientFs` plugin; method 0/13 data forks).
+33. UNIX V6 / PDP-11 filesystem (external `NyaFsAncientFs` plugin; RX50/RD52, read-only).
+34. Commodore DOS / `.d64` (external `NyaFsAncientFs` plugin; 1541 BAM/directory/file chains).
+35. Amiga OFS/FFS / `.adf` (external `NyaFsAncientFs` plugin; 880K ADF reader + flat FFS repack writer).
+36. Atari DOS 2.x / `.atr` (external `NyaFsAncientFs` plugin; flat directory, contiguous sectors, 720x128 repack writer).
+37. Apple ProDOS 8 / `.po` (external `NyaFsAncientFs` plugin; seedling/sapling/tree, directories, flat-root repack writer).
+38. TRS-80 DMK with CP/M (external `NyaFsAncientFs` plugin; Model 4 40T/18S/256B, read-only).
+39. TRS-80 TRSDOS/LDOS (external `NyaFsAncientFs` plugin; DMK, track 20/17 directory, 3-sector granules, read-only).
+40. Tandy CoCo Disk BASIC (external `NyaFsAncientFs` plugin; raw 35/40T `.dsk`, granule map).
+41. ImageDisk `.imd` (external `NyaFsAncientFs` plugin; uniform-geometry raw sector extraction).
+42. WOZ Apple II 5.25" (external `NyaFsAncientFs` plugin; 6-and-2 GCR, ProDOS order).
+43. SCP Apple II flux (external `NyaFsAncientFs` plugin; PLL + 6-and-2 GCR, ProDOS order).
+44. Ambarella ROMFS (external `NyaFsAmbaRomfs` plugin; flat AmbaRTOS blob table, read-only).
+45. coreboot CBFS (external `NyaFsCbfs` plugin; `LARCHIVE` components + `ORBC` master header, read-only).
+46. Samsung TEEGRIS TZAR (external `NyaFsTeegris` plugin; `startup.tzar` flat archive, directories synthesized from paths, read-only).
 
 All built-in writers stream the image to the output (`WriteFsTo`); `build`/`store`
 use this path when the target supports it, including filesystem slots in NAND/disk

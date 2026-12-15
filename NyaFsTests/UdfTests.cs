@@ -12,7 +12,7 @@ namespace NyaFsTests
         [Fact]
         public void Udf_ReadSmallImage()
         {
-            var Data = File.ReadAllBytes(Fixture("udf_small.img"));
+            var Data = Fixture("udf_small.img");
             Assert.True(UdfReader.IsUdfImage(Data));
             Assert.Equal(NyaFs.ImageFormat.Types.FsType.Udf, NyaFs.ImageFormat.Elements.Fs.FilesystemDetector.DetectFs(Data));
             var Reader = new UdfReader(Data);
@@ -118,11 +118,18 @@ namespace NyaFsTests
 
         private static void ReadFixture(string Name)
         {
-            var Reader = new UdfReader(File.ReadAllBytes(Fixture(Name)));
+            var Reader = new UdfReader(Fixture(Name));
             Assert.Empty(Reader.ReadDir("/"));
         }
 
-        private static string Fixture(string Name) =>
-            Path.Combine(AppContext.BaseDirectory, "Fixtures", Name);
+        private static byte[] Fixture(string Name)
+        {
+            var FileName = Path.Combine(AppContext.BaseDirectory, "Fixtures", Name + ".gz");
+            using var Stream = File.OpenRead(FileName);
+            using var Gzip = new System.IO.Compression.GZipStream(Stream, System.IO.Compression.CompressionMode.Decompress);
+            using var Output = new MemoryStream();
+            Gzip.CopyTo(Output);
+            return Output.ToArray();
+        }
     }
 }

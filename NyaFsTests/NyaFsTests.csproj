@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -19,12 +19,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NyaFs" Version="1.4.3" />
+    <PackageReference Include="NyaFs" Version="1.27.0" />
     <PackageReference Include="NyaLZO" Version="1.0.4" />
     <ProjectReference Include="..\Plugins\NyaFsLinux\NyaFsLinux.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBmu\NyaFsBmu.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsMcuFs\NyaFsMcuFs.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsAncientFs\NyaFsAncientFs.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsEducational\NyaFsEducational.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsBtrfs\NyaFsBtrfs.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsFit\NyaFsFit.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNfs\NyaFsNfs.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTftp\NyaFsTftp.csproj" />
@@ -33,9 +35,46 @@
     <ProjectReference Include="..\Plugins\NyaFsAvalon\NyaFsAvalon.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsWdNas\NyaFsWdNas.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNand\NyaFsNand.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsMcuImage\NyaFsMcuImage.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsWhatsMiner\NyaFsWhatsMiner.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsUboot\NyaFsUboot.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTvip\NyaFsTvip.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsFiles\NyaFsFiles.csproj" />
 
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Plugins\NyaFsAmbaRomfs\NyaFsAmbaRomfs.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAllwinner\NyaFsAllwinner.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsPhilipsTitan\NyaFsPhilipsTitan.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsHufh\NyaFsHufh.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsSony\NyaFsSony.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAndroid\NyaFsAndroid.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsImageInfo\NyaFsImageInfo.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAmlogic\NyaFsAmlogic.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsNovatek\NyaFsNovatek.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTpLinkFw\NyaFsTpLinkFw.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsFlashLayout\NyaFsFlashLayout.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTpLinkEn75xx\NyaFsTpLinkEn75xx.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTpLinkMinifs\NyaFsTpLinkMinifs.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsDLink\NyaFsDLink.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsBflt\NyaFsBflt.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsPx4\NyaFsPx4.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsSercomm\NyaFsSercomm.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsLuxul\NyaFsLuxul.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsBdl\NyaFsBdl.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsSonyEricsson\NyaFsSonyEricsson.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsParrot\NyaFsParrot.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAnjoy\NyaFsAnjoy.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsInstar\NyaFsInstar.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsPak\NyaFsPak.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsLuks\NyaFsLuks.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsMotorola\NyaFsMotorola.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsNokia\NyaFsNokia.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTeegris\NyaFsTeegris.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsCbfs\NyaFsCbfs.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAvb\NyaFsAvb.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsVxWorks\NyaFsVxWorks.csproj" />
   </ItemGroup>
 
 </Project>

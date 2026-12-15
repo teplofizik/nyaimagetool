@@ -11,11 +11,24 @@ namespace NyaFsNand.Types
         public readonly int OobSize;
         public readonly int PagesPerBlock;
 
-        public NandGeometry(int PageSize, int OobSize, int PagesPerBlock)
+        /// <summary>Dominant spare-area convention: all-ff, ecc-only, yaffs2, small-page, mixed, none.</summary>
+        public readonly string OobClass;
+
+        /// <summary>Pages sampled by the exact Linux MTD Hamming verifier (0 when not applicable).</summary>
+        public readonly int EccChecked;
+
+        /// <summary>Sampled pages whose Hamming ECC matched byte for byte.</summary>
+        public readonly int EccValid;
+
+        public NandGeometry(int PageSize, int OobSize, int PagesPerBlock,
+            string OobClass = "none", int EccChecked = 0, int EccValid = 0)
         {
             this.PageSize = PageSize;
             this.OobSize = OobSize;
             this.PagesPerBlock = PagesPerBlock;
+            this.OobClass = OobClass;
+            this.EccChecked = EccChecked;
+            this.EccValid = EccValid;
         }
 
         /// <summary>Bytes of page data + spare area per physical page.</summary>

@@ -1,5 +1,7 @@
 using System;
 using NyaFs.Filesystem.Ext2;
+using NyaFs.Filesystem.Universal;
+using NyaFs.Filesystem.Universal.Types;
 using Xunit;
 
 namespace NyaFsTests
@@ -43,12 +45,87 @@ namespace NyaFsTests
             Assert.Equal(Content, R.Read("/test.bin"));
         }
 
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Ext_Utf8_Names_RoundTrip(int Version)
+        {
+            var Content = Pattern(10 + Version, 777);
+            const string Name = "/\u0441\u0443\u0431\u0434\u0438\u0440/\u043a\u0438\u0440\u0438\u043b\u043b\u0438\u0446\u0430.txt";
+
+            Ext2FsBuilder B = Version switch
+            {
+                2 => new Ext2FsBuilder(8 * 1024 * 1024),
+                3 => new Ext3FsBuilder(8 * 1024 * 1024),
+                _ => new Ext4FsBuilder(8 * 1024 * 1024),
+            };
+            B.Directory("/", 0, 0, 0x1ED);
+            B.Directory("/\u0441\u0443\u0431\u0434\u0438\u0440", 0, 0, 0x1ED);
+            B.File(Name, Content, 0, 0, 0x1A4);
+
+            var Image = B.GetFilesystemImage();
+            Ext2FsReader R = Version switch
+            {
+                2 => new Ext2FsReader(Image),
+                3 => new Ext3FsReader(Image),
+                _ => new Ext4FsReader(Image),
+            };
+
+            // Name must survive as UTF-8 (byte length != char length).
+            var Root = R.ReadDir("/");
+            Assert.Contains(Root, E => E.Path.EndsWith("\u0441\u0443\u0431\u0434\u0438\u0440") && E.NodeType == FilesystemItemType.Directory);
+
+            var Sub = R.ReadDir("/\u0441\u0443\u0431\u0434\u0438\u0440");
+            Assert.Contains(Sub, E => E.Path.EndsWith("\u043a\u0438\u0440\u0438\u043b\u043b\u0438\u0446\u0430.txt") && E.NodeType == FilesystemItemType.File);
+
+            Assert.Equal(Content, R.Read(Name));
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(4)]
+        public void Ext_Device_Numbers_RoundTrip(int Version)
+        {
+            Ext2FsBuilder B = Version switch
+            {
+                2 => new Ext2FsBuilder(8 * 1024 * 1024),
+                3 => new Ext3FsBuilder(8 * 1024 * 1024),
+                _ => new Ext4FsBuilder(8 * 1024 * 1024),
+            };
+            B.Directory("/", 0, 0, 0x1ED);
+            B.Char("/char", 5, 200, 0, 0, 0x1A4);
+            B.Block("/blk", 8, 1, 0, 0, 0x1A4);
+
+            var Image = B.GetFilesystemImage();
+            Ext2FsReader R = Version switch
+            {
+                2 => new Ext2FsReader(Image),
+                3 => new Ext3FsReader(Image),
+                _ => new Ext4FsReader(Image),
+            };
+
+            var Char = R.ReadDevice("/char");
+            Assert.NotNull(Char);
+            Assert.Equal(5u, Char.Major);
+            Assert.Equal(200u, Char.Minor);
+
+            var Block = R.ReadDevice("/blk");
+            Assert.NotNull(Block);
+            Assert.Equal(8u, Block.Major);
+            Assert.Equal(1u, Block.Minor);
+        }
+
         [Fact]
         public void Ext4_Large_Fragmented_File_Uses_Index_Block_And_RoundTrips()
         {
-            var Content = Pattern(3, 35 * 1024 * 1024);
+            // 74 MiB in an 88 MiB volume: with sparse_super the data run is interrupted by the
+            // backup superblock/GDT areas of groups 1, 3, 5, 7 and 9, so the extent tree needs
+            // more than the four entries of the in-inode root and gets an index block.
+            var Content = Pattern(3, 74 * 1024 * 1024);
 
-            var B = new Ext4FsBuilder(48 * 1024 * 1024);
+            var B = new Ext4FsBuilder(88 * 1024 * 1024);
             B.Directory("/", 0, 0, 0x1ED);
             B.File("/big.bin", Content, 0, 0, 0x1A4);
 
@@ -67,17 +144,22 @@ namespace NyaFsTests
 
         /// <summary>
         /// Scan the inode table for any inode whose extent tree has depth &gt; 0
-        /// (i.e. an index block was required).
+        /// (i.e. an index block was required). The inode size is taken from the superblock
+        /// (ext4 uses 256-byte inodes).
         /// </summary>
         private static bool HasExtentIndexBlock(byte[] Image)
         {
             uint InodeTableLo = LE32(Image, 0x808);
             uint InodesPerGroup = LE32(Image, 0x428);
-            long InodeTable = InodeTableLo * 1024;
+            int InodeSize = LE16(Image, 0x458);
+            if (InodeSize == 0)
+                InodeSize = 128;
+
+            long InodeTable = InodeTableLo * 1024L;
 
             for (uint i = 1; i <= InodesPerGroup; i++)
             {
-                long Off = InodeTable + (i - 1) * 128;
+                long Off = InodeTable + (i - 1) * InodeSize;
                 if (Off + 0x64 > Image.Length)
                     break;
 

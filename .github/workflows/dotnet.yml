@@ -45,17 +45,85 @@ jobs:
           $feed = Join-Path $env:RUNNER_TEMP 'local.nuget'
           New-Item -ItemType Directory -Path $feed -Force | Out-Null
           dotnet pack nyafs-src/src/NyaFs/NyaFs.csproj -c Release -o $feed
-          dotnet nuget add source $feed --name local-nyafs
+          $pkg = Get-ChildItem $feed -Filter 'NyaFs.*.nupkg' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $pkg) { throw 'NyaFs package was not produced' }
+          Get-ChildItem nyafs-src/src/NyaFs/Filesystem/Ntfs/Resources
+          Select-String -Path nyafs-src/src/NyaFs/NyaFs.csproj -Pattern 'EmbeddedResource'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($pkg.FullName)
+          try {
+            $missing = @()
+            foreach ($tfm in @('net10.0', 'net9.0', 'net8.0', 'netstandard2.0')) {
+              $entry = $zip.Entries | Where-Object { $_.FullName -eq "lib/$tfm/NyaFs.dll" } | Select-Object -First 1
+              if (-not $entry) { $missing += "lib/$tfm/NyaFs.dll"; Write-Host "$tfm missing"; continue }
+              $ms = New-Object System.IO.MemoryStream
+              $s = $entry.Open(); $s.CopyTo($ms); $s.Dispose()
+              $dll = [Text.Encoding]::Latin1.GetString($ms.ToArray())
+              $has = $dll.Contains('NyaFs.Filesystem.Ntfs.attrdef.bin.gz')
+              Write-Host "$tfm embedded NTFS resources: $has"
+              if (-not $has) { $missing += $tfm }
+            }
+            if ($missing.Count -gt 0) { throw "Packed NyaFs $($pkg.Name) is missing NTFS embedded resources: $($missing -join ', ')" }
+          } finally { $zip.Dispose() }
           Get-ChildItem $feed
 
+      - name: Configure NuGet (local NyaFs first)
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'local.nuget'
+          Remove-Item (Join-Path $env:USERPROFILE '.nuget\packages\nyafs') -Recurse -Force -ErrorAction SilentlyContinue
+          @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local-nyafs" value="$feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="local-nyafs"><package pattern="NyaFs" /></packageSource>
+              <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+            </packageSourceMapping>
+          </configuration>
+          "@ | Set-Content -Path NuGet.config -Encoding UTF8
+          Get-Content NuGet.config
+
       - name: Restore
-        run: dotnet restore NyaImageTool.sln
+        shell: pwsh
+        run: |
+          dotnet restore NyaImageTool.sln
+          $assets = Get-Content 'NyaImageTool\obj\project.assets.json' -Raw | ConvertFrom-Json
+          $lib = $assets.libraries.PSObject.Properties | Where-Object { $_.Name -like 'NyaFs/*' } | Select-Object -First 1
+          if (-not $lib) { throw 'NyaFs is not in the restore graph' }
+          Write-Host "Restored $($lib.Name)"
+          $ver = ($lib.Name -split '/')[1]
+          $dll = Join-Path $env:USERPROFILE ".nuget\packages\nyafs\$ver\lib\net10.0\NyaFs.dll"
+          if (-not (Test-Path $dll)) { throw "NyaFs.dll not found at $dll" }
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($dll))
+          if (-not $text.Contains('NyaFs.Filesystem.Ntfs.attrdef.bin.gz')) { throw "Restored NyaFs $ver has no NTFS embedded resources ($dll)" }
 
       - name: Build
         run: dotnet build NyaImageTool.sln -c Release --no-restore
 
       - name: Test
-        run: dotnet test NyaImageTool.sln -c Release --no-build --verbosity normal
+        run: dotnet test NyaImageTool.sln -c Release --no-build --verbosity normal --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
+
+      - name: Report failed tests
+        if: failure()
+        shell: pwsh
+        run: |
+          $names = @()
+          Get-ChildItem TestResults -Filter *.trx -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+            [xml]$trx = Get-Content $_.FullName
+            $ns = New-Object System.Xml.XmlNamespaceManager($trx.NameTable)
+            $ns.AddNamespace('t','http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
+            $trx.SelectNodes('//t:UnitTestResult[@outcome="Failed"]',$ns) | ForEach-Object {
+              $names += $_.testName
+            }
+          }
+          if ($names.Count -gt 0) {
+            Write-Host ("::error title=CI failed tests::{0}" -f ($names -join ', '))
+          }
 
       - name: Upload build logs on failure
         if: failure()
@@ -65,4 +133,8 @@ jobs:
           path: |
             **/*.binlog
             **/*.log
+            TestResults/**/*.trx
+            ${{ runner.temp }}/local.nuget/*.nupkg
+            NyaImageTool/obj/project.assets.json
+            NuGet.config
           if-no-files-found: ignore

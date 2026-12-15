@@ -17,14 +17,12 @@ namespace NyaFsTests
         [Fact]
         public void CImg_Regenerate_Existing()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
             var Files = new[]
             {
-                Path.Combine(Root, "ramfs", "cimg", "minerfs.gz"),
-                Path.Combine(Root, "vendor-raw", "boot.emmc")
+                Path.Combine(Root, "public", "ramfs", "cimg", "minerfs.gz"),
+                Path.Combine(Root, "private", "vendor-raw", "boot.emmc")
             };
 
             foreach (var FileName in Files)
@@ -51,11 +49,9 @@ namespace NyaFsTests
         [Fact]
         public void CImg_AllFit_RoundTrip()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "vendor-raw", "boot.emmc");
+            var Source = Path.Combine(Root, "private", "vendor-raw", "boot.emmc");
             if (!File.Exists(Source))
                 return;
 
@@ -83,12 +79,10 @@ namespace NyaFsTests
         [Fact]
         public void CImg_Load_Resets_Previous_Workspace()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Boot = Path.Combine(Root, "vendor-raw", "boot.emmc");
-            var Miner = Path.Combine(Root, "ramfs", "cimg", "minerfs.gz");
+            var Boot = Path.Combine(Root, "private", "vendor-raw", "boot.emmc");
+            var Miner = Path.Combine(Root, "public", "ramfs", "cimg", "minerfs.gz");
             if (!File.Exists(Boot) || !File.Exists(Miner))
                 return;
 
@@ -108,11 +102,9 @@ namespace NyaFsTests
         [Fact]
         public void CImg_Use_And_Import_Replace_Active_Kernel()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "vendor-raw", "boot.emmc");
+            var Source = Path.Combine(Root, "private", "vendor-raw", "boot.emmc");
             if (!File.Exists(Source))
                 return;
 
@@ -133,11 +125,9 @@ namespace NyaFsTests
         [Fact]
         public void Fit_MultiConfiguration_Repack()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "fit", "ramboot.itb");
+            var Source = Path.Combine(Root, "public", "fit", "ramboot.itb");
             if (!File.Exists(Source))
                 return;
 
@@ -165,11 +155,9 @@ namespace NyaFsTests
         [Fact]
         public void CImg_BuildPlan_Marks_Filesystem_Kind()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "ramfs", "cimg", "minerfs.gz");
+            var Source = Path.Combine(Root, "public", "ramfs", "cimg", "minerfs.gz");
             if (!File.Exists(Source))
                 return;
 
@@ -193,11 +181,9 @@ namespace NyaFsTests
         [Fact]
         public void CImg_Store_After_Edit_Rebuilds_Origin_Container()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "vendor-raw", "boot.emmc");
+            var Source = Path.Combine(Root, "private", "vendor-raw", "boot.emmc");
             if (!File.Exists(Source))
                 return;
 
@@ -222,11 +208,9 @@ namespace NyaFsTests
         [Fact]
         public void CImg_Store_Without_Format_Uses_BuildPlan_Raw()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "vendor-raw", "boot.emmc");
+            var Source = Path.Combine(Root, "private", "vendor-raw", "boot.emmc");
             if (!File.Exists(Source))
                 return;
 
@@ -246,11 +230,9 @@ namespace NyaFsTests
         [Fact]
         public void CImg_Inspector_Accepts_Logical_Paths()
         {
-            var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES");
-            if (string.IsNullOrEmpty(Root))
-                return;
+            var Root = TestCorpus.Root;
 
-            var Source = Path.Combine(Root, "vendor-raw", "boot.emmc");
+            var Source = Path.Combine(Root, "private", "vendor-raw", "boot.emmc");
             if (!File.Exists(Source))
                 return;
 

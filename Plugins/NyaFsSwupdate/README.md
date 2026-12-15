@@ -16,3 +16,7 @@ the normal recursive pipeline (UBI/UBIFS, uImage, AUP, scripts, DTB, ...).
 Writing keeps the original package metadata and replaces only dirty payloads;
 `sw-description` SHA-256 fields and the CPIO checksum are refreshed, and
 `sw-description.sig` is re-signed when `swu.sign-key` is configured.
+
+## Samples
+
+- Project: https://github.com/sbabic/swupdate; Nano3 samples: https://lacerta.es/nanojb/. Corpus sample: `innosilicon/a10_20200924_120556.swu`. Tests: `SwupdateTests`.

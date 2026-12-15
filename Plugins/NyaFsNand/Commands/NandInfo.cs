@@ -90,6 +90,14 @@ namespace NyaFsNand.Commands
                 else
                     Log.Write(0, $"  bad blocks: {Bad}");
 
+                if (!Image.Logical)
+                {
+                    var Ecc = (G.EccChecked > 0)
+                        ? $"{G.EccValid}/{G.EccChecked} sampled pages match Linux MTD Hamming"
+                        : "not verified";
+                    Log.Write(0, $"  spare/OOB: {G.OobClass}, ECC: {Ecc}");
+                }
+
                 Log.Write(0, $"  regions: {Image.Regions.Length}");
 
                 foreach (var R in Image.Regions)

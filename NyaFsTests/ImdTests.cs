@@ -12,7 +12,7 @@ namespace NyaFsTests
         private static string Sample(string Name)
         {
             var Root = Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMD_IMAGES");
-            if (string.IsNullOrEmpty(Root)) Root = @"F:\TEMP\imd_samples";
+            if (string.IsNullOrEmpty(Root)) Root = TestCorpus.Sample("imd_samples");
             var Path = System.IO.Path.Combine(Root, Name);
             return File.Exists(Path) ? Path : null;
         }
@@ -34,6 +34,23 @@ namespace NyaFsTests
 
             var Reader = new CocoDosReader(Imd.Raw);
             Assert.NotEmpty(Reader.ReadDir("/"));
+        }
+
+        [Fact]
+        public void Imd_Rejects_Invalid_Sector_Size_Code()
+        {
+            var Data = new byte[16];
+            Data[0] = (byte)'I';
+            Data[1] = (byte)'M';
+            Data[2] = (byte)'D';
+            Data[5] = 0x1A;
+            Data[6] = 0x00;
+            Data[7] = 0;
+            Data[8] = 0;
+            Data[9] = 1;
+            Data[10] = 24;
+
+            Assert.False(ImdImage.TryRead(Data, out _));
         }
 
         [Fact]
