@@ -931,6 +931,9 @@ echo ORACLE_DONE
 
         private static string RunWsl(string Script, byte[] Stdin)
         {
+            // The repository is checked out with CRLF on Windows (core.autocrlf=true),
+            // but bash must receive LF; otherwise every command keeps a trailing '\r'.
+            Script = Script.Replace("\r\n", "\n").Replace("\r", "");
             var Path = "/tmp/nyafs-ext4-inline-oracle-" + Guid.NewGuid().ToString("N") + ".sh";
             var Write = Run("wsl", "-e bash -c \"cat > " + Path + "\"", Encoding.UTF8.GetBytes(Script), 60000);
             if (Write == null)

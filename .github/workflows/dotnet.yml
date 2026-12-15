@@ -55,7 +55,24 @@ jobs:
         run: dotnet build NyaImageTool.sln -c Release --no-restore
 
       - name: Test
-        run: dotnet test NyaImageTool.sln -c Release --no-build --verbosity normal
+        run: dotnet test NyaImageTool.sln -c Release --no-build --verbosity normal --logger "trx;LogFileName=test-results.trx" --results-directory TestResults
+
+      - name: Report failed tests
+        if: failure()
+        shell: pwsh
+        run: |
+          $names = @()
+          Get-ChildItem TestResults -Filter *.trx -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+            [xml]$trx = Get-Content $_.FullName
+            $ns = New-Object System.Xml.XmlNamespaceManager($trx.NameTable)
+            $ns.AddNamespace('t','http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
+            $trx.SelectNodes('//t:UnitTestResult[@outcome="Failed"]',$ns) | ForEach-Object {
+              $names += $_.testName
+            }
+          }
+          if ($names.Count -gt 0) {
+            Write-Host ("::error title=CI failed tests::{0}" -f ($names -join ', '))
+          }
 
       - name: Upload build logs on failure
         if: failure()
@@ -65,4 +82,5 @@ jobs:
           path: |
             **/*.binlog
             **/*.log
+            TestResults/**/*.trx
           if-no-files-found: ignore

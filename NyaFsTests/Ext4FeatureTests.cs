@@ -829,6 +829,9 @@ echo ORACLE_DONE
 
         private static string RunWsl(string Script, byte[] Stdin)
         {
+            // The repository is checked out with CRLF on Windows (core.autocrlf=true),
+            // but bash must receive LF; otherwise every command keeps a trailing '\r'.
+            Script = Script.Replace("\r\n", "\n").Replace("\r", "");
             // Two calls: store the script inside WSL via stdin, then run it with the image on stdin.
             var Path = "/tmp/nyafs-ext4-oracle-" + Guid.NewGuid().ToString("N") + ".sh";
             var Write = Run("wsl", "-e bash -c \"cat > " + Path + "\"", Encoding.UTF8.GetBytes(Script), 60000);
