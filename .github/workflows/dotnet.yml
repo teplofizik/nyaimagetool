@@ -45,11 +45,54 @@ jobs:
           $feed = Join-Path $env:RUNNER_TEMP 'local.nuget'
           New-Item -ItemType Directory -Path $feed -Force | Out-Null
           dotnet pack nyafs-src/src/NyaFs/NyaFs.csproj -c Release -o $feed
-          dotnet nuget add source $feed --name local-nyafs
+          $pkg = Get-ChildItem $feed -Filter 'NyaFs.*.nupkg' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $pkg) { throw 'NyaFs package was not produced' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($pkg.FullName)
+          try {
+            $entry = $zip.Entries | Where-Object { $_.FullName -eq 'lib/net10.0/NyaFs.dll' } | Select-Object -First 1
+            if (-not $entry) { throw 'NyaFs package has no lib/net10.0/NyaFs.dll' }
+            $ms = New-Object System.IO.MemoryStream
+            $s = $entry.Open(); $s.CopyTo($ms); $s.Dispose()
+            $dll = [Text.Encoding]::Latin1.GetString($ms.ToArray())
+            if (-not $dll.Contains('NyaFs.Filesystem.Ntfs.attrdef.bin.gz')) { throw "Packed NyaFs $($pkg.Name) has no NTFS embedded resources" }
+          } finally { $zip.Dispose() }
           Get-ChildItem $feed
 
+      - name: Configure NuGet (local NyaFs first)
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'local.nuget'
+          Remove-Item (Join-Path $env:USERPROFILE '.nuget\packages\nyafs') -Recurse -Force -ErrorAction SilentlyContinue
+          @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local-nyafs" value="$feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="local-nyafs"><package pattern="NyaFs" /></packageSource>
+              <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+            </packageSourceMapping>
+          </configuration>
+          "@ | Set-Content -Path NuGet.config -Encoding UTF8
+          Get-Content NuGet.config
+
       - name: Restore
-        run: dotnet restore NyaImageTool.sln
+        shell: pwsh
+        run: |
+          dotnet restore NyaImageTool.sln
+          $assets = Get-Content 'NyaImageTool\obj\project.assets.json' -Raw | ConvertFrom-Json
+          $lib = $assets.libraries.PSObject.Properties | Where-Object { $_.Name -like 'NyaFs/*' } | Select-Object -First 1
+          if (-not $lib) { throw 'NyaFs is not in the restore graph' }
+          Write-Host "Restored $($lib.Name)"
+          $ver = ($lib.Name -split '/')[1]
+          $dll = Join-Path $env:USERPROFILE ".nuget\packages\nyafs\$ver\lib\net10.0\NyaFs.dll"
+          if (-not (Test-Path $dll)) { throw "NyaFs.dll not found at $dll" }
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($dll))
+          if (-not $text.Contains('NyaFs.Filesystem.Ntfs.attrdef.bin.gz')) { throw "Restored NyaFs $ver has no NTFS embedded resources ($dll)" }
 
       - name: Build
         run: dotnet build NyaImageTool.sln -c Release --no-restore
@@ -83,4 +126,7 @@ jobs:
             **/*.binlog
             **/*.log
             TestResults/**/*.trx
+            ${{ runner.temp }}/local.nuget/*.nupkg
+            NyaImageTool/obj/project.assets.json
+            NuGet.config
           if-no-files-found: ignore
