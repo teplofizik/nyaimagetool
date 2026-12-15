@@ -28,6 +28,7 @@ Declarative builds:
 
 Formats:
 
+- [disk.md](disk.md) - raw disk partition tables (MBR/GPT/APM/BSD/Sun/SGI/Amiga/Atari/PC-98/AIX)
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),
   [jffs2.md](jffs2.md), [yaffs2.md](yaffs2.md), [erofs.md](erofs.md),
   [exfat.md](exfat.md), [cimg.md](cimg.md), [jeefs.md](jeefs.md),
