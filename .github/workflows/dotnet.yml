@@ -47,15 +47,23 @@ jobs:
           dotnet pack nyafs-src/src/NyaFs/NyaFs.csproj -c Release -o $feed
           $pkg = Get-ChildItem $feed -Filter 'NyaFs.*.nupkg' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $pkg) { throw 'NyaFs package was not produced' }
+          Get-ChildItem nyafs-src/src/NyaFs/Filesystem/Ntfs/Resources
+          Select-String -Path nyafs-src/src/NyaFs/NyaFs.csproj -Pattern 'EmbeddedResource'
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = [System.IO.Compression.ZipFile]::OpenRead($pkg.FullName)
           try {
-            $entry = $zip.Entries | Where-Object { $_.FullName -eq 'lib/net10.0/NyaFs.dll' } | Select-Object -First 1
-            if (-not $entry) { throw 'NyaFs package has no lib/net10.0/NyaFs.dll' }
-            $ms = New-Object System.IO.MemoryStream
-            $s = $entry.Open(); $s.CopyTo($ms); $s.Dispose()
-            $dll = [Text.Encoding]::Latin1.GetString($ms.ToArray())
-            if (-not $dll.Contains('NyaFs.Filesystem.Ntfs.attrdef.bin.gz')) { throw "Packed NyaFs $($pkg.Name) has no NTFS embedded resources" }
+            $missing = @()
+            foreach ($tfm in @('net10.0', 'net9.0', 'net8.0', 'netstandard2.0')) {
+              $entry = $zip.Entries | Where-Object { $_.FullName -eq "lib/$tfm/NyaFs.dll" } | Select-Object -First 1
+              if (-not $entry) { $missing += "lib/$tfm/NyaFs.dll"; Write-Host "$tfm missing"; continue }
+              $ms = New-Object System.IO.MemoryStream
+              $s = $entry.Open(); $s.CopyTo($ms); $s.Dispose()
+              $dll = [Text.Encoding]::Latin1.GetString($ms.ToArray())
+              $has = $dll.Contains('NyaFs.Filesystem.Ntfs.attrdef.bin.gz')
+              Write-Host "$tfm embedded NTFS resources: $has"
+              if (-not $has) { $missing += $tfm }
+            }
+            if ($missing.Count -gt 0) { throw "Packed NyaFs $($pkg.Name) is missing NTFS embedded resources: $($missing -join ', ')" }
           } finally { $zip.Dispose() }
           Get-ChildItem $feed
 
