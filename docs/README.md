@@ -14,6 +14,7 @@ Verification:
 - [remove.md](remove.md) - `remove` for host-side cleanup of test artefacts
 - [analyze.md](analyze.md) - `inspect --analyze` (entropy/strings/magic)
 - [oracles.md](oracles.md) - generate reference images and verify them with external tools (fsck, mount, TSK, debugfs)
+- [testing.md](testing.md) - test data policy: fixtures vs external corpus, package smoke checks, CI split
 - [hardlinks.md](hardlinks.md) - hardlink identity in the universal model (ext2/3/4, XFS, UFS1/2, ReiserFS, GFS2, OCFS2, JFS, Btrfs, NTFS, APFS, HFS+)
 
 Declarative builds:

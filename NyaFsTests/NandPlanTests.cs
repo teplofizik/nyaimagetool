@@ -18,6 +18,15 @@ namespace NyaFsTests
         private static string Fixture(string Name) =>
             Path.Combine(AppContext.BaseDirectory, "Fixtures", Name);
 
+        private static byte[] FixtureBytes(string Name)
+        {
+            using var Stream = File.OpenRead(Fixture(Name + ".gz"));
+            using var Gzip = new System.IO.Compression.GZipStream(Stream, System.IO.Compression.CompressionMode.Decompress);
+            using var Output = new MemoryStream();
+            Gzip.CopyTo(Output);
+            return Output.ToArray();
+        }
+
         private static byte[] Wrap(byte[] Logical, int PageSize, int OobSize)
         {
             var Pages = Logical.Length / PageSize;
@@ -163,7 +172,7 @@ namespace NyaFsTests
         [Fact]
         public void Plan_Layout_Export_Then_MkImage()
         {
-            var Ubi = File.ReadAllBytes(Fixture("ubifs_sample.ubi"));
+            var Ubi = FixtureBytes("ubifs_sample.ubi");
             var Raw = Wrap(Ubi, Page, 64);
 
             var Dump = Path.Combine(Path.GetTempPath(), "nand-dump-" + Guid.NewGuid().ToString("N") + ".bin");

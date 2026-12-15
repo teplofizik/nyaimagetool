@@ -62,12 +62,12 @@ namespace NyaFsTests
         [InlineData("fixtures/iso_sample.iso")]
         [InlineData("nand/f2fs/sample.f2fs")]
         [InlineData("fixtures/erofs_flat.img")]
-        [InlineData("fixtures/udf_small.img")]
+        [InlineData("fixtures/udf_small.img.gz")]
         [InlineData("fixtures/jffs2_sample.img")]
         [InlineData("fixtures/yaffs2_sample.bin.gz")]
         [InlineData("fixtures/jffs_sample.img")]
         [InlineData("fixtures/yaffs_sample.bin")]
-        [InlineData("fixtures/ubifs_sample.ubi")]
+        [InlineData("fixtures/ubifs_sample.ubi.gz")]
         [InlineData("fixtures/ubifs_sample.raw")]
         public void Repack_Root_Filesystem(string Relative)
         {

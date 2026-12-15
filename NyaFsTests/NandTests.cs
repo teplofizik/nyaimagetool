@@ -16,8 +16,14 @@ namespace NyaFsTests
         private const int Oob = 64;
         private const int BlockSize = 0x20000;
 
-        private static byte[] Fixture(string Name) =>
-            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", Name));
+        private static byte[] Fixture(string Name)
+        {
+            using var Stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", Name + ".gz"));
+            using var Gzip = new System.IO.Compression.GZipStream(Stream, System.IO.Compression.CompressionMode.Decompress);
+            using var Output = new MemoryStream();
+            Gzip.CopyTo(Output);
+            return Output.ToArray();
+        }
 
         /// <summary>Wrap a logical image into a raw NAND dump with an all-FF spare area.</summary>
         private static byte[] Wrap(byte[] Logical, int PageSize, int OobSize)
