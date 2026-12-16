@@ -92,8 +92,33 @@ checksum/option or extension fields, verifies the payload byte-sum checksum and
 exposes the payload as a lazy `payload` child. See `docs/stm32.md`; tests
 `NyaFsTests/Stm32ImageTests.cs`.
 
+## Additional mkimage boot images
+
+The same assembly provides read-only plugins for the following U-Boot
+`mkimage` bootloader containers. Each validates header fields/checksums where
+present, reports header metadata in `inspect`, and exposes the payload as a
+lazy `payload` child:
+
+- `image.imx` (`imx`, `imximage`, `imx-image`, `imx-boot`) - Freescale/NXP i.MX
+  IVT V1/V2 DCD-mode boot images (`entry - header_base` payload offset);
+- `image.kwb` (`kwb`, `kwbimage`, `mvebu-image`) - Marvell MVEBU
+  Kirkwood/Dove/Armada V0/V1 headers with header byte checksum and payload
+  32-bit checksum; SATA sector size auto-detected from data checksum;
+- `image.socfpga` (`socfpga`, `socfpgaimage`, `socfpgaimage_v1`,
+  `altera-socfpga`) - Cyclone V/Arria V and Arria 10 preloaders with `AS01`
+  header, header byte checksum and trailing CRC-32;
+- `image.omapimage` (`omapimage`, `omap`, `omap-spl`) - TI OMAP CHSETTINGS TOC
+  + little-endian GP header, payload at `0x208`;
+- `image.gpimage` (`gpimage`, `keystone-gp`, `ti-gp`) - TI Keystone 8-byte
+  big-endian GP header (payload size and load address).
+
+See `docs/uboot-images.md` for fields, limits and the mkimage 2025.10 fixture
+generation commands; tests `NyaFsTests/UbootMkimageTests.cs`.
+
 ## Samples
 
 - FIT/uImage samples from OpenWrt images and board SDKs; corpus FIT images. Tests: `UbootFormatTests`, `UbootEnvImageTests`, `FitSignerTests`.
 - STM32MP V1/V2 fixtures generated with U-Boot `mkimage` 2025.10 in
   `NyaFsTests/Fixtures/uboot/` (`Stm32ImageTests`).
+- i.MX V1/V2, KWB V0/V1, SoCFPGA V0/V1, OMAP and GP fixtures generated with
+  U-Boot `mkimage` 2025.10 (`UbootMkimageTests`).

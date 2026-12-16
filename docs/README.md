@@ -34,6 +34,7 @@ Formats:
 - [androiddat.md](androiddat.md) - Android block OTA data (`system.new.dat.br` + `system.transfer.list`)
 - [uefi.md](uefi.md) - UEFI firmware volumes / FFS / sections (LZMA, embedded FVs)
 - [stm32.md](stm32.md) - STM32MP `stm32image` V1/V2 boot images (`mkimage`)
+- [uboot-images.md](uboot-images.md) - i.MX, Marvell KWB, SoCFPGA, OMAP and TI Keystone GP `mkimage` boot images
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),
   [jffs2.md](jffs2.md), [yaffs2.md](yaffs2.md), [erofs.md](erofs.md),
   [exfat.md](exfat.md), [cimg.md](cimg.md), [jeefs.md](jeefs.md),
