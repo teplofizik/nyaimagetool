@@ -27,10 +27,14 @@ namespace NyaFsVmDisks
         public readonly string CreatorApp;
         public readonly string Uuid;
         public readonly string ParentName;
+        public bool BackingResolved => (ParentVhd != null) || (ParentRaw != null);
         public readonly bool Readable;
         public readonly string UnsupportedReason;
 
         private readonly ImageData Image;
+        private VhdImage ParentVhd;
+        private ImageData ParentRaw;
+        private ImageData OwnedSource;
         private readonly Dictionary<uint, uint> BatCache = new Dictionary<uint, uint>();
         private byte[] CachedBlock;
         private uint CachedBlockIndex = uint.MaxValue;
@@ -81,9 +85,11 @@ namespace NyaFsVmDisks
             return ~Sum;
         }
 
-        public static VhdImage TryParse(ImageData Image)
+        public static VhdImage TryParse(ImageData Image) => TryParseInternal(Image, 0);
+
+        private static VhdImage TryParseInternal(ImageData Image, int Depth)
         {
-            if ((Image == null) || (Image.Length < 512))
+            if ((Image == null) || (Image.Length < 512) || (Depth > 8))
                 return null;
             try
             {
@@ -178,9 +184,9 @@ namespace NyaFsVmDisks
                     ParentName += (char)((Hi << 8) | Lo);
                 }
 
-                bool Supported = (DiskType == VHD_DYNAMIC);
-                string Reason = Supported ? null :
-                    (DiskType == VHD_DIFFERENCING ? "differencing VHD disks are not supported" : null);
+                bool IsDifferencing = (DiskType == VHD_DIFFERENCING);
+                bool Supported = (DiskType == VHD_DYNAMIC) || IsDifferencing;
+                string Reason = null;
                 if (Supported)
                 {
                     // Verify the BAT points to blocks that fit inside the file.
@@ -199,9 +205,69 @@ namespace NyaFsVmDisks
                         }
                     }
                 }
-                return new VhdImage(Image, false, VirtualSize, DiskType, BlockSize,
+
+                VhdImage ParentVhd = null;
+                ImageData ParentRaw = null;
+                if (Supported && IsDifferencing)
+                {
+                    if (String.IsNullOrEmpty(ParentName))
+                    {
+                        Supported = false;
+                        Reason = "differencing VHD has no parent name";
+                    }
+                    else
+                    {
+                        string ParentPath = ResolveBackingPath(ParentName, Image.SourceName);
+                        if ((ParentPath == null) || !File.Exists(ParentPath))
+                        {
+                            Supported = false;
+                            Reason = $"parent VHD '{ParentName}' not found";
+                        }
+                        else
+                        {
+                            ImageData ParentData = null;
+                            try
+                            {
+                                ParentData = ImageData.OpenFile(ParentPath);
+                                if (VhdImage.Detect(ParentData))
+                                {
+                                    var Parent = TryParseInternal(ParentData, Depth + 1);
+                                    if ((Parent == null) || !Parent.Readable)
+                                    {
+                                        string ParentReason = Parent?.UnsupportedReason ?? "invalid VHD";
+                                        Parent?.Dispose();
+                                        ParentData.Dispose();
+                                        Supported = false;
+                                        Reason = $"parent VHD '{ParentName}' is not readable: {ParentReason}";
+                                    }
+                                    else
+                                    {
+                                        Parent.OwnedSource = ParentData;
+                                        ParentVhd = Parent;
+                                    }
+                                }
+                                else
+                                {
+                                    ParentRaw = ParentData;
+                                    ParentData = null;
+                                }
+                            }
+                            catch (Exception E)
+                            {
+                                try { ParentData?.Dispose(); } catch { }
+                                Supported = false;
+                                Reason = $"cannot open parent VHD '{ParentName}': {E.Message}";
+                            }
+                        }
+                    }
+                }
+
+                var Result = new VhdImage(Image, false, VirtualSize, DiskType, BlockSize,
                     MaxEntries, TableOffset, BitmapSize, CreatorApp, Uuid, ParentName,
                     Supported, Reason);
+                Result.ParentVhd = ParentVhd;
+                Result.ParentRaw = ParentRaw;
+                return Result;
             }
             catch
             {
@@ -223,6 +289,59 @@ namespace NyaFsVmDisks
             return Value;
         }
 
+        private static string ResolveBackingPath(string BackingFile, string SourceName)
+        {
+            try
+            {
+                var Name = (BackingFile ?? "").Trim();
+                if (Name.Length == 0)
+                    return null;
+                if (System.IO.Path.IsPathRooted(Name))
+                    return Name;
+                string Dir = null;
+                if (!String.IsNullOrEmpty(SourceName))
+                {
+                    try { Dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(SourceName)); }
+                    catch { Dir = null; }
+                }
+                if (String.IsNullOrEmpty(Dir))
+                    Dir = Environment.CurrentDirectory;
+                return System.IO.Path.GetFullPath(System.IO.Path.Combine(Dir, Name));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void ReadParent(long Offset, byte[] Buffer, int BufferOffset, int Count)
+        {
+            if (Count <= 0)
+                return;
+            if (ParentVhd != null)
+            {
+                long Available = Math.Max(0L, Math.Min((long)Count, ParentVhd.VirtualSize - Offset));
+                if (Available > 0)
+                    ParentVhd.ReadBytes(Offset, Buffer, BufferOffset, (int)Available);
+                if (Available < Count)
+                    Array.Clear(Buffer, BufferOffset + (int)Available, Count - (int)Available);
+                return;
+            }
+            if (ParentRaw != null)
+            {
+                long Available = Math.Max(0L, Math.Min((long)Count, ParentRaw.Length - Offset));
+                if (Available > 0)
+                {
+                    var Data = ParentRaw.ReadArray(Offset, (int)Available);
+                    System.Buffer.BlockCopy(Data, 0, Buffer, BufferOffset, (int)Available);
+                }
+                if (Available < Count)
+                    Array.Clear(Buffer, BufferOffset + (int)Available, Count - (int)Available);
+                return;
+            }
+            Array.Clear(Buffer, BufferOffset, Count);
+        }
+
         public void ReadBytes(long Offset, byte[] Buffer, int BufferOffset, int Count)
         {
             if (!Readable)
@@ -230,17 +349,66 @@ namespace NyaFsVmDisks
             if ((Offset < 0) || (Count < 0) || (Offset + Count > VirtualSize))
                 throw new ArgumentOutOfRangeException(nameof(Offset));
 
+            if (Fixed)
+            {
+                if (Offset + Count > Image.Length)
+                    throw new InvalidDataException("Fixed VHD is truncated");
+                var Data = Image.ReadArray(Offset, Count);
+                System.Buffer.BlockCopy(Data, 0, Buffer, BufferOffset, Count);
+                return;
+            }
+
+            bool Differencing = (ParentVhd != null) || (ParentRaw != null);
+            if (Differencing)
+            {
+                while (Count > 0)
+                {
+                    uint BlockIndex = (uint)(Offset / BlockSize);
+                    int InBlock = (int)(Offset % BlockSize);
+                    int SectorInBlock = InBlock / 512;
+                    int InSector = InBlock % 512;
+                    int Chunk = Math.Min(Count, 512 - InSector);
+                    if (BlockIndex >= MaxEntries)
+                    {
+                        ReadParent(Offset, Buffer, BufferOffset, Chunk);
+                    }
+                    else
+                    {
+                        uint Sector = ReadBat(BlockIndex);
+                        if (Sector == 0xFFFFFFFFu)
+                        {
+                            ReadParent(Offset, Buffer, BufferOffset, Chunk);
+                        }
+                        else
+                        {
+                            long BitmapAddr = (long)Sector * 512 + (SectorInBlock / 8);
+                            if ((BitmapAddr < 0) || (BitmapAddr >= Image.Length))
+                                throw new InvalidDataException("VHD bitmap is outside the image");
+                            byte BitmapByte = Image.ReadArray(BitmapAddr, 1)[0];
+                            bool HasSector = (BitmapByte & (1 << (SectorInBlock % 8))) != 0;
+                            if (!HasSector)
+                            {
+                                ReadParent(Offset, Buffer, BufferOffset, Chunk);
+                            }
+                            else
+                            {
+                                long DataOffset = (long)Sector * 512 + BitmapSize + InBlock;
+                                if ((DataOffset < 0) || (DataOffset + Chunk > Image.Length))
+                                    throw new InvalidDataException("VHD block is outside the image");
+                                var Data = Image.ReadArray(DataOffset, Chunk);
+                                System.Buffer.BlockCopy(Data, 0, Buffer, BufferOffset, Chunk);
+                            }
+                        }
+                    }
+                    Offset += Chunk;
+                    BufferOffset += Chunk;
+                    Count -= Chunk;
+                }
+                return;
+            }
+
             while (Count > 0)
             {
-                if (Fixed)
-                {
-                    if (Offset + Count > Image.Length)
-                        throw new InvalidDataException("Fixed VHD is truncated");
-                    var Data = Image.ReadArray(Offset, Count);
-                    System.Buffer.BlockCopy(Data, 0, Buffer, BufferOffset, Count);
-                    return;
-                }
-
                 uint BlockIndex = (uint)(Offset / BlockSize);
                 int InBlock = (int)(Offset % BlockSize);
                 int Chunk = Math.Min(Count, BlockSize - InBlock);
@@ -277,8 +445,37 @@ namespace NyaFsVmDisks
             }
         }
 
+        ~VhdImage()
+        {
+            DisposeCore();
+        }
+
         public void Dispose()
         {
+            DisposeCore();
+            GC.SuppressFinalize(this);
+        }
+
+        private void DisposeCore()
+        {
+            var P = ParentVhd;
+            ParentVhd = null;
+            if (P != null)
+            {
+                try { P.Dispose(); } catch { }
+            }
+            var R = ParentRaw;
+            ParentRaw = null;
+            if (R != null)
+            {
+                try { R.Dispose(); } catch { }
+            }
+            var Owned = OwnedSource;
+            OwnedSource = null;
+            if (Owned != null)
+            {
+                try { Owned.Dispose(); } catch { }
+            }
         }
     }
 
@@ -319,7 +516,8 @@ namespace NyaFsVmDisks
             var Vhd = VhdImage.TryParse(Image);
             if (Vhd == null)
                 yield break;
-            yield return new KeyValuePair<string, string>("type", Vhd.Fixed ? "fixed" : "dynamic");
+            yield return new KeyValuePair<string, string>("type",
+                Vhd.Fixed ? "fixed" : ((Vhd.DiskType == 4) ? "differencing" : "dynamic"));
             yield return new KeyValuePair<string, string>("virtual-size", Vhd.VirtualSize.ToString());
             if (!Vhd.Fixed)
                 yield return new KeyValuePair<string, string>("block-size", Vhd.BlockSize.ToString());
@@ -339,9 +537,12 @@ namespace NyaFsVmDisks
             var Vhd = VhdImage.TryParse(Image);
             if (Vhd == null)
                 return null;
-            string Text = $"VHD {(Vhd.Fixed ? "fixed" : "dynamic")} virtual disk, {Vhd.VirtualSize} bytes";
+            string Kind = Vhd.Fixed ? "fixed" : ((Vhd.DiskType == 4) ? "differencing" : "dynamic");
+            string Text = $"VHD {Kind} virtual disk, {Vhd.VirtualSize} bytes";
             if (!Vhd.Fixed)
                 Text += $", block {Vhd.BlockSize}";
+            if (!String.IsNullOrEmpty(Vhd.ParentName))
+                Text += $", parent '{Vhd.ParentName}'";
             if (!Vhd.Readable)
                 Text += " (not readable: " + (Vhd.UnsupportedReason ?? "unsupported") + ")";
             return Text;

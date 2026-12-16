@@ -310,6 +310,244 @@ def make_vmdk_descriptor(raw):
     return desc.encode("ascii"), raw[:half]
 
 
+
+VHD_BASE_UUID = uuid.UUID("11111111-2222-3333-4444-555555555555").bytes
+
+
+def make_vhd_differencing(raw, parent_name="vhd-diff-base.vhd", block_size=1024 * 1024):
+    uid = uuid.UUID("44444444-5555-4666-8777-888888888888").bytes
+    footer = vhd_footer(4, len(raw), uid)
+    num_blocks = (len(raw) + block_size - 1) // block_size
+    bitmap_size = ((block_size // (8 * 512)) + 511) & ~511
+    table_offset = 1536
+    bat_bytes = ((num_blocks * 4 + 511) // 512) * 512
+    data_start = table_offset + bat_bytes
+    out = bytearray(data_start)
+    out[0:512] = footer
+    h = bytearray(1024)
+    h[0:8] = b"cxsparse"
+    struct.pack_into(">Q", h, 8, 0xFFFFFFFFFFFFFFFF)
+    struct.pack_into(">Q", h, 16, table_offset)
+    struct.pack_into(">I", h, 24, 0x00010000)
+    struct.pack_into(">I", h, 28, num_blocks)
+    struct.pack_into(">I", h, 32, block_size)
+    h[40:56] = VHD_BASE_UUID
+    name_bytes = parent_name.encode("utf-16-be")
+    h[64:64 + len(name_bytes)] = name_bytes
+    struct.pack_into(">I", h, 36, vhd_checksum(h, 36))
+    out[512:1536] = h
+    bat = bytearray(b"\xff" * bat_bytes)
+    # Child block 0: sector bitmap marks only sector 0 present in the child.
+    block = bytearray(raw[:block_size])
+    block[0x100:0x105] = b"CHILD"
+    sector = len(out) // 512
+    struct.pack_into(">I", bat, 0, sector)
+    bitmap = bytearray(bitmap_size)
+    bitmap[0] = 0x01
+    out.extend(bitmap)
+    out.extend(block)
+    out[table_offset:table_offset + bat_bytes] = bat
+    out.extend(footer)
+    return bytes(out)
+
+
+def make_vmdk_child():
+    # Outer descriptor is emitted separately; this is the sparse delta extent.
+    sector = 512
+    capacity = 8192
+    granularity = 128
+    num_gtes = 512
+    grain_bytes = granularity * sector
+    desc_offset = 1
+    desc_size = 20
+    gd_offset = desc_offset + desc_size
+    gt_offset = gd_offset + 1
+    gt_sectors = 4
+    first_grain = ((gt_offset + gt_sectors + granularity - 1) // granularity) * granularity
+    desc = (
+        "# Disk DescriptorFile\n"
+        "version=1\n"
+        "CID=12345678\n"
+        "parentCID=fffffffe\n"
+        'parentFileNameHint="vmdk-parent-base.vmdk"\n'
+        'createType="twoGbMaxExtentSparse"\n'
+        "\n"
+        "# Extent description\n"
+        'RW 8192 SPARSE "vmdk-parent-child-sparse.vmdk"\n'
+    ).encode("ascii")
+    header = vmdk4_header(capacity, granularity, num_gtes, desc_offset, desc_size,
+                          0, gd_offset, first_grain, 1, 1, 0)
+    out = bytearray(first_grain * sector)
+    out[0:len(header)] = header
+    db = desc.ljust(desc_size * sector, b"\x00")
+    out[desc_offset * sector:(desc_offset + desc_size) * sector] = db[:desc_size * sector]
+    gd = struct.pack("<I", gt_offset)
+    out[gd_offset * sector:gd_offset * sector + len(gd)] = gd
+    gt = [0] * num_gtes
+    gt[0] = first_grain
+    gt_bytes = b"".join(struct.pack("<I", e) for e in gt)
+    out[gt_offset * sector:gt_offset * sector + len(gt_bytes)] = gt_bytes
+    grain = bytearray(b"\x00" * grain_bytes)
+    # Base MBR is at grain 0; overlay changes boot-code bytes only.
+    # Copy the minimal MBR sector from the pattern-independent raw below is done
+    # in main by patching; here just reserve zeros and marker.
+    grain[0x100:0x105] = b"CHILD"
+    pos = first_grain * sector
+    if len(out) < pos + grain_bytes:
+        out.extend(b"\x00" * (pos + grain_bytes - len(out)))
+    out[pos:pos + grain_bytes] = grain
+    return bytes(out)
+
+
+def make_vmdk_child_descriptor():
+    return (
+        "# Disk DescriptorFile\n"
+        "version=1\n"
+        "CID=12345678\n"
+        "parentCID=fffffffe\n"
+        'parentFileNameHint="vmdk-parent-base.vmdk"\n'
+        'createType="twoGbMaxExtentSparse"\n'
+        "\n"
+        "# Extent description\n"
+        'RW 8192 SPARSE "vmdk-parent-child-sparse.vmdk"\n'
+    ).encode("ascii")
+
+
+# ---- VHDX ----
+
+CRC32C_TABLE = None
+
+
+def crc32c(data):
+    global CRC32C_TABLE
+    if CRC32C_TABLE is None:
+        tab = []
+        for i in range(256):
+            c = i
+            for _ in range(8):
+                c = (0x82F63B78 ^ (c >> 1)) if (c & 1) else (c >> 1)
+            tab.append(c & 0xFFFFFFFF)
+        CRC32C_TABLE = tab
+    crc = 0xFFFFFFFF
+    for b in data:
+        crc = CRC32C_TABLE[(crc ^ b) & 0xFF] ^ (crc >> 8)
+    return crc & 0xFFFFFFFF
+
+
+VHDX_BAT_GUID = bytes.fromhex("6677c22d23f600429d64115e9bfd4a08")
+VHDX_META_GUID = bytes.fromhex("06a27c8b90479a4bb8fe575f050f886e")
+VHDX_FILE_PARAMS_GUID = bytes.fromhex("3767a1ca36fa434db3b633f0aa44e76b")
+VHDX_VIRTSIZE_GUID = bytes.fromhex("2442a52f1bcd7648b2115dbed83bf4b8")
+VHDX_PAGE83_GUID = bytes.fromhex("ab12cabee6b2234593efc309e000c746")
+VHDX_PHYS_GUID = bytes.fromhex("c748a3cd5d4471449cc9e9885251c556")
+VHDX_LOGICAL_GUID = bytes.fromhex("1dbf41816fa90947ba47f233a8faab5f")
+VHDX_PARENT_GUID = bytes.fromhex("2d5fd3a80bb34d45abf7d3d84834ab0c")
+VHDX_PARENT_TYPE_GUID = bytes.fromhex("b7ef4ab09ed1814ab78925b8e9445913")
+
+
+def vhdx_header(sequence):
+    h = bytearray(4096)
+    h[0:4] = b"head"
+    struct.pack_into("<Q", h, 8, sequence)
+    # file/data/log GUIDs zero (log_guid zero -> no valid log)
+    struct.pack_into("<H", h, 64, 0)
+    struct.pack_into("<H", h, 66, 1)
+    struct.pack_into("<I", h, 68, 1024 * 1024)
+    struct.pack_into("<Q", h, 72, 1024 * 1024)
+    struct.pack_into("<I", h, 4, crc32c(h))
+    return bytes(h)
+
+
+def vhdx_region_table():
+    block = bytearray(65536)
+    block[0:4] = b"regi"
+    struct.pack_into("<I", block, 8, 2)
+    entries = [
+        (VHDX_BAT_GUID, 2 * 1024 * 1024, 1024 * 1024, 1),
+        (VHDX_META_GUID, 3 * 1024 * 1024, 1024 * 1024, 1),
+    ]
+    for i, (guid, off, length, bits) in enumerate(entries):
+        base = 16 + i * 32
+        block[base:base + 16] = guid
+        struct.pack_into("<Q", block, base + 16, off)
+        struct.pack_into("<I", block, base + 24, length)
+        struct.pack_into("<I", block, base + 28, bits)
+    struct.pack_into("<I", block, 4, crc32c(block))
+    return bytes(block)
+
+
+def make_vhdx(raw, fixed=False, differencing=False):
+    block_size = 1024 * 1024
+    logical = 512
+    physical = 512
+    virtual_size = len(raw)
+    data_blocks = (virtual_size + block_size - 1) // block_size
+
+    # Header section (1 MiB) + log (1 MiB) + BAT (1 MiB) + metadata (1 MiB).
+    out = bytearray(4 * 1024 * 1024)
+    out[0:8] = b"vhdxfile"
+    out[64 * 1024:64 * 1024 + 4096] = vhdx_header(1)
+    out[128 * 1024:128 * 1024 + 4096] = vhdx_header(2)
+    rt = vhdx_region_table()
+    out[192 * 1024:256 * 1024] = rt
+    out[256 * 1024:320 * 1024] = rt
+
+    meta = bytearray(1024 * 1024)
+    meta[0:8] = b"metadata"
+    struct.pack_into("<H", meta, 8, 0)
+    entry_guid_list = [
+        (VHDX_FILE_PARAMS_GUID, 0x10000, 8),
+        (VHDX_VIRTSIZE_GUID, 0x10010, 8),
+        (VHDX_PAGE83_GUID, 0x10020, 16),
+        (VHDX_LOGICAL_GUID, 0x10030, 4),
+        (VHDX_PHYS_GUID, 0x10038, 4),
+    ]
+    if differencing:
+        entry_guid_list.append((VHDX_PARENT_GUID, 0x10040, 0x80))
+    struct.pack_into("<H", meta, 10, len(entry_guid_list))
+    for i, (guid, item_off, item_len) in enumerate(entry_guid_list):
+        base = 32 + i * 32
+        meta[base:base + 16] = guid
+        struct.pack_into("<I", meta, base + 16, item_off)
+        struct.pack_into("<I", meta, base + 20, item_len)
+        struct.pack_into("<I", meta, base + 24, 4)
+    data_bits = (1 if fixed else 0) | (2 if differencing else 0)
+    struct.pack_into("<II", meta, 0x10000, block_size, data_bits)
+    struct.pack_into("<Q", meta, 0x10010, virtual_size)
+    meta[0x10020:0x10030] = bytes.fromhex("11223344556677889900aabbccddeeff")
+    struct.pack_into("<I", meta, 0x10030, logical)
+    struct.pack_into("<I", meta, 0x10038, physical)
+    if differencing:
+        loc = 0x10040
+        meta[loc:loc + 16] = VHDX_PARENT_TYPE_GUID
+        struct.pack_into("<HH", meta, loc + 16, 0, 1)
+        key = "relative_path".encode("utf-16-le")
+        val = "vhdx-fixed-mbr.vhdx".encode("utf-16-le")
+        key_off = 0x10100
+        val_off = 0x10140
+        meta[key_off:key_off + len(key)] = key
+        meta[val_off:val_off + len(val)] = val
+        struct.pack_into("<IIHH", meta, loc + 20, key_off, val_off, len(key), len(val))
+    out[3 * 1024 * 1024:4 * 1024 * 1024] = meta
+
+    bat_entries = []
+    file_pos = 4 * 1024 * 1024
+    for bi in range(data_blocks):
+        block = raw[bi * block_size:(bi + 1) * block_size]
+        if len(block) < block_size:
+            block += b"\x00" * (block_size - len(block))
+        if not any(block) and not fixed:
+            bat_entries.append(2)  # PAYLOAD_BLOCK_ZERO
+            continue
+        this_pos = file_pos
+        out.extend(block)
+        file_pos += block_size
+        bat_entries.append(this_pos | 6)  # FULLY_PRESENT
+    for i, e in enumerate(bat_entries):
+        struct.pack_into("<Q", out, 2 * 1024 * 1024 + i * 8, e)
+    return bytes(out)
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     raw = make_raw()
@@ -329,6 +567,21 @@ def main():
     emit("vmdk-flat-descriptor-flat.vmdk", flat)
     emit("vmdk-sparse-mbr.vmdk", make_vmdk_sparse(raw, False))
     emit("vmdk-stream-mbr.vmdk", make_vmdk_sparse(raw, True))
+    emit("vhd-differencing-mbr.vhd", make_vhd_differencing(raw))
+    child_desc = make_vmdk_child_descriptor()
+    child_sparse = bytearray(make_vmdk_child())
+    # The child grain 0 should contain the base MBR with modified boot bytes.
+    sector = 512
+    gran = 128
+    first_grain = 128
+    grain0 = bytearray(raw[:gran * sector])
+    grain0[0x100:0x105] = b"CHILD"
+    child_sparse[first_grain * sector:first_grain * sector + len(grain0)] = grain0
+    emit("vmdk-parent-child.vmdk", child_desc)
+    emit("vmdk-parent-child-sparse.vmdk", bytes(child_sparse))
+    emit("vhdx-dynamic-mbr.vhdx", make_vhdx(raw, fixed=False))
+    emit("vhdx-fixed-mbr.vhdx", make_vhdx(raw, fixed=True))
+    emit("vhdx-differencing-mbr.vhdx", make_vhdx(raw, fixed=False, differencing=True))
 
 
 if __name__ == "__main__":

@@ -41,6 +41,31 @@ namespace NyaFsVmDisks
         private readonly Dictionary<uint, uint[]> GtCache = new Dictionary<uint, uint[]>();
         private long CachedGrainIndex = -1;
         private byte[] CachedGrainData;
+        private IVirtualDiskImage ParentImage;
+        private long ParentOffset;
+
+        internal void SetParent(IVirtualDiskImage Parent, long ParentOffset)
+        {
+            this.ParentImage = Parent;
+            this.ParentOffset = ParentOffset;
+        }
+
+        private void ReadParent(long Offset, byte[] Buffer, int BufferOffset, int Count)
+        {
+            if (Count <= 0)
+                return;
+            if (ParentImage != null)
+            {
+                long ParentPos = ParentOffset + Offset;
+                long Available = Math.Max(0L, Math.Min((long)Count, ParentImage.VirtualSize - ParentPos));
+                if (Available > 0)
+                    ParentImage.ReadBytes(ParentPos, Buffer, BufferOffset, (int)Available);
+                if (Available < Count)
+                    Array.Clear(Buffer, BufferOffset + (int)Available, Count - (int)Available);
+                return;
+            }
+            Array.Clear(Buffer, BufferOffset, Count);
+        }
 
         private VmdkSparseExtent(ImageData Image, bool OwnImage, int Version, uint Flags,
             long CapacitySectors, long Granularity, int NumGtesPerGt, long GdOffsetBytes,
@@ -249,9 +274,13 @@ namespace NyaFsVmDisks
                 int InGrain = (int)(Offset % GranularityBytes);
                 int Chunk = Math.Min(Count, GranularityBytes - InGrain);
                 uint Entry = GetGrainEntry(GrainIndex, out bool Zero);
-                if (Zero || (Entry == 0))
+                if (Zero)
                 {
                     Array.Clear(Buffer, BufferOffset, Chunk);
+                }
+                else if (Entry == 0)
+                {
+                    ReadParent(Offset, Buffer, BufferOffset, Chunk);
                 }
                 else if (Compressed)
                 {
@@ -343,13 +372,18 @@ namespace NyaFsVmDisks
         public readonly bool Readable;
         public readonly string UnsupportedReason;
         public readonly int Version;
+        public readonly string ParentHint;
+        public bool BackingResolved => ParentImage != null;
         public long VirtualSize { get; private set; }
 
         private readonly List<ExtentSpan> Extents = new List<ExtentSpan>();
         private bool Disposed;
+        private IVirtualDiskImage ParentImage;
+        private bool OwnParent;
+        private ImageData OwnedSource;
 
         private VmdkImage(bool SparseSingleFile, bool Compressed, int GrainSizeBytes,
-            int ExtentCount, bool Readable, string UnsupportedReason, int Version)
+            int ExtentCount, bool Readable, string UnsupportedReason, int Version, string ParentHint)
         {
             this.SparseSingleFile = SparseSingleFile;
             this.Compressed = Compressed;
@@ -358,6 +392,7 @@ namespace NyaFsVmDisks
             this.Readable = Readable;
             this.UnsupportedReason = UnsupportedReason;
             this.Version = Version;
+            this.ParentHint = ParentHint ?? "";
         }
 
         private void AddSpan(ExtentSpan Span)
@@ -417,7 +452,90 @@ namespace NyaFsVmDisks
             }
         }
 
-        public static VmdkImage TryParse(ImageData Image)
+        private static string ExtractParentHint(string Text)
+        {
+            if (String.IsNullOrEmpty(Text))
+                return "";
+            var M = Regex.Match(Text, "parentFileNameHint\\s*=\\s*\"([^\"]+)\"",
+                RegexOptions.IgnoreCase);
+            return M.Success ? M.Groups[1].Value : "";
+        }
+
+        private static bool TryOpenParent(ImageData Image, string Hint, int Depth,
+            out IVirtualDiskImage Parent, out string Error)
+        {
+            Parent = null;
+            Error = null;
+            if (String.IsNullOrWhiteSpace(Hint))
+                return true;
+            if (Depth >= 8)
+            {
+                Error = "VMDK parent chain is too deep";
+                return false;
+            }
+            if (!ResolvePath(Image.SourceName, Hint.Trim(), out var FullPath) || !File.Exists(FullPath))
+            {
+                Error = $"parent VMDK '{Hint}' not found";
+                return false;
+            }
+            ImageData Data = null;
+            try
+            {
+                Data = ImageData.OpenFile(FullPath);
+                if (VmdkSparseExtent.Detect(Data) || LooksLikeDescriptor(Data))
+                {
+                    var Child = TryParseInternal(Data, Depth + 1);
+                    if ((Child == null) || !Child.Readable)
+                    {
+                        string ChildReason = Child?.UnsupportedReason ?? "invalid VMDK";
+                        Child?.Dispose();
+                        Data.Dispose();
+                        Error = $"parent VMDK '{Hint}' is not readable: {ChildReason}";
+                        return false;
+                    }
+                    Child.OwnedSource = Data;
+                    Parent = Child;
+                    return true;
+                }
+                Parent = new VmdkFlatExtent(Data, 0, Data.Length);
+                return true;
+            }
+            catch (Exception E)
+            {
+                try { Data?.Dispose(); } catch { }
+                Error = $"cannot open parent VMDK '{Hint}': {E.Message}";
+                return false;
+            }
+        }
+
+        private static string ReadSparseDescriptorText(ImageData Image)
+        {
+            try
+            {
+                var H = Image.ReadArray(0, 79);
+                ulong DescOffset = BinaryPrimitives.ReadUInt64LittleEndian(H.AsSpan(28, 8));
+                ulong DescSize = BinaryPrimitives.ReadUInt64LittleEndian(H.AsSpan(36, 8));
+                if ((DescSize == 0) || (DescOffset > (ulong)Int64.MaxValue / 512) ||
+                    (DescSize > (ulong)Int64.MaxValue / 512))
+                    return "";
+                long ByteOffset = (long)DescOffset * 512;
+                long ByteLength = (long)DescSize * 512;
+                if ((ByteOffset < 0) || (ByteOffset >= Image.Length))
+                    return "";
+                ByteLength = Math.Min(ByteLength, Math.Min(Image.Length - ByteOffset, 1024 * 1024));
+                if (ByteLength <= 0)
+                    return "";
+                return Encoding.UTF8.GetString(Image.ReadArray(ByteOffset, (int)ByteLength));
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        public static VmdkImage TryParse(ImageData Image) => TryParseInternal(Image, 0);
+
+        private static VmdkImage TryParseInternal(ImageData Image, int Depth)
         {
             if (Image == null)
                 return null;
@@ -426,14 +544,24 @@ namespace NyaFsVmDisks
                 var Extent = VmdkSparseExtent.TryParse(Image, false);
                 if (Extent == null)
                     return null;
+                string Hint = ExtractParentHint(ReadSparseDescriptorText(Image));
+                bool ParentOk = TryOpenParent(Image, Hint, Depth, out var Parent, out var ParentError);
+                bool Readable = Extent.Readable && ParentOk;
+                string Reason = !Extent.Readable ? Extent.UnsupportedReason : ParentError;
                 var Result = new VmdkImage(true, Extent.Compressed, Extent.GranularityBytes,
-                    1, Extent.Readable, Extent.UnsupportedReason, Extent.Version);
+                    1, Readable, Reason, Extent.Version, Hint);
                 Result.AddSpan(new ExtentSpan
                 {
                     Start = 0,
                     Length = Extent.VirtualSize,
                     Extent = Extent
                 });
+                Result.ParentImage = Parent;
+                Result.OwnParent = Parent != null;
+                if (Readable && (Parent != null))
+                    Extent.SetParent(Parent, 0);
+                if (!Readable)
+                    Result.Dispose();
                 return Result;
             }
 
@@ -569,12 +697,34 @@ namespace NyaFsVmDisks
                     Offset += Length;
                 }
 
+                string ParentHint = ExtractParentHint(Text);
+                IVirtualDiskImage Parent = null;
+                if (Readable)
+                {
+                    if (!TryOpenParent(Image, ParentHint, Depth, out Parent, out var ParentError))
+                    {
+                        Readable = false;
+                        Reason = ParentError;
+                    }
+                }
                 var Result = new VmdkImage(false, AnyCompressed, AnyGrainBytes,
-                    Spans.Count, Readable, Reason, 0);
+                    Spans.Count, Readable, Reason, 0, ParentHint);
                 foreach (var Span in Spans)
                     Result.AddSpan(Span);
+                Result.ParentImage = Parent;
+                Result.OwnParent = Parent != null;
+                if (Readable && (Parent != null))
+                {
+                    foreach (var Span in Spans)
+                    {
+                        if (Span.Extent is VmdkSparseExtent SparseExtent)
+                            SparseExtent.SetParent(Parent, Span.Start);
+                        else if (Span.Extent is VmdkSparseWindow SparseWindow)
+                            SparseWindow.SetParent(Parent, Span.Start);
+                    }
+                }
                 if (!Readable)
-                    Result.Dispose(false);
+                    Result.Dispose();
                 return Result;
             }
             catch
@@ -602,13 +752,22 @@ namespace NyaFsVmDisks
                 }
                 if (Span == null)
                 {
-                    // Descriptor gap: reads as zero.
+                    // Descriptor gap: fall back to the parent image or zero.
                     long Next = VirtualSize;
                     foreach (var E in Extents)
                         if (E.Start > Offset && E.Start < Next)
                             Next = E.Start;
                     int ZChunk = (int)Math.Min(Count, Next - Offset);
-                    Array.Clear(Buffer, BufferOffset, ZChunk);
+                    if (ParentImage != null)
+                    {
+                        long Avail = Math.Max(0L, Math.Min((long)ZChunk, ParentImage.VirtualSize - Offset));
+                        if (Avail > 0)
+                            ParentImage.ReadBytes(Offset, Buffer, BufferOffset, (int)Avail);
+                        if (Avail < ZChunk)
+                            Array.Clear(Buffer, BufferOffset + (int)Avail, ZChunk - (int)Avail);
+                    }
+                    else
+                        Array.Clear(Buffer, BufferOffset, ZChunk);
                     Offset += ZChunk;
                     BufferOffset += ZChunk;
                     Count -= ZChunk;
@@ -639,6 +798,17 @@ namespace NyaFsVmDisks
                 try { E.Extent?.Dispose(); } catch { }
             }
             Extents.Clear();
+            if (OwnParent && (ParentImage != null))
+            {
+                try { ParentImage.Dispose(); } catch { }
+            }
+            ParentImage = null;
+            OwnParent = false;
+            if (OwnedSource != null)
+            {
+                try { OwnedSource.Dispose(); } catch { }
+                OwnedSource = null;
+            }
         }
 
         private sealed class VmdkSparseWindow : IVirtualDiskImage
@@ -651,6 +821,9 @@ namespace NyaFsVmDisks
                 this.Inner = Inner;
                 VirtualSize = Size;
             }
+
+            internal void SetParent(IVirtualDiskImage Parent, long ParentOffset) =>
+                Inner.SetParent(Parent, ParentOffset);
 
             public void ReadBytes(long Offset, byte[] Buffer, int BufferOffset, int Count) =>
                 Inner.ReadBytes(Offset, Buffer, BufferOffset, Count);
@@ -708,6 +881,8 @@ namespace NyaFsVmDisks
                 yield return new KeyValuePair<string, string>("compression",
                     Vmdk.Compressed ? "deflate" : "none");
             }
+            if (!String.IsNullOrEmpty(Vmdk.ParentHint))
+                yield return new KeyValuePair<string, string>("parent-file", Vmdk.ParentHint);
             yield return new KeyValuePair<string, string>("readable", Vmdk.Readable ? "true" : "false");
             if (!Vmdk.Readable && !String.IsNullOrEmpty(Vmdk.UnsupportedReason))
                 yield return new KeyValuePair<string, string>("unsupported", Vmdk.UnsupportedReason);
@@ -721,6 +896,8 @@ namespace NyaFsVmDisks
             string Text = Vmdk.SparseSingleFile
                 ? $"VMDK sparse virtual disk, {Vmdk.VirtualSize} bytes, grain {Vmdk.GrainSizeBytes}, compression {(Vmdk.Compressed ? "deflate" : "none")}"
                 : $"VMDK descriptor virtual disk, {Vmdk.VirtualSize} bytes, {Vmdk.ExtentCount} extent(s)";
+            if (!String.IsNullOrEmpty(Vmdk.ParentHint))
+                Text += $", parent '{Vmdk.ParentHint}'";
             if (!Vmdk.Readable)
                 Text += " (not readable: " + (Vmdk.UnsupportedReason ?? "unsupported") + ")";
             return Text;

@@ -283,6 +283,175 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Vhdx_Dynamic_Fixed_And_Differencing_Metadata()
+        {
+            var Plugin = new VhdxImagePlugin();
+            foreach (var Case in new[]
+            {
+                (Name: "vhdx-dynamic-mbr.vhdx", Fixed: false, Label: "dynamic"),
+                (Name: "vhdx-fixed-mbr.vhdx", Fixed: true, Label: "fixed")
+            })
+            {
+                var Bytes = Fixture(Case.Name);
+                using (var Data = new ImageData(Bytes, Case.Name))
+                {
+                    Assert.True(Plugin.DetectImage(Data));
+                    var Vhdx = VhdxImage.TryParse(Data);
+                    Assert.NotNull(Vhdx);
+                    Assert.True(Vhdx.Readable, Vhdx.UnsupportedReason);
+                    Assert.Equal(Case.Fixed, Vhdx.Fixed);
+                    Assert.Equal(1024 * 1024, Vhdx.BlockSize);
+                    Assert.Equal(512, Vhdx.LogicalSectorSize);
+                    Assert.Equal(512, Vhdx.PhysicalSectorSize);
+                    Assert.Equal(4, (int)(Vhdx.BatEntryCount));
+                    CheckDisk(Vhdx);
+                    var Options = Plugin.ReadOptions(Data).ToDictionary(P => P.Key, P => P.Value);
+                    Assert.Equal(Case.Label, Options["type"]);
+                    Assert.Equal("1048576", Options["block-size"]);
+                    Assert.Equal("512", Options["logical-sector-size"]);
+                    Assert.Equal("true", Options["readable"]);
+                    Assert.Contains("VHDX", Plugin.ReadDescription(Data));
+                }
+                var Path = WriteTemp(Bytes, Case.Name);
+                try
+                {
+                    VerifyPipeline(Plugin, Path);
+                }
+                finally
+                {
+                    Directory.Delete(System.IO.Path.GetDirectoryName(Path), true);
+                }
+            }
+
+            var DiffBytes = Fixture("vhdx-differencing-mbr.vhdx");
+            using (var Data = new ImageData(DiffBytes, "diff.vhdx"))
+            {
+                var Vhdx = VhdxImage.TryParse(Data);
+                Assert.NotNull(Vhdx);
+                Assert.False(Vhdx.Readable);
+                Assert.True(Vhdx.HasParent);
+                Assert.Equal("vhdx-fixed-mbr.vhdx", Vhdx.ParentName);
+                Assert.Contains("differencing", Vhdx.UnsupportedReason, StringComparison.OrdinalIgnoreCase);
+                Assert.Empty(Plugin.GetImages(Data));
+                var Options = Plugin.ReadOptions(Data).ToDictionary(P => P.Key, P => P.Value);
+                Assert.Equal("vhdx-fixed-mbr.vhdx", Options["parent"]);
+                Assert.Contains("parent", Plugin.ReadDescription(Data));
+            }
+        }
+
+        [Fact]
+        public void Vhd_Differencing_Overlay_Uses_Parent_And_Bitmaps()
+        {
+            var Base = Fixture("vhd-dynamic-mbr.vhd");
+            var Child = Fixture("vhd-differencing-mbr.vhd");
+            var Plugin = new VhdImagePlugin();
+            var Dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "vmdisk-vhd-diff-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Dir);
+            try
+            {
+                var BasePath = System.IO.Path.Combine(Dir, "vhd-diff-base.vhd");
+                var ChildPath = System.IO.Path.Combine(Dir, "vhd-diff-child.vhd");
+                File.WriteAllBytes(BasePath, Base);
+                File.WriteAllBytes(ChildPath, Child);
+
+                using (var Data = ImageData.OpenFile(ChildPath))
+                {
+                    Assert.True(Plugin.DetectImage(Data));
+                    var Vhd = VhdImage.TryParse(Data);
+                    Assert.NotNull(Vhd);
+                    Assert.True(Vhd.Readable, Vhd.UnsupportedReason);
+                    Assert.True(Vhd.BackingResolved);
+                    Assert.Equal(4u, Vhd.DiskType);
+                    Assert.Equal("vhd-diff-base.vhd", Vhd.ParentName);
+                    CheckDisk(Vhd);
+                    var Marker = new byte[5];
+                    Vhd.ReadBytes(0x100, Marker, 0, 5);
+                    Assert.Equal("CHILD", Encoding.ASCII.GetString(Marker));
+                    var Options = Plugin.ReadOptions(Data).ToDictionary(P => P.Key, P => P.Value);
+                    Assert.Equal("differencing", Options["type"]);
+                    Assert.Equal("vhd-diff-base.vhd", Options["parent"]);
+                    Assert.Contains("parent", Plugin.ReadDescription(Data));
+                }
+                VerifyPipeline(Plugin, ChildPath);
+
+                var MissingDir = System.IO.Path.Combine(Dir, "missing");
+                Directory.CreateDirectory(MissingDir);
+                var MissingPath = System.IO.Path.Combine(MissingDir, "vhd-diff-child.vhd");
+                File.WriteAllBytes(MissingPath, Child);
+                using (var Data = ImageData.OpenFile(MissingPath))
+                {
+                    var Vhd = VhdImage.TryParse(Data);
+                    Assert.NotNull(Vhd);
+                    Assert.False(Vhd.Readable);
+                    Assert.Contains("not found", Vhd.UnsupportedReason, StringComparison.OrdinalIgnoreCase);
+                    Assert.Empty(Plugin.GetImages(Data));
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
+            }
+        }
+
+        [Fact]
+        public void Vmdk_Parent_Hint_Overlay_Uses_Parent_For_Unallocated_Grains()
+        {
+            var Base = Fixture("vmdk-sparse-mbr.vmdk");
+            var ChildDesc = Fixture("vmdk-parent-child.vmdk");
+            var ChildSparse = Fixture("vmdk-parent-child-sparse.vmdk");
+            var Plugin = new VmdkImagePlugin();
+            var Dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "vmdisk-vmdk-parent-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Dir);
+            try
+            {
+                var BasePath = System.IO.Path.Combine(Dir, "vmdk-parent-base.vmdk");
+                var ChildPath = System.IO.Path.Combine(Dir, "vmdk-parent-child.vmdk");
+                var SparsePath = System.IO.Path.Combine(Dir, "vmdk-parent-child-sparse.vmdk");
+                File.WriteAllBytes(BasePath, Base);
+                File.WriteAllBytes(ChildPath, ChildDesc);
+                File.WriteAllBytes(SparsePath, ChildSparse);
+
+                using (var Data = ImageData.OpenFile(ChildPath))
+                {
+                    Assert.True(Plugin.DetectImage(Data));
+                    var Vmdk = VmdkImage.TryParse(Data);
+                    Assert.NotNull(Vmdk);
+                    Assert.True(Vmdk.Readable, Vmdk.UnsupportedReason);
+                    Assert.True(Vmdk.BackingResolved);
+                    Assert.Equal("vmdk-parent-base.vmdk", Vmdk.ParentHint);
+                    CheckDisk(Vmdk);
+                    var Marker = new byte[5];
+                    Vmdk.ReadBytes(0x100, Marker, 0, 5);
+                    Assert.Equal("CHILD", Encoding.ASCII.GetString(Marker));
+                    var Options = Plugin.ReadOptions(Data).ToDictionary(P => P.Key, P => P.Value);
+                    Assert.Equal("vmdk-parent-base.vmdk", Options["parent-file"]);
+                    Assert.Contains("parent", Plugin.ReadDescription(Data));
+                }
+                VerifyPipeline(Plugin, ChildPath);
+
+                var MissingDir = System.IO.Path.Combine(Dir, "missing");
+                Directory.CreateDirectory(MissingDir);
+                var MissingPath = System.IO.Path.Combine(MissingDir, "vmdk-parent-child.vmdk");
+                File.WriteAllBytes(MissingPath, ChildDesc);
+                File.WriteAllBytes(System.IO.Path.Combine(MissingDir, "vmdk-parent-child-sparse.vmdk"), ChildSparse);
+                using (var Data = ImageData.OpenFile(MissingPath))
+                {
+                    var Vmdk = VmdkImage.TryParse(Data);
+                    Assert.NotNull(Vmdk);
+                    Assert.False(Vmdk.Readable);
+                    Assert.Contains("parent VMDK", Vmdk.UnsupportedReason, StringComparison.OrdinalIgnoreCase);
+                    Assert.Empty(Plugin.GetImages(Data));
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
+            }
+        }
+
+        [Fact]
         public void VmDisk_Unsupported_Chains_Are_Metadata_Only()
         {
             var VhdBytes = Fixture("vhd-dynamic-mbr.vhd");
