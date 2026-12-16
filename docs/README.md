@@ -31,8 +31,8 @@ Formats:
 - [disk.md](disk.md) - raw disk partition tables (MBR/GPT/APM/BSD/Sun/SGI/Amiga)
 - [qcow2.md](qcow2.md) - QCOW2 virtual disks (read/write, v2/v3, compressed/zero clusters, extended L2, backing files, raw/virtual conversion)
 - [vmdisks.md](vmdisks.md) - VHD/VDI/VMDK/VHDX virtual disks (fixed/dynamic/sparse, descriptors, parent chains)
-- [androiddat.md](androiddat.md) - Android block OTA data (`system.new.dat.br` + `system.transfer.list`)
-- [uefi.md](uefi.md) - UEFI firmware volumes / FFS / sections (LZMA, embedded FVs)
+- [androiddat.md](androiddat.md) - Android block OTA data (`system.new.dat.br` + `system.transfer.list`) and OTA ZIP synthetic system.img entries
+- [uefi.md](uefi.md) - UEFI firmware volumes / FFS / sections (LZMA, embedded FVs) and capsules (FMP/UX/generic)
 - [stm32.md](stm32.md) - STM32MP `stm32image` V1/V2 boot images (`mkimage`)
 - [uboot-images.md](uboot-images.md) - i.MX, Marvell KWB, SoCFPGA, OMAP and TI Keystone GP `mkimage` boot images
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),

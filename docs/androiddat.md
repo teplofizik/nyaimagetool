@@ -40,6 +40,25 @@ pipeline detects the filesystem inside it (ext4, erofs, ...).
 - OTA ZIP handling directly: extract the two files from the archive first;
 - writing/editing `.new.dat`.
 
+## OTA ZIP archive
+
+`AndroidOtaZipArchivePlugin` (`archive.android-ota`, format `android-ota-zip`,
+aliases `android-ota-zip`/`ota-zip`/`android-zip`/`ota`, Priority 125) detects
+ordinary OTA ZIPs that contain a matching `*.new.dat(.br)` +
+`*.transfer.list` pair. `archive` lists all original entries **and** adds a
+lazy synthetic `<base>.img` entry (`system.img`, `vendor.img`, ...) reconstructed
+from the pair:
+
+```text
+archive list update.zip
+archive load update.zip system.img
+archive extract update.zip system.img system.img
+```
+
+Only full-OTA `new`/`zero`/`erase` transfer lists produce synthetic entries;
+incremental (`move`/patch) lists are skipped. `AndroidOtaZipTests` covers both
+Brotli and raw `.new.dat` pairs plus plain/incremental ZIP rejection.
+
 ## Limits and verification
 
 - output size is `max(range end) * 4096` from all transfer commands;
@@ -60,3 +79,9 @@ pipeline detects the filesystem inside it (ext4, erofs, ...).
     `erase` and partial cross-block reads;
   - incremental `move` list reported unsupported, missing transfer list not
     detected, overlapping ranges rejected.
+- tests `NyaFsTests/AndroidOtaZipTests.cs`:
+  - OTA ZIP with `system.new.dat.br` + `system.transfer.list` exposes
+    `system.img` (SHA-256 against the ext4 fixture, `archive load` +
+    `archive extract`);
+  - raw-`.new.dat` pair (`vendor.img`), ordinary ZIP and incremental transfer
+    list rejection.

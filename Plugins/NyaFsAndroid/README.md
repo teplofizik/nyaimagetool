@@ -12,7 +12,9 @@ payloads (`CrAU`).
   Exposes the reconstructed raw partition as `<base>.img` using a lazy
   random-access store, so ext4/erofs/etc. are detected normally. Supports
   BBOTA v1..4 `new`/`zero`/`erase` commands, Brotli and raw data; incremental
-  commands are reported as unsupported. See `docs/androiddat.md`.
+  commands are reported as unsupported. The matching `archive.android-ota` ZIP
+  archive plugin exposes synthetic `<base>.img` entries directly from OTA ZIPs.
+  See `docs/androiddat.md`.
 - `image.sparse` (aliases `simg`, `android-sparse`) - Android sparse image
   (`0xED26FF3A`). Expands raw/fill/don't-care/CRC32 chunks and exposes
   `disk.img`, so ext4/F2FS/FAT/SquashFS detection works as usual.
@@ -33,6 +35,14 @@ payloads (`CrAU`).
   splash container (Nexus 5, some LG devices). Lists each image's name,
   dimensions, screen position and RLE size, and exposes them as PNG children
   (`boot.png`, `charger.png`, ...). Read-only.
+- `archive.android-ota` (aliases `android-ota-zip`, `ota-zip`,
+  `android-zip`, `ota`, Priority 125) - Android OTA update ZIP containing
+  `*.new.dat`/`*.new.dat.br` + matching `*.transfer.list` pairs. In addition to
+  keeping the original ZIP entries visible, the archive exposes a synthetic
+  `<partition>.img` entry (for example `system.img`, `vendor.img`) reconstructed
+  in memory on demand; `archive list/load/extract update.zip system.img` works
+  directly without unpacking the two files. Ordinary ZIPs are still handled by
+  `archive.zip`; incremental transfer lists do not produce synthetic entries.
 - `archive.google-factory` (aliases `google-factory`, `factory`, `google`,
   `nexus`, `pixel`, `fastboot`) — Google Nexus/Pixel factory-image ZIP.
   Detects the `flash-all`/`image-*.zip` bundle layout and flattens the nested
