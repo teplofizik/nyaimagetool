@@ -101,6 +101,39 @@ blob that does not fit into the new partition size is rejected, and growing a
 filesystem requires the corresponding filesystem option (for example
 `fs-size`).
 
+### Template mode (compact move/resize/add/remove)
+
+For an existing disk the layout may name it with `options.template` instead of
+exporting every partition to blobs. Omitted existing partitions are preserved
+automatically, and gap areas outside the regenerated table/partitions are
+copied from the template image (including MBR boot code):
+
+```yaml
+schema: 1
+format: disk
+options: { template: old.img }
+children:
+  - { name: p0, offset: 2097152 }              # move, keep size and data
+  - { name: p1, size: 6291456 }                # grow, preserve existing bytes + zero pad
+  - { name: p2, offset: 16777216, size: 2097152,
+      kind: raw, content: { file: extra.bin } } # add (new partition)
+  - { name: p3, remove: true }                 # remove an existing partition
+```
+
+- A child whose `name` matches a template partition updates it in place:
+  `offset`/`size` are optional (omitted values keep the template values);
+  without `content` the original bytes are copied (truncated or zero-padded
+  when resizing). With `content` the new bytes replace the old ones.
+- A new child needs `offset` (or is placed after the current partitions using
+  `align`) and either content or an explicit `size` (zero-filled).
+- The table type, logical sector size (`sector-size`/`block-size`) and table
+  options are taken from the template; requesting a different `table` is
+  rejected. Existing `mbr-type`, GPT GUIDs, `bsd-type`, `sun-type`,
+  `dvh-type`, `atari-id` and `pc98-type` values are preserved unless overridden
+  in the child.
+- Template mode works for all supported tables; MBR/GPT are the main target for
+  move/resize/add. `layout validate` also validates template layouts.
+
 Defaults and per-table options:
 
 - `mac` — `block-size` (default 512; power of two 512..65536),
