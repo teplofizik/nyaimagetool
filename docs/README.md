@@ -28,7 +28,8 @@ Declarative builds:
 
 Formats:
 
-- [disk.md](disk.md) - raw disk partition tables (MBR/GPT/APM/BSD/Sun/SGI/Amiga/Atari/PC-98/AIX)
+- [disk.md](disk.md) - raw disk partition tables (MBR/GPT/APM/BSD/Sun/SGI/Amiga)
+- [qcow2.md](qcow2.md) - QCOW2 virtual disks (v2/v3, compressed/zero clusters, pipeline usage)
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),
   [jffs2.md](jffs2.md), [yaffs2.md](yaffs2.md), [erofs.md](erofs.md),
   [exfat.md](exfat.md), [cimg.md](cimg.md), [jeefs.md](jeefs.md),

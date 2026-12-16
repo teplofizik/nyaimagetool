@@ -69,6 +69,7 @@
     <ProjectReference Include="..\Plugins\NyaFsInstar\NyaFsInstar.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsPak\NyaFsPak.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLuks\NyaFsLuks.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsQcow2\NyaFsQcow2.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsMotorola\NyaFsMotorola.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNokia\NyaFsNokia.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTeegris\NyaFsTeegris.csproj" />
