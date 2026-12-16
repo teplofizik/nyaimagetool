@@ -28,6 +28,7 @@ namespace NyaFsQcow2
         public readonly int ClusterSize;
         public readonly int L2Bits;
         public readonly int L2Entries;
+        public readonly int SubclusterSize;
         public readonly long VirtualSize;
         public readonly uint CryptMethod;
         public readonly uint L1Size;
@@ -42,8 +43,13 @@ namespace NyaFsQcow2
         public readonly bool Readable;
         public readonly string UnsupportedReason;
         public readonly bool Dirty;
+        public readonly bool ExtendedL2;
+        public bool BackingResolved => (BackingQcow != null) || (BackingRaw != null);
 
         private readonly ImageData Image;
+        private Qcow2Image BackingQcow;
+        private ImageData BackingRaw;
+        private ImageData OwnedSource;
         private readonly Dictionary<ulong, ulong> L1Cache = new Dictionary<ulong, ulong>();
         private readonly Dictionary<ulong, byte[]> L2Cache = new Dictionary<ulong, byte[]>();
         private long CachedClusterIndex = -1;
@@ -53,14 +59,17 @@ namespace NyaFsQcow2
             uint CryptMethod, uint L1Size, long L1TableOffset, ulong IncompatibleFeatures,
             ulong CompatibleFeatures, ulong AutoclearFeatures, int HeaderLength,
             int CompressionType, string BackingFile, uint SnapshotCount,
-            bool Readable, string UnsupportedReason, bool Dirty)
+            bool Readable, string UnsupportedReason, bool Dirty, bool ExtendedL2,
+            Qcow2Image BackingQcow, ImageData BackingRaw)
         {
             this.Image = Image;
             this.Version = Version;
             this.ClusterBits = ClusterBits;
             ClusterSize = 1 << ClusterBits;
-            L2Bits = ClusterBits - 3;
+            this.ExtendedL2 = ExtendedL2;
+            L2Bits = ClusterBits - (ExtendedL2 ? 4 : 3);
             L2Entries = 1 << L2Bits;
+            SubclusterSize = ExtendedL2 ? (ClusterSize / 32) : ClusterSize;
             this.VirtualSize = VirtualSize;
             this.CryptMethod = CryptMethod;
             this.L1Size = L1Size;
@@ -75,6 +84,41 @@ namespace NyaFsQcow2
             this.Readable = Readable;
             this.UnsupportedReason = UnsupportedReason;
             this.Dirty = Dirty;
+            this.BackingQcow = BackingQcow;
+            this.BackingRaw = BackingRaw;
+        }
+
+        ~Qcow2Image()
+        {
+            Dispose(false);
+        }
+
+        public void Dispose()
+        {
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        private void Dispose(bool Disposing)
+        {
+            var Bq = BackingQcow;
+            BackingQcow = null;
+            if (Bq != null)
+            {
+                Bq.Dispose();
+            }
+            var Br = BackingRaw;
+            BackingRaw = null;
+            if (Br != null)
+            {
+                try { Br.Dispose(); } catch { }
+            }
+            var Owned = OwnedSource;
+            OwnedSource = null;
+            if (Owned != null)
+            {
+                try { Owned.Dispose(); } catch { }
+            }
         }
 
         public static bool Detect(ImageData Image)
@@ -94,9 +138,11 @@ namespace NyaFsQcow2
             }
         }
 
-        public static Qcow2Image TryParse(ImageData Image)
+        public static Qcow2Image TryParse(ImageData Image) => TryParseInternal(Image, 0);
+
+        private static Qcow2Image TryParseInternal(ImageData Image, int BackingDepth)
         {
-            if ((Image == null) || (Image.Length < 72))
+            if ((Image == null) || (Image.Length < 72) || (BackingDepth > 8))
                 return null;
             try
             {
@@ -172,6 +218,9 @@ namespace NyaFsQcow2
                 }
 
                 bool Dirty = (Incompatible & 1UL) != 0;
+                bool ExtendedL2 = (Incompatible & (1UL << 4)) != 0;
+                if (ExtendedL2 && (ClusterBits < 14))
+                    return null;
                 string Reason = null;
                 bool Readable = true;
                 if (CryptMethod != 0)
@@ -179,11 +228,6 @@ namespace NyaFsQcow2
                     Readable = false;
                     Reason = (CryptMethod == 1) ? "AES encryption is not supported" :
                         ((CryptMethod == 2) ? "LUKS encryption is not supported" : $"encryption method {CryptMethod} is not supported");
-                }
-                else if (!String.IsNullOrEmpty(BackingFile))
-                {
-                    Readable = false;
-                    Reason = $"backing file '{BackingFile}' is not supported";
                 }
                 else if ((Incompatible & (1UL << 1)) != 0)
                 {
@@ -194,11 +238,6 @@ namespace NyaFsQcow2
                 {
                     Readable = false;
                     Reason = "external data files are not supported";
-                }
-                else if ((Incompatible & (1UL << 4)) != 0)
-                {
-                    Readable = false;
-                    Reason = "extended L2 entries are not supported";
                 }
                 else if ((Incompatible & ~0x1FUL) != 0)
                 {
@@ -223,10 +262,86 @@ namespace NyaFsQcow2
                     CompressionType = 0;
                 }
 
+                Qcow2Image BackingQcow = null;
+                ImageData BackingRaw = null;
+                if (Readable && !String.IsNullOrEmpty(BackingFile))
+                {
+                    string BackingPath = ResolveBackingPath(BackingFile, Image.SourceName);
+                    if ((BackingPath == null) || !File.Exists(BackingPath))
+                    {
+                        Readable = false;
+                        Reason = $"backing file '{BackingFile}' not found";
+                    }
+                    else
+                    {
+                        ImageData BackingData = null;
+                        try
+                        {
+                            BackingData = ImageData.OpenFile(BackingPath);
+                            if (Qcow2Image.Detect(BackingData))
+                            {
+                                var Child = TryParseInternal(BackingData, BackingDepth + 1);
+                                if ((Child == null) || !Child.Readable)
+                                {
+                                    string ChildReason = Child?.UnsupportedReason ?? "invalid QCOW2 backing";
+                                    Child?.Dispose();
+                                    BackingData.Dispose();
+                                    BackingData = null;
+                                    Readable = false;
+                                    Reason = $"backing file '{BackingFile}' is not readable: {ChildReason}";
+                                }
+                                else
+                                {
+                                    Child.OwnedSource = BackingData;
+                                    BackingQcow = Child;
+                                    BackingData = null;
+                                }
+                            }
+                            else
+                            {
+                                BackingRaw = BackingData;
+                                BackingData = null;
+                            }
+                        }
+                        catch (Exception E)
+                        {
+                            try { BackingData?.Dispose(); } catch { }
+                            Readable = false;
+                            Reason = $"backing file '{BackingFile}' cannot be opened: {E.Message}";
+                        }
+                    }
+                }
+
                 uint Snapshots = BinaryPrimitives.ReadUInt32BigEndian(Head.AsSpan(60, 4));
                 return new Qcow2Image(Image, Version, ClusterBits, VirtualSize, CryptMethod,
                     L1Size, L1Offset, Incompatible, Compatible, Autoclear, HeaderLength,
-                    CompressionType, BackingFile, Snapshots, Readable, Reason, Dirty);
+                    CompressionType, BackingFile, Snapshots, Readable, Reason, Dirty,
+                    ExtendedL2, BackingQcow, BackingRaw);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string ResolveBackingPath(string BackingFile, string SourceName)
+        {
+            try
+            {
+                var Name = (BackingFile ?? "").Trim();
+                if (Name.Length == 0)
+                    return null;
+                if (System.IO.Path.IsPathRooted(Name))
+                    return Name;
+                string Dir = null;
+                if (!String.IsNullOrEmpty(SourceName))
+                {
+                    try { Dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(SourceName)); }
+                    catch { Dir = null; }
+                }
+                if (String.IsNullOrEmpty(Dir))
+                    Dir = Environment.CurrentDirectory;
+                return System.IO.Path.GetFullPath(System.IO.Path.Combine(Dir, Name));
             }
             catch
             {
@@ -284,25 +399,42 @@ namespace NyaFsQcow2
             return Table;
         }
 
-        private void ReadClusterSlice(long ClusterIndex, int InCluster, byte[] Buffer,
-            int BufferOffset, int Count)
+        private void ReadBacking(long Offset, byte[] Buffer, int BufferOffset, int Count)
         {
-            ulong L1Index = (ulong)ClusterIndex >> L2Bits;
-            ulong L1Entry = ReadL1Entry(L1Index);
-            ulong L2Offset = L1Entry & EntryOffsetMask;
-            if (L2Offset == 0)
+            if (Count <= 0)
+                return;
+            if (BackingQcow != null)
             {
-                Array.Clear(Buffer, BufferOffset, Count);
+                long Available = Math.Max(0L, Math.Min((long)Count, BackingQcow.VirtualSize - Offset));
+                if (Available > 0)
+                    BackingQcow.ReadBytes(Offset, Buffer, BufferOffset, (int)Available);
+                if (Available < Count)
+                    Array.Clear(Buffer, BufferOffset + (int)Available, Count - (int)Available);
                 return;
             }
+            if (BackingRaw != null)
+            {
+                long Available = Math.Max(0L, Math.Min((long)Count, BackingRaw.Length - Offset));
+                if (Available > 0)
+                {
+                    var Data = BackingRaw.ReadArray(Offset, (int)Available);
+                    System.Buffer.BlockCopy(Data, 0, Buffer, BufferOffset, (int)Available);
+                }
+                if (Available < Count)
+                    Array.Clear(Buffer, BufferOffset + (int)Available, Count - (int)Available);
+                return;
+            }
+            Array.Clear(Buffer, BufferOffset, Count);
+        }
 
-            var L2Table = ReadL2Table(L2Offset);
-            int L2Index = (int)(ClusterIndex & (L2Entries - 1));
-            ulong Entry = BinaryPrimitives.ReadUInt64BigEndian(L2Table.AsSpan(L2Index * 8, 8));
+        private void ReadStandardCluster(long ClusterIndex, int InCluster, byte[] Buffer,
+            int BufferOffset, int Count, ulong Entry)
+        {
+            long GuestOffset = ClusterIndex * ClusterSize + InCluster;
 
             if (Entry == 0)
             {
-                Array.Clear(Buffer, BufferOffset, Count);
+                ReadBacking(GuestOffset, Buffer, BufferOffset, Count);
                 return;
             }
 
@@ -323,7 +455,7 @@ namespace NyaFsQcow2
             ulong HostOffset = Entry & EntryOffsetMask;
             if (HostOffset == 0)
             {
-                Array.Clear(Buffer, BufferOffset, Count);
+                ReadBacking(GuestOffset, Buffer, BufferOffset, Count);
                 return;
             }
             if ((HostOffset % (ulong)ClusterSize) != 0)
@@ -334,6 +466,80 @@ namespace NyaFsQcow2
 
             var Data = Image.ReadArray((long)HostOffset + InCluster, Count);
             System.Buffer.BlockCopy(Data, 0, Buffer, BufferOffset, Count);
+        }
+
+        private void ReadClusterSlice(long ClusterIndex, int InCluster, byte[] Buffer,
+            int BufferOffset, int Count)
+        {
+            ulong L1Index = (ulong)ClusterIndex >> L2Bits;
+            ulong L1Entry = ReadL1Entry(L1Index);
+            ulong L2Offset = L1Entry & EntryOffsetMask;
+            long GuestOffset = ClusterIndex * ClusterSize + InCluster;
+            if (L2Offset == 0)
+            {
+                ReadBacking(GuestOffset, Buffer, BufferOffset, Count);
+                return;
+            }
+
+            var L2Table = ReadL2Table(L2Offset);
+            int L2Index = (int)(ClusterIndex & (L2Entries - 1));
+            if (ExtendedL2)
+            {
+                int Base = L2Index * 16;
+                ulong First = BinaryPrimitives.ReadUInt64BigEndian(L2Table.AsSpan(Base, 8));
+                ulong Bitmap = BinaryPrimitives.ReadUInt64BigEndian(L2Table.AsSpan(Base + 8, 8));
+
+                if ((First & CompressedFlag) != 0)
+                {
+                    var Cluster = GetDecompressedCluster(ClusterIndex, First);
+                    System.Buffer.BlockCopy(Cluster, InCluster, Buffer, BufferOffset, Count);
+                    return;
+                }
+
+                int SubSize = ClusterSize / 32;
+                ulong HostOffset = First & EntryOffsetMask;
+                bool HostValidated = false;
+                int Pos = InCluster;
+                int BufPos = BufferOffset;
+                int Remaining = Count;
+                while (Remaining > 0)
+                {
+                    int SubIndex = Pos / SubSize;
+                    int SubOff = Pos % SubSize;
+                    int Chunk = Math.Min(Remaining, SubSize - SubOff);
+                    bool ZeroFlag = (Bitmap & (1UL << (32 + SubIndex))) != 0;
+                    bool Allocated = (Bitmap & (1UL << SubIndex)) != 0;
+                    if (ZeroFlag)
+                    {
+                        Array.Clear(Buffer, BufPos, Chunk);
+                    }
+                    else if (Allocated)
+                    {
+                        if ((HostOffset == 0) || ((HostOffset % (ulong)ClusterSize) != 0))
+                            throw new InvalidDataException("QCOW2 extended L2 cluster offset is invalid");
+                        if (!HostValidated)
+                        {
+                            if ((HostOffset > (ulong)Int64.MaxValue) ||
+                                ((long)HostOffset + ClusterSize > Image.Length))
+                                throw new InvalidDataException("QCOW2 cluster is outside the image");
+                            HostValidated = true;
+                        }
+                        var Data = Image.ReadArray((long)HostOffset + Pos, Chunk);
+                        System.Buffer.BlockCopy(Data, 0, Buffer, BufPos, Chunk);
+                    }
+                    else
+                    {
+                        ReadBacking(ClusterIndex * ClusterSize + Pos, Buffer, BufPos, Chunk);
+                    }
+                    Pos += Chunk;
+                    BufPos += Chunk;
+                    Remaining -= Chunk;
+                }
+                return;
+            }
+
+            ulong Entry = BinaryPrimitives.ReadUInt64BigEndian(L2Table.AsSpan(L2Index * 8, 8));
+            ReadStandardCluster(ClusterIndex, InCluster, Buffer, BufferOffset, Count, Entry);
         }
 
         private byte[] GetDecompressedCluster(long ClusterIndex, ulong Entry)

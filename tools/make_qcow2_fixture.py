@@ -90,9 +90,10 @@ def make_gpt_raw(ext4):
     return raw
 
 
-def make_qcow2(raw, version, cluster_bits, use_zstd):
+def make_qcow2(raw, version, cluster_bits, use_zstd, extended_l2=False,
+               backing_name=None, base_raw=None):
     cluster_size = 1 << cluster_bits
-    l2_bits = cluster_bits - 3
+    l2_bits = cluster_bits - (4 if extended_l2 else 3)
     l2_entries = 1 << l2_bits
     virtual_size = len(raw)
     num_clusters = (virtual_size + cluster_size - 1) // cluster_size
@@ -102,9 +103,9 @@ def make_qcow2(raw, version, cluster_bits, use_zstd):
     meta_clusters = 1 + l1_clusters + l2_count
 
     zstd = zstandard.ZstdCompressor(level=3) if use_zstd else None
-    entries = [0] * num_clusters
-    compressed_data = {}
     standard_clusters = []
+    compressed_data = {}
+    zero_clusters = set()
 
     def raw_deflate(data):
         c = zlib.compressobj(level=9, wbits=-15)
@@ -115,8 +116,17 @@ def make_qcow2(raw, version, cluster_bits, use_zstd):
         block = bytes(raw[start:start + cluster_size])
         if len(block) < cluster_size:
             block += b"\x00" * (cluster_size - len(block))
-        if not any(block):
-            entries[g] = 1 if (version == 3 and (g % 2 == 0)) else 0
+        unchanged = False
+        if base_raw is not None:
+            bstart = g * cluster_size
+            base_block = bytes(base_raw[bstart:bstart + cluster_size])
+            if len(base_block) < cluster_size:
+                base_block += b"\x00" * (cluster_size - len(base_block))
+            unchanged = (block == base_block)
+        if unchanged:
+            pass  # unallocated: fall back to backing file
+        elif not any(block):
+            zero_clusters.add(g)
         elif g % 8 == 0:
             standard_clusters.append(g)
         else:
@@ -135,48 +145,90 @@ def make_qcow2(raw, version, cluster_bits, use_zstd):
         compressed_entries[g] = (comp_pos, nb_sectors - 1, blob)
         comp_pos += nb_sectors * 512
 
-    std_pos = (comp_pos + cluster_size - 1) & (cluster_size - 1) if False else ((comp_pos + cluster_size - 1) // cluster_size) * cluster_size
+    std_pos = ((comp_pos + cluster_size - 1) // cluster_size) * cluster_size
     standard_offsets = {}
     for g in standard_clusters:
         standard_offsets[g] = std_pos
         std_pos += cluster_size
 
     out = bytearray(max(std_pos, meta_clusters * cluster_size))
-    l2_tables = []
-    for idx in range(l2_count):
-        l2_tables.append(bytearray(cluster_size))
+    l2_tables = [bytearray(cluster_size) for _ in range(l2_count)]
+    sub_size = cluster_size // 32
 
     for g in range(num_clusters):
+        block = bytes(raw[g * cluster_size:(g + 1) * cluster_size])
+        if len(block) < cluster_size:
+            block += b"\x00" * (cluster_size - len(block))
         if g in compressed_entries:
             coff, cadd, _ = compressed_entries[g]
-            entry = (coff & ((1 << x) - 1)) | (cadd << x) | COMPRESSED_FLAG
+            first = (coff & ((1 << x) - 1)) | (cadd << x) | COMPRESSED_FLAG
+            bitmap = 0
         elif g in standard_offsets:
-            entry = standard_offsets[g] | (1 << 63)
+            first = standard_offsets[g] | (1 << 63)
+            bitmap = 0
+            if extended_l2:
+                for sub in range(32):
+                    part = block[sub * sub_size:(sub + 1) * sub_size]
+                    if any(part):
+                        bitmap |= 1 << sub
+                    else:
+                        bitmap |= 1 << (32 + sub)
+        elif g in zero_clusters:
+            if extended_l2:
+                first = 0
+                bitmap = 0xFFFFFFFF << 32
+            else:
+                first = 1 if version == 3 else 0
+                bitmap = 0
         else:
-            entry = entries[g]
+            first = 0
+            bitmap = 0
         l1_idx = g >> l2_bits
         l2_idx = g & (l2_entries - 1)
-        struct.pack_into(">Q", l2_tables[l1_idx], l2_idx * 8, entry)
+        if extended_l2:
+            struct.pack_into(">QQ", l2_tables[l1_idx], l2_idx * 16, first, bitmap)
+        else:
+            struct.pack_into(">Q", l2_tables[l1_idx], l2_idx * 8, first)
 
-    # Header.
+    l1_offset = 1 * cluster_size
+    for idx in range(l2_count):
+        l2_host = (2 + idx) * cluster_size
+        struct.pack_into(">Q", out, l1_offset + idx * 8, l2_host | (1 << 63))
+        out[l2_host:l2_host + cluster_size] = l2_tables[idx]
+    for g, (coff, cadd, blob) in compressed_entries.items():
+        out[coff:coff + len(blob)] = blob
+    for g, off in standard_offsets.items():
+        start = g * cluster_size
+        out[off:off + cluster_size] = raw[start:start + cluster_size]
+
+    backing_offset = 0
+    backing_size = 0
+    if backing_name:
+        name_bytes = backing_name.encode("utf-8")
+        backing_offset = len(out)
+        backing_size = len(name_bytes)
+        out.extend(name_bytes)
+
     is_v3 = version == 3
     header_len = 112 if (is_v3 and use_zstd) else (104 if is_v3 else 72)
     hdr = bytearray(header_len)
     struct.pack_into(">I", hdr, 0, MAGIC)
     struct.pack_into(">I", hdr, 4, version)
-    struct.pack_into(">Q", hdr, 8, 0)
-    struct.pack_into(">I", hdr, 16, 0)
+    struct.pack_into(">Q", hdr, 8, backing_offset)
+    struct.pack_into(">I", hdr, 16, backing_size)
     struct.pack_into(">I", hdr, 20, cluster_bits)
     struct.pack_into(">Q", hdr, 24, virtual_size)
-    struct.pack_into(">I", hdr, 32, 0)  # crypt_method
+    struct.pack_into(">I", hdr, 32, 0)
     struct.pack_into(">I", hdr, 36, l1_size)
-    struct.pack_into(">Q", hdr, 40, 1 * cluster_size)
+    struct.pack_into(">Q", hdr, 40, l1_offset)
     struct.pack_into(">Q", hdr, 48, 0)
     struct.pack_into(">I", hdr, 56, 0)
     struct.pack_into(">I", hdr, 60, 0)
     struct.pack_into(">Q", hdr, 64, 0)
     if is_v3:
         incompat = (1 << 3) if use_zstd else 0
+        if extended_l2:
+            incompat |= (1 << 4)
         struct.pack_into(">Q", hdr, 72, incompat)
         struct.pack_into(">Q", hdr, 80, 0)
         struct.pack_into(">Q", hdr, 88, 0)
@@ -185,21 +237,7 @@ def make_qcow2(raw, version, cluster_bits, use_zstd):
         if use_zstd:
             hdr[104] = 1
     out[0:header_len] = hdr
-
-    l1_offset = 1 * cluster_size
-    for idx in range(l2_count):
-        l2_host = (2 + idx) * cluster_size
-        struct.pack_into(">Q", out, l1_offset + idx * 8, l2_host | (1 << 63))
-        out[l2_host:l2_host + cluster_size] = l2_tables[idx]
-
-    for g, (coff, cadd, blob) in compressed_entries.items():
-        out[coff:coff + len(blob)] = blob
-    for g, off in standard_offsets.items():
-        start = g * cluster_size
-        out[off:off + cluster_size] = raw[start:start + cluster_size]
-
     return bytes(out)
-
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -211,9 +249,22 @@ def main():
     mbr = make_mbr_raw(ext4)
     gpt = make_gpt_raw(ext4)
 
+    ext = bytearray(mbr)
+    ext.extend(b"\x00" * (1024 * 1024))
+    marker = bytes((i * 5 + 1) & 0xFF for i in range(1024))
+    ext[len(mbr):len(mbr) + len(marker)] = marker
+    overlay = bytearray(ext)
+    overlay[0x100:0x108] = b"OVERLAY1"
+    overlay[len(mbr):len(mbr) + len(marker)] = b"\x00" * len(marker)
+
     fixtures = [
         ("qcow2-v2-mbr-ext4.qcow2.gz", make_qcow2(mbr, 2, 16, False)),
         ("qcow2-v3-gpt-ext4-zstd.qcow2.gz", make_qcow2(gpt, 3, 16, True)),
+        ("qcow2-v3-extended-l2-mbr-ext4.qcow2.gz", make_qcow2(mbr, 3, 16, True, extended_l2=True)),
+        ("qcow2-backing-base.qcow2.gz", make_qcow2(ext, 3, 16, True)),
+        ("qcow2-backing-overlay.qcow2.gz", make_qcow2(overlay, 3, 16, True,
+                                                       backing_name="qcow2-backing-base.qcow2",
+                                                       base_raw=ext)),
     ]
     for name, data in fixtures:
         path = os.path.join(OUT_DIR, name)

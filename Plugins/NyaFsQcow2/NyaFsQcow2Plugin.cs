@@ -54,6 +54,8 @@ namespace NyaFsQcow2
             yield return new KeyValuePair<string, string>("virtual-size", Qcow.VirtualSize.ToString());
             yield return new KeyValuePair<string, string>("compression-type",
                 (Qcow.CompressionType == 1) ? "zstd" : "deflate");
+            if (Qcow.ExtendedL2)
+                yield return new KeyValuePair<string, string>("extended-l2", "true");
             if (Qcow.SnapshotCount > 0)
                 yield return new KeyValuePair<string, string>("snapshots", Qcow.SnapshotCount.ToString());
             if (!String.IsNullOrEmpty(Qcow.BackingFile))

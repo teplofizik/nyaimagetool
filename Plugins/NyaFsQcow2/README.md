@@ -24,14 +24,17 @@ Supported subset:
 - standard allocated, unallocated, zero-flagged clusters;
 - compressed clusters using raw deflate (version 2 default) or zstd
   (version 3 compression type 1);
+- extended L2 entries (32 subclusters per cluster with allocated/zero bitmaps,
+  `extended-l2=true` option);
+- backing files (relative/absolute path resolved next to the image): raw or
+  QCOW2 backing files, recursive chains (up to 8 levels); unallocated clusters
+  and subclusters are read from the backing file, zero flags override it;
 - active L1 table (internal snapshots are reported via `snapshots` but not
   switched to; the active view is read).
 
 Not supported yet (metadata is still shown, no child is exposed):
 
-- backing files / differencing disks;
 - AES/LUKS encrypted images;
 - external data files;
-- extended L2 entries (subclusters);
 - raw external data and other unknown incompatible feature bits;
 - writing QCOW2 images (use raw output / layout rebuild instead).

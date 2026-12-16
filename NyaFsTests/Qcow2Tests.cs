@@ -215,16 +215,16 @@ namespace NyaFsTests
                 Assert.Contains("not readable", Plugin.ReadDescription(W.Data));
             }
 
-            // Extended L2 feature bit.
-            var Extended = (byte[])Base.Clone();
-            var Incompat = BinaryPrimitives.ReadUInt64BigEndian(Extended.AsSpan(72, 8));
-            BinaryPrimitives.WriteUInt64BigEndian(Extended.AsSpan(72, 8), Incompat | (1UL << 4));
-            using (var W = Load(Guid.NewGuid(), Extended))
+            // Corrupt feature bit.
+            var Corrupt = (byte[])Base.Clone();
+            var Incompat = BinaryPrimitives.ReadUInt64BigEndian(Corrupt.AsSpan(72, 8));
+            BinaryPrimitives.WriteUInt64BigEndian(Corrupt.AsSpan(72, 8), Incompat | (1UL << 1));
+            using (var W = Load(Guid.NewGuid(), Corrupt))
             {
                 var Q = Qcow2Image.TryParse(W.Data);
                 Assert.NotNull(Q);
                 Assert.False(Q.Readable);
-                Assert.Contains("Extended L2", Q.UnsupportedReason, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("corrupt", Q.UnsupportedReason, StringComparison.OrdinalIgnoreCase);
                 Assert.Empty(Plugin.GetImages(W.Data));
             }
 
@@ -271,6 +271,118 @@ namespace NyaFsTests
                 Assert.Equal("2", Options["snapshots"]);
                 Assert.Contains("2 snapshot", Plugin.ReadDescription(W.Data));
                 Assert.Single(Plugin.GetImages(W.Data));
+            }
+        }
+
+        [Fact]
+        public void Qcow2_V3_Extended_L2_Subclusters_Work()
+        {
+            var Bytes = Fixture("qcow2-v3-extended-l2-mbr-ext4.qcow2.gz");
+            var Ext4 = ReadGzip(System.IO.Path.Combine("Fixtures", "ext4", "ext4-default.img.gz"));
+            using (var Wrapper = Load(Guid.NewGuid(), Bytes))
+            {
+                var Qcow = Qcow2Image.TryParse(Wrapper.Data);
+                Assert.NotNull(Qcow);
+                Assert.True(Qcow.ExtendedL2);
+                Assert.True(Qcow.Readable);
+                Assert.Equal(4096, Qcow.L2Entries);
+                Assert.Equal(2048, Qcow.SubclusterSize);
+
+                var Temp = WriteTemp(Bytes, ".qcow2");
+                var Extract = Temp + ".ext4";
+                try
+                {
+                    var Parser = new ScriptParser(new ScriptBaseAll());
+                    var Proc = new ImageProcessor(Parser, new string[0]);
+                    Proc.Plugins.Load(new NyaFsQcow2Plugin());
+                    Proc.Process(Parser.ParseScript("t", new[]
+                    {
+                        "load \"" + Temp + "\"",
+                        "extract \"" + Temp + "\" \"disk/partition1\" \"" + Extract + "\""
+                    }));
+                    var Fs = Proc.GetFs();
+                    Assert.NotNull(Fs);
+                    Assert.Equal("ext4", Fs.FilesystemFormat);
+                    Assert.Equal("nested\n", Encoding.ASCII.GetString(
+                        ((NyaFs.Filesystem.Universal.Items.File)Fs.GetElement("/dir/sub/note.txt")).Content));
+                    Assert.Equal(Sha256(Ext4), Sha256(File.ReadAllBytes(Extract)));
+                }
+                finally
+                {
+                    if (File.Exists(Temp)) File.Delete(Temp);
+                    if (File.Exists(Extract)) File.Delete(Extract);
+                }
+            }
+        }
+
+        [Fact]
+        public void Qcow2_Backing_Overlay_Uses_Base_And_Own_Clusters()
+        {
+            var Base = Fixture("qcow2-backing-base.qcow2.gz");
+            var Overlay = Fixture("qcow2-backing-overlay.qcow2.gz");
+            var Ext4 = ReadGzip(System.IO.Path.Combine("Fixtures", "ext4", "ext4-default.img.gz"));
+            var Dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                "qcow2-backing-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Dir);
+            try
+            {
+                var BasePath = System.IO.Path.Combine(Dir, "qcow2-backing-base.qcow2");
+                var OverlayPath = System.IO.Path.Combine(Dir, "qcow2-backing-overlay.qcow2");
+                File.WriteAllBytes(BasePath, Base);
+                File.WriteAllBytes(OverlayPath, Overlay);
+
+                using (var Data = ImageData.OpenFile(OverlayPath))
+                {
+                    var Qcow = Qcow2Image.TryParse(Data);
+                    Assert.NotNull(Qcow);
+                    Assert.True(Qcow.Readable, Qcow.UnsupportedReason);
+                    Assert.True(Qcow.BackingResolved);
+                    var Store = new Qcow2DiskStore(Qcow);
+                    var Marker = new byte[8];
+                    Store.Read(0x100, Marker, 0, 8);
+                    Assert.Equal("OVERLAY1", Encoding.ASCII.GetString(Marker));
+                    var Overridden = new byte[1024];
+                    Store.Read(49 * 1024 * 1024, Overridden, 0, Overridden.Length);
+                    Assert.True(Overridden.All(B => B == 0));
+                    // Unchanged cluster is served from the compressed backing image.
+                    Assert.Equal(50 * 1024 * 1024, Qcow.VirtualSize);
+                    var Ext4Magic = new byte[2];
+                    Store.Read(1048576 + 0x438, Ext4Magic, 0, 2);
+                    Assert.Equal(0x53, Ext4Magic[0]);
+                    Assert.Equal(0xEF, Ext4Magic[1]);
+                }
+
+                var Extract = System.IO.Path.Combine(Dir, "out.ext4");
+                var Parser = new ScriptParser(new ScriptBaseAll());
+                var Proc = new ImageProcessor(Parser, new string[0]);
+                Proc.Plugins.Load(new NyaFsQcow2Plugin());
+                Proc.Process(Parser.ParseScript("t", new[]
+                {
+                    "load \"" + OverlayPath + "\"",
+                    "extract \"" + OverlayPath + "\" \"disk/partition1\" \"" + Extract + "\""
+                }));
+                var Fs = Proc.GetFs();
+                Assert.NotNull(Fs);
+                Assert.Equal("ext4", Fs.FilesystemFormat);
+                Assert.Equal(Sha256(Ext4), Sha256(File.ReadAllBytes(Extract)));
+
+                // Missing backing file: metadata only, no disk child.
+                var MissingDir = System.IO.Path.Combine(Dir, "missing");
+                Directory.CreateDirectory(MissingDir);
+                var MissingPath = System.IO.Path.Combine(MissingDir, "missing.qcow2");
+                File.WriteAllBytes(MissingPath, Overlay);
+                using (var Data = ImageData.OpenFile(MissingPath))
+                {
+                    var Qcow = Qcow2Image.TryParse(Data);
+                    Assert.NotNull(Qcow);
+                    Assert.False(Qcow.Readable);
+                    Assert.Contains("not found", Qcow.UnsupportedReason);
+                    Assert.Empty(new NyaFsQcow2Plugin().GetImages(Data));
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(Dir)) Directory.Delete(Dir, true);
             }
         }
 
