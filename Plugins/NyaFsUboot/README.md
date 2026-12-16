@@ -82,6 +82,18 @@ Redundant images use two sectors of `region size` bytes; each sector has its own
 CRC and flags. The loader recognises `crc32` with the standard reflected CRC32
 polynomial (`0xEDB88320`), i.e. the same value as `crc32(0, data, len)` in U-Boot.
 
+## STM32MP boot image
+
+`image.stm32image` (aliases `stm32`, `stm32image`, `stm32imagev2`, `stm32mp`)
+read-only plugin in this assembly parses U-Boot `mkimage` `stm32image` V1
+(0x100-byte header) and `stm32imagev2` (0x200-byte header) images: validates
+`STM2`, header version, reserved fields and payload bounds, reports load/entry/
+checksum/option or extension fields, verifies the payload byte-sum checksum and
+exposes the payload as a lazy `payload` child. See `docs/stm32.md`; tests
+`NyaFsTests/Stm32ImageTests.cs`.
+
 ## Samples
 
 - FIT/uImage samples from OpenWrt images and board SDKs; corpus FIT images. Tests: `UbootFormatTests`, `UbootEnvImageTests`, `FitSignerTests`.
+- STM32MP V1/V2 fixtures generated with U-Boot `mkimage` 2025.10 in
+  `NyaFsTests/Fixtures/uboot/` (`Stm32ImageTests`).

@@ -6,7 +6,14 @@ payloads (`CrAU`).
 
 ## Plugins
 
-- `image.sparse` (aliases `simg`, `android-sparse`) — Android sparse image
+- `image.android-dat` (aliases `android-dat`, `newdat`, `new-dat`,
+  `transfer-list`, `sdat`) - Android block-OTA full image data
+  (`system.new.dat.br` / `system.new.dat` + sibling `system.transfer.list`).
+  Exposes the reconstructed raw partition as `<base>.img` using a lazy
+  random-access store, so ext4/erofs/etc. are detected normally. Supports
+  BBOTA v1..4 `new`/`zero`/`erase` commands, Brotli and raw data; incremental
+  commands are reported as unsupported. See `docs/androiddat.md`.
+- `image.sparse` (aliases `simg`, `android-sparse`) - Android sparse image
   (`0xED26FF3A`). Expands raw/fill/don't-care/CRC32 chunks and exposes
   `disk.img`, so ext4/F2FS/FAT/SquashFS detection works as usual.
 - `image.super` (aliases `android-super`, `lpm`, `dynamic-partitions`) — 

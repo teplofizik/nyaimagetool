@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.10.12224.181
@@ -145,6 +145,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NyaFsQcow2", "Plugins\NyaFsQcow2\NyaFsQcow2.csproj", "{ADF813B0-E97D-46F0-B176-1FD4EFA94B83}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NyaFsVmDisks", "Plugins\NyaFsVmDisks\NyaFsVmDisks.csproj", "{95BDA764-4E76-4D49-A385-0D2F1283D77B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NyaFsUefi", "Plugins\NyaFsUefi\NyaFsUefi.csproj", "{86388792-645C-44B0-822B-1CDB27BDA625}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -864,6 +866,18 @@ Global
 		{95BDA764-4E76-4D49-A385-0D2F1283D77B}.Release|x64.Build.0 = Release|Any CPU
 		{95BDA764-4E76-4D49-A385-0D2F1283D77B}.Release|x86.ActiveCfg = Release|Any CPU
 		{95BDA764-4E76-4D49-A385-0D2F1283D77B}.Release|x86.Build.0 = Release|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Debug|x64.Build.0 = Debug|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Debug|x86.Build.0 = Debug|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Release|Any CPU.Build.0 = Release|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Release|x64.ActiveCfg = Release|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Release|x64.Build.0 = Release|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Release|x86.ActiveCfg = Release|Any CPU
+		{86388792-645C-44B0-822B-1CDB27BDA625}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -924,6 +938,7 @@ Global
 		{435BADE2-F3B3-4DC1-A252-01A24D3DB560} = {D12DEDB5-FE5C-483B-9AF0-FC9E6C751BEC}
 		{ADF813B0-E97D-46F0-B176-1FD4EFA94B83} = {D12DEDB5-FE5C-483B-9AF0-FC9E6C751BEC}
 		{95BDA764-4E76-4D49-A385-0D2F1283D77B} = {D12DEDB5-FE5C-483B-9AF0-FC9E6C751BEC}
+		{86388792-645C-44B0-822B-1CDB27BDA625} = {D12DEDB5-FE5C-483B-9AF0-FC9E6C751BEC}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {AB408CED-798C-4B0A-911C-67380FEE10B7}
