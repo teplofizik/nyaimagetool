@@ -88,7 +88,11 @@ extract vm.vmdk disk/partition1 out.ext4
 
 ## Not supported yet
 
-- Writing any of these formats (output stays raw/layout rebuild).
+`Plugins/NyaFsQcow2` provides the writable/convertible virtual format:
+`store out.qcow2 all qcow2` converts a raw disk or any loaded VHD/VDI/VMDK/
+VHDX/QCOW2 virtual disk to QCOW2, and `extract <virtual> disk out.raw` exports
+the virtual raw disk. VHD/VDI/VMDK/VHDX themselves remain read-only (see
+`docs/qcow2.md`).
 - VMDK grain directory footer, VMFSSPARSE/SESPARSE extents, more than one file
   for a single descriptor sparse extent.
 - VHDX differencing/sector-bitmap disks, VHDX log replay (clean/unmounted

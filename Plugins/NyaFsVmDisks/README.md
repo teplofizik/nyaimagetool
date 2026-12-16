@@ -12,4 +12,7 @@ Read-only VM virtual disk containers:
 
 Each plugin exposes the virtual raw disk as a lazy `IRandomAccessStore` child
 named `disk`; the normal pipeline then detects the partition table and
-filesystems inside. See `docs/vmdisks.md` for details and limitations.
+filesystems inside. To write/convert virtual disks, use `extract <virtual> disk
+<out.raw>` for raw export or `load <virtual>` + `store <out.qcow2> all qcow2`
+(provided by `NyaFsQcow2`) for QCOW2 output. VHD/VDI/VMDK/VHDX writers are not
+implemented. See `docs/vmdisks.md` for details and limitations.
