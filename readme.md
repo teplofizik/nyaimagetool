@@ -102,6 +102,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 51. Netgear/Sercomm `sErCoMm` ZIP factory images (`image.sercomm-netgear`: 512-byte header + checksum + ZIP + inner raw uImage/SquashFS; read-only).
 52. D-Link HONEYBEE images in `image.dlink` (`HONEYBEE-FIRMWARE-...` header + uImage/SquashFS, `de ad c0 de` trailer) and SEAMA kernel+rootfs splitting in `image.seama`; read-only.
 53. Generic uImage + trailing SquashFS (`image.uimage-rootfs`, low-priority fallback; exposes `kernel`/`rootfs`; OpenWrt D-Link DIR-825 C1 and raw uImage+SquashFS images). See `docs/router-firmware.md`.
+54. Netgear router firmware (`image.netgear`: CHK `*#$^` header + kernel/rootfs, text `IMG` header + rootfs/uImage; read-only). See `docs/router-firmware.md`.
 
 ## Supported filesystems
 Supported at now:

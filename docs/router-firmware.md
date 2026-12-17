@@ -141,8 +141,11 @@ factory image, custom uImage+SquashFS images without vendor trailer):
 - Real validation: OpenWrt 23.05.5 `dlink_dir-825-c1-squashfs-factory.bin`
   (rootfs @`0x240000`), synthetic uImage + built SquashFS in `UImageRootfsTests`.
 
-## Netgear IMG kernel
+## Netgear (`image.netgear`)
 
-`NyaFsNetgear` now exposes a `kernel` child when a valid uImage precedes the
-rootfs in a Netgear `IMG` file (synthetic test); real OpenWrt WNDR3700 IMG
-files currently carry the kernel outside uImage and expose `rootfs` as before.
+Public formats: CHK (`*#$^` header with board id, kernel/rootfs lengths and
+CRC32 fields) and text IMG (`device:`/`version:`/`region:` header + optional
+uImage + SquashFS). Read-only; checksums/signatures are not verified or
+regenerated. See `Plugins/NyaFsNetgear/README.md` and references:
+OpenWrt `firmware-utils/src/mkchkimg.c`; OpenWrt 23.05.5 WNDR3700/WNDR4700
+factory IMG downloads; Netgear WNDR3700 V1.0.16.98 NA vendor IMG.
