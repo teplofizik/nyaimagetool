@@ -12,8 +12,10 @@ Supported layouts:
 
 - **v1** — per-file inode (`path[80]`, blob length/offset) + LZMA blobs;
 - **v2** — files area with `path MD5`, data length/offset, uncompressed length
-  and compression (`lzma`/`raw`); paths are not stored, so extracted names use
-  `file_<index>_<md5>.bin`;
+  and compression (`lzma`/`raw`/`lzma_2014`); paths are not stored, so
+  extracted names use `file_<index>_<md5>.bin`. `lzma_2014` (value 4, not a
+  format version) has no known public sample: it is decoded compatibly as
+  LZMA-alone or raw LZMA1, and rejected if neither form decodes;
 - **v3** — shared name table, inodes (directory/file offsets, blob index,
   file offset/length), LZMA blob metadata (8 or 12-byte records, detected from
   the first blob header) and LZMA blobs containing concatenated files.
