@@ -103,6 +103,9 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 52. D-Link HONEYBEE images in `image.dlink` (`HONEYBEE-FIRMWARE-...` header + uImage/SquashFS, `de ad c0 de` trailer) and SEAMA kernel+rootfs splitting in `image.seama`; read-only.
 53. Generic uImage + trailing SquashFS (`image.uimage-rootfs`, low-priority fallback; exposes `kernel`/`rootfs`; OpenWrt D-Link DIR-825 C1 and raw uImage+SquashFS images). See `docs/router-firmware.md`.
 54. Netgear router firmware (`image.netgear`: CHK `*#$^` header + kernel/rootfs, text `IMG` header + rootfs/uImage; read-only). See `docs/router-firmware.md`.
+55. Tenda router firmware (`image.tenda`: uImage+TRX AC15, Realtek `cr6c`/`cs6c` kernel+SquashFS AC10, Tenda trx2 uImage wrapper; read-only; AC10 stock custom-XZ rootfs limitation).
+56. Totolink `.web` firmware (`image.totolink`: `USERDATABIN`/`COMPDS` wrapper + Realtek `cr6c`/`cs6c` kernel + SquashFS rootfs + config trailer; read-only).
+57. AVM FRITZ!Box uimg (`image.avm-uimg`: `VER3` 252-byte header, header/data CRC32, up to 20 named partitions as lazy children; read-only; official `.image` is TAR containing `./var/firmware-update.uimg`).
 
 ## Supported filesystems
 Supported at now:

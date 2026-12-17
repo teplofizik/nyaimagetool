@@ -65,6 +65,9 @@
     <ProjectReference Include="..\Plugins\NyaFsSercomm\NyaFsSercomm.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLuxul\NyaFsLuxul.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNetgear\NyaFsNetgear.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTenda\NyaFsTenda.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTotolink\NyaFsTotolink.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAvm\NyaFsAvm.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBuffalo\NyaFsBuffalo.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsDraytek\NyaFsDraytek.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBdl\NyaFsBdl.csproj" />

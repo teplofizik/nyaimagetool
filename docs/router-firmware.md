@@ -149,3 +149,65 @@ uImage + SquashFS). Read-only; checksums/signatures are not verified or
 regenerated. See `Plugins/NyaFsNetgear/README.md` and references:
 OpenWrt `firmware-utils/src/mkchkimg.c`; OpenWrt 23.05.5 WNDR3700/WNDR4700
 factory IMG downloads; Netgear WNDR3700 V1.0.16.98 NA vendor IMG.
+
+## Tenda (`image.tenda`)
+
+`NyaFsTenda` handles three observed stock/hybrid layouts:
+
+- **uImage + TRX** (`uimage-trx`, AC15): 64-byte legacy uImage header (valid
+  header/data CRCs) followed by Broadcom `HDR0` TRX at 0x40. TRX offsets
+  locate `kernel` (LZMA stream) and `rootfs` (SquashFS 4.0 XZ).
+  Real sample: `US_AC15V1.0BR_V15.03.05.18_multi_TD01.bin`, kernel @`0x5c`,
+  rootfs @`0x1c9d14` size `0x847528`; rootfs loads through the pipeline.
+- **Realtek `cr6c`/`cs6c`** (AC10): 16-byte big-endian header (`magic`,
+  load address, flash offset, image/payload length), kernel, then SquashFS
+  4.0 rootfs located via a validated superblock (skips the `hsqsFAKE` dummy
+  in hybrid builds). Real stock AC10 TFTP recovery image (`cr6c`, rootfs
+  @`0x20bc12` size `0x530164`); OpenWrt AC10 hybrid factory image (`cs6c`,
+  rootfs @`0x1b0284` size `0x398f60`, loads `/etc`).
+- **Tenda trx2 uImage wrapper** (`uimage-cs6c`, AC10 webupgrade): 64-byte
+  uImage-style header with marker `0x00030028` in the name area wrapping a
+  `cs6c` payload (rootfs @`0x1b02c4`).
+
+Limitation: AC10 stock SquashFS uses Tenda's custom XZ block header
+(`Tenda\0` instead of standard XZ magic); the container/kernel/rootfs are
+exposed, but the core SquashFS reader only decodes standard XZ, so listing
+that stock rootfs fails. Links:
+`https://github.com/SC0p30N3/Tenda-AC15-Firmware-V15.03.05.18`,
+`https://github.com/ccsimplyspolit/tenda-ac10-v1-hybrid-openwrt`.
+Tests: `TendaTests`.
+
+## Totolink `.web` (`image.totolink`)
+
+`NyaFsTotolink` recognizes:
+
+- **userdata** wrapper: `u32 LE 0x400`, 32 ASCII hex MD5, product string
+  `USERDATABIN-...` at `0x2C`;
+- **COMPDS** transition package (`"COMPDS\0"`).
+
+The payload contains a Realtek `cr6c`/`cs6c` kernel head and a SquashFS 4.0
+rootfs. The plugin scans for a validated SquashFS superblock (`hsqs`,
+power-of-two block size, `bytes_used`), finds the nearest valid
+`cr6c`/`cs6c` before it, and exposes `kernel`, `rootfs` (sized by
+`bytes_used`) and trailing `config`. Real N600R V5.3c.7222 `.web`
+(`USERDATABIN-C8160R-1C`: kernel @`0x4804c`, rootfs @`0x163886` size
+`0x1f0987`) and transition `.web` (`COMPDS`: kernel @`0x8000`, rootfs
+@`0x12383a` size `0x1f447e`); N600R SquashFS (LZMA compression) loads
+through the pipeline (`/etc` present). Source:
+`https://github.com/vietanh910/firmware-totolink-n600r`. Tests:
+`TotolinkTests`.
+
+## AVM FRITZ!Box uimg (`image.avm-uimg`)
+
+Official FRITZ!Box `.image` updates are TAR archives containing
+`./var/firmware-update.uimg`; the `.uimg` is a big-endian `VER3` container
+header (252 bytes) with name/date, version 3, total size, partition count,
+header/data CRC32 and 20 per-partition CRC/size/device arrays, followed by
+partition payloads. `NyaFsAvm` verifies header/data CRC32 and exposes lazy
+children `atom-kernel` (2), `atom-rootfs` (3), `arm-kernel` (8),
+`arm-rootfs` (9), `gwfs` (10) or `part_<id>`. Official FRITZ!Box 6591 Cable
+08.26 header: name `Intel_Unified_Image`, size `0x3aa2bfc`, 5 partitions
+(FAT16, SquashFS, ARM kernel, SquashFS, TAR). `uimg` reference:
+`https://github.com/kingfisher63/avm_uimg` (original
+`https://bitbucket.org/fesc2000/uimg-tool`). AVM EVA images and signing are
+not handled. Tests: `AvmTests`.
