@@ -16,7 +16,8 @@ inspect u-boot.kwb
 
 | Plugin format | Aliases | Header / detection |
 |---|---|---|
-| `imx` (`image.imx`) | `imx`, `imximage`, `imx-image`, `imx-boot` | Freescale i.MX IVT V1 (`0xB1` barker) and V2 (`0xD1`, header 0x20, version 0x40), DCD mode |
+| `imx` (`image.imx`) | `imx`, `imximage`, `imx-image`, `imx-boot`, `imx8mimage`, `imx8m`, `imx8m-boot` | Freescale i.MX IVT V1 (`0xB1` barker), V2 (`0x40`) and i.MX8M V3 (`0x41`), DCD mode; see [imx8.md](imx8.md) |
+| `imx8` (`image.imx8`) | `imx8image`, `imx8`, `imx8-ahab`, `imx8-container`, `imx8qm`, `imx8qx` | NXP i.MX8QM/QXP HAB boot container (`flash_header_v3_t`, tag `0x87`), one or two containers; see [imx8.md](imx8.md) |
 | `kwb` (`image.kwb`) | `kwb`, `kwbimage`, `mvebu-image` | Marvell MVEBU/Kirkwood/Dove/Armada main header V0/V1 |
 | `socfpga` (`image.socfpga`) | `socfpga`, `socfpgaimage`, `socfpgaimage_v1` | Altera/Intel SoCFPGA preloader V0 (Cyclone V/Arria V) / V1 (Arria 10), `AS01` at `0x40` |
 | `omapimage` (`image.omapimage`) | `omapimage`, `omap`, `omap-spl` | TI OMAP 512-byte CHSETTINGS TOC + little-endian GP header |
@@ -26,14 +27,15 @@ inspect u-boot.kwb
 ## Details and limits
 
 - **IMX.** V1 derives the payload offset from `entry - (dcd_ptr_ptr - 0x14)`;
-  V2 uses `entry - ivt_self` and reads `boot_data.start/size/plugin` at
-  `boot_data_ptr`. `inspect` reports version, entry, load address, payload
-  offset/size, DCD pointer, plus V1 `dcd-pointer-pointer`/`barker` or V2
+  V2/V3 (IVT version byte `0x40` for i.MX53/6/7, `0x41` for i.MX8M
+  `imx8mimage`) use `entry - ivt_self` and read `boot_data.start/size/plugin`
+  at `boot_data_ptr`. `inspect` reports version, entry, load address, payload
+  offset/size, DCD pointer, plus V1 `dcd-pointer-pointer`/`barker` or V2/V3
   `ivt-self`/`boot-data-pointer`/`boot-data-size`. The child `payload` starts at
-  the computed offset and includes the trailing 4 KiB alignment padding (the
-  original exact input size is not stored in the header). Plugin-mode V2
-  images (`boot_data.plugin != 0`) are not detected; DCD commands are not
-  decoded.
+  the computed offset and includes the trailing alignment/CSF padding (the
+  original exact input size is not stored in the header). Plugin-mode images
+  (`boot_data.plugin != 0`) are not detected; DCD commands are not decoded.
+  For i.MX8M specifics see [imx8.md](imx8.md).
 - **KWB.** V0/V1 header size, block id (i2c/spi/nand/sata/pcie/uart/sdio),
   source/destination/exec addresses, endianness and flags are reported. The
   header byte checksum and the 32-bit LE sum of the payload (the 4 bytes after
@@ -72,7 +74,9 @@ by zeros):
 - `socfpga-v0.sfp.gz` - `mkimage -T socfpgaimage -d payload`;
 - `socfpga-v1.sfp.gz` - `mkimage -T socfpgaimage_v1 -d payload -e 0x100`;
 - `omapimage.omap.gz` - `mkimage -T omapimage -a 0x402f0400 -e 0x402f0400 -d payload`;
-- `gpimage.gp.gz` - `mkimage -T gpimage -a 0xc100000 -e 0xc100000 -d payload`.
+- `gpimage.gp.gz` - `mkimage -T gpimage -a 0xc100000 -e 0xc100000 -d payload`;
+- `imx8m.imx.gz` / `imx8-two.imx8.gz` - i.MX8M IVT V3 and two-container HAB
+  image (see [imx8.md](imx8.md)).
 
 Tests `NyaFsTests/UbootMkimageTests.cs` (5):
 - IMX V1/V2 header/payload offsets, options, child payload window and truncated
@@ -83,3 +87,5 @@ Tests `NyaFsTests/UbootMkimageTests.cs` (5):
 - OMAP and GP payload extraction, options, bad GP magic rejection;
 - `ImageInspector` detection of all five formats.
 `NyaFsTests/Stm32ImageTests.cs` covers STM32MP V1/V2 separately.
+`NyaFsTests/Imx8Tests.cs` covers i.MX8M IVT V3 and the HAB boot container
+(`image.imx8`); see [imx8.md](imx8.md).

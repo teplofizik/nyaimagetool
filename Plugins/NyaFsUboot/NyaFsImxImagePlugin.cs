@@ -14,7 +14,7 @@ namespace NyaFsUboot
         }
 
         public override string DisplayName => "Freescale/NXP i.MX boot image";
-        public override string[] Aliases => new[] { "imx", "imximage", "imx-image", "imx-boot" };
+        public override string[] Aliases => new[] { "imx", "imximage", "imx-image", "imx-boot", "imx8mimage", "imx8m", "imx8m-boot" };
         public override string[] Extensions => new[] { ".imx" };
         public override DetectionCapabilities DetectCapabilities => DetectionCapabilities.Magic;
         public override int Priority => 110;

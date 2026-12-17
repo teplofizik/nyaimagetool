@@ -112,13 +112,21 @@ lazy `payload` child:
 - `image.gpimage` (`gpimage`, `keystone-gp`, `ti-gp`) - TI Keystone 8-byte
   big-endian GP header (payload size and load address).
 
+- `image.imx8` (`imx8image`, `imx8`, `imx8-ahab`, `imx8-container`, `imx8qm`,
+  `imx8qx`) - NXP i.MX8QM/QXP HAB boot containers (`flash_header_v3_t`, tag
+  `0x87`, one or two containers, boot image entries with SHA-256/384/512 hash
+  verification, lazy image children); see `docs/imx8.md`;
+- `image.imx` handles `imx8mimage` IVT V3 (`0x41`) as well as i.MX V1/V2.
+
 See `docs/uboot-images.md` for fields, limits and the mkimage 2025.10 fixture
-generation commands; tests `NyaFsTests/UbootMkimageTests.cs`.
+generation commands; tests `NyaFsTests/UbootMkimageTests.cs` and
+`NyaFsTests/Imx8Tests.cs`.
 
 ## Samples
 
 - FIT/uImage samples from OpenWrt images and board SDKs; corpus FIT images. Tests: `UbootFormatTests`, `UbootEnvImageTests`, `FitSignerTests`.
 - STM32MP V1/V2 fixtures generated with U-Boot `mkimage` 2025.10 in
   `NyaFsTests/Fixtures/uboot/` (`Stm32ImageTests`).
-- i.MX V1/V2, KWB V0/V1, SoCFPGA V0/V1, OMAP and GP fixtures generated with
-  U-Boot `mkimage` 2025.10 (`UbootMkimageTests`).
+- i.MX V1/V2/V3, KWB V0/V1, SoCFPGA V0/V1, OMAP, GP and IMX8 HAB container
+  fixtures generated with U-Boot `mkimage` 2025.10 (`UbootMkimageTests`,
+  `Imx8Tests`).

@@ -91,8 +91,8 @@ namespace NyaFsUboot
                 return true;
             }
 
-            // V2: IVT header tag 0xD1, big-endian header length 0x20, version 0x40.
-            if ((Data[0] == 0xD1) && (Data[3] == 0x40))
+            // V2/V3: IVT header tag 0xD1, big-endian header length 0x20, version 0x40 or 0x41 (i.MX8M).
+            if ((Data[0] == 0xD1) && ((Data[3] == 0x40) || (Data[3] == 0x41)))
             {
                 int HeaderLength = (Data[1] << 8) | Data[2];
                 if ((HeaderLength < 0x20) || (Data.Length < 0x30))
@@ -125,8 +125,8 @@ namespace NyaFsUboot
                     Payload = new byte[Data.Length - (int)PayloadOffset];
                     Array.Copy(Data, (int)PayloadOffset, Payload, 0, Payload.Length);
                 }
-                Info = new ImxImage(true, 2, PayloadOffset, Entry, Load, DcdPtr, 0,
-                    Self, BootDataPtr, BootDataSize, false, 0xD1, Payload);
+                Info = new ImxImage(true, (Data[3] == 0x41) ? 3 : 2, PayloadOffset, Entry, Load, DcdPtr, 0,
+                    Self, BootDataPtr, BootDataSize, false, Data[3], Payload);
                 return true;
             }
 

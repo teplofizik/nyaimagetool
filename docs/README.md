@@ -35,6 +35,7 @@ Formats:
 - [uefi.md](uefi.md) - UEFI firmware volumes / FFS / sections (LZMA, embedded FVs) and capsules (FMP/UX/generic)
 - [stm32.md](stm32.md) - STM32MP `stm32image` V1/V2 boot images (`mkimage`)
 - [uboot-images.md](uboot-images.md) - i.MX, Marvell KWB, SoCFPGA, OMAP and TI Keystone GP `mkimage` boot images
+- [imx8.md](imx8.md) - NXP i.MX8QM/QXP HAB boot containers (`image.imx8`) and i.MX8M `imx8mimage` IVT V3
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),
   [jffs2.md](jffs2.md), [yaffs2.md](yaffs2.md), [erofs.md](erofs.md),
   [exfat.md](exfat.md), [cimg.md](cimg.md), [jeefs.md](jeefs.md),
