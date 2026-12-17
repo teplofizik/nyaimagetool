@@ -13,7 +13,7 @@ read-only.
 | MjolnFS (AT24C EEPROM) | `fs.mjolnfs` | read/write | <https://github.com/styropyr0/MjolnFS> |
 | OSFS (Arduino EEPROM) | `fs.osfs` | read/write | <https://github.com/charlesbaynham/OSFS> |
 | STfs (BACKPMAN v2.0) | `fs.stfs` | read-only | <https://github.com/Indemsys/Backup-controller_BACKPMAN-v2.0> (`Software/Azure_RTOS_Example2/App/STfs`) |
-| NyaMcuFs (ROM blobs) | `fs.nyamcufs` | read-only | <https://github.com/teplofizik/nyamcufs> |
+| NyaMcuFs (ROM blobs) | `fs.nyamcufs` | read/write | <https://github.com/teplofizik/nyamcufs> |
 | Microchip MPFS2 | `fs.mpfs2` | read/write | <https://github.com/rene-d/mpfs2>, <https://github.com/Microchip-MPLAB-Harmony/net> |
 | NuttX SMARTFS | `fs.smartfs` | read/write | <https://github.com/apache/nuttx/tree/master/fs/smartfs>, <https://github.com/shizacat/smartfs-tools> |
 
@@ -34,8 +34,14 @@ file /hello.txt ./hello.txt rw-r--r-- 0 0
 store out.bin ramfs smartfs       # or littlefs, spiffs, jeefs, mpfs2, mjolnfs
 ```
 
-STfs and NyaMcuFs are read-only. MPFS2 writes an uncompressed 2.1 image (no index/gzip);
+STfs is read-only. MPFS2 writes an uncompressed 2.1 image (no index/gzip);
 SMARTFS options are `set ramfs smartfs.sector|erase|maxname`.
+
+NyaMcuFs writes a fresh deterministic format-v1 image
+(header | directory blocks | names | file data); the format has no
+free-space/allocation tables, so editing rebuilds the whole blob. Optional
+`set ramfs nyamcufs.align <power-of-two>` (1..65536, default 1) pads file data
+offsets like upstream `nmfs_gen.py --data-align`.
 
 `tohex <in> <out> [base]` (from `NyaFsMcuImage`) converts any raw `.bin` to
 Intel HEX for flashing.

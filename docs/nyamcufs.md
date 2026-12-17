@@ -1,14 +1,16 @@
 # NyaMcuFs (NyaMcuFs format v1)
 
-NyaMcuFs is a small, portable, **read-only** filesystem stored as one
-position-independent `const` blob in MCU flash/ROM. It is intended for web
-assets, fonts, configuration blobs and lookup tables. There are only
-directories and regular files: no permissions, owners, timestamps, symlinks,
-hard links or special files.
+NyaMcuFs is a small, portable, **read-only-by-design** filesystem stored as
+one position-independent blob in MCU flash/ROM. It is intended for web assets,
+fonts, configuration blobs and lookup tables. There are only directories and
+regular files: no permissions, owners, timestamps, symlinks, hard links or
+special files.
 
-- Plugin: `fs.nyamcufs` (aliases `nyamcufs`, `nyamcu`, `nyamcu-fs`, `nmfs`),
-  **read-only**.
-- Code: `Plugins/NyaFsMcuFs/NyamcuFs{Image,Reader,FilesystemPlugin}.cs`.
+- Plugin: `fs.nyamcufs` (aliases `nyamcufs`, `nyamcu`, `nyamcu-fs`, `nmfs`).
+- Plugin direction: **read/write**; writing generates a fresh deterministic
+  image from the filesystem tree (the on-device format itself has no mutable
+  allocation structures).
+- Code: `Plugins/NyaFsMcuFs/NyamcuFs{Image,Reader,Builder,FilesystemPlugin}.cs`.
 - Reference / spec: <https://github.com/teplofizik/nyamcufs> (`docs/format.md`,
   `tools/nmfs_gen.py`, MIT).
 
@@ -84,8 +86,26 @@ cat /docs/notes/note.txt
 export out_dir
 ```
 
-No writer is implemented: the upstream filesystem is immutable by design
-(the host generator rebuilds a fresh image from a directory tree).
+Writing generates a fresh image from the current filesystem tree; the layout
+matches `tools/nmfs_gen.py` byte-for-byte (pre-order directory blocks, sorted
+names, optional data alignment):
+
+```text
+load backup.bin
+file /hello.txt ./hello.txt
+set ramfs nyamcufs.align 4          # optional, power of two 1..65536
+store out.bin ramfs nyamcufs
+```
+
+- Writer option: `nyamcufs.align` (default `1`).
+- Only regular files and directories are supported; symlinks, devices, fifos
+  and sockets are rejected.
+- Names are encoded as UTF-8 and must be 1..255 bytes, contain no `/` or NUL,
+  and must not be `.` or `..`; duplicates are rejected.
+- The image length is derived from the tree (no fixed-size padding); format
+  limit is 4 GiB, while byte[] images in this build are limited to ~2 GiB.
+- Loading a valid image and storing it without changes reproduces the same
+  bytes when the matching `nyamcufs.align` setting is used.
 
 ## Validation
 
@@ -96,4 +116,5 @@ No writer is implemented: the upstream filesystem is immutable by design
   upstream `tools/nmfs_gen.py` with `--data-align 4`, including an empty
   directory, nested directories, a space in a name and UTF-8 text/name.
 - Tests: `NyaFsTests/NyamcuFsTests.cs` (parsing, reader tree, plugin detection,
-  full `load` pipeline, malformed images, trailing padding).
+  full `load` pipeline, malformed images, trailing padding, writer round-trip
+  byte-for-byte against both upstream fixtures, option/validation failures).

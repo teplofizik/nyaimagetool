@@ -4,6 +4,7 @@ using NyaFs.Processor;
 using NyaFs.Processor.Scripting;
 using NyaFsMcuFs;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -206,6 +207,87 @@ namespace NyaFsTests
 
             Bad = Good.Take(100).ToArray(); // truncated image
             Assert.Null(NyamcuFsImage.TryParse(Bad));
+        }
+
+        [Fact]
+        public void Writer_Reproduces_Upstream_Images_Byte_For_Byte()
+        {
+            Assert.Equal(Fixture("romfs.bin"), StoreViaPlugin(Fixture("romfs.bin"), 1));
+            Assert.Equal(Fixture("tree.bin"), StoreViaPlugin(Fixture("tree.bin"), 4));
+        }
+
+        [Fact]
+        public void Writer_Builds_From_Scratch_With_Empty_Directory()
+        {
+            var Builder = new NyamcuFsBuilder(2);
+            Builder.Directory("/", 0, 0, 0x1ED);
+            Builder.Directory("/empty", 0, 0, 0x1ED);
+            Builder.File("/hello.txt", Encoding.UTF8.GetBytes("hello"), 0, 0, 0x1A4);
+            Builder.File("/dir/пример.txt", Array.Empty<byte>(), 0, 0, 0x1A4);
+
+            var Built = Builder.GetFilesystemImage();
+            var Image = NyamcuFsImage.TryParse(Built);
+            Assert.NotNull(Image);
+            Assert.Equal(2, Image.NumFiles);
+            Assert.Equal(2, Image.NumDirectories);
+            Assert.Equal("hello", Encoding.UTF8.GetString(Image.Read("hello.txt")));
+            Assert.Empty(Image.Read("dir/пример.txt"));
+            Assert.NotNull(Image.Find("empty"));
+            Assert.True(Image.Find("empty").IsDirectory);
+            foreach (var File in Image.Files)
+                Assert.Equal(0u, File.DataOffset % 2u);
+        }
+
+        [Fact]
+        public void Writer_Rejects_Unsupported_Content_And_Invalid_Options()
+        {
+            var Builder = new NyamcuFsBuilder();
+            Builder.SymLink("/link", "/target", 0, 0, 0);
+            Assert.Throws<InvalidOperationException>(() => Builder.GetFilesystemImage());
+
+            Builder = new NyamcuFsBuilder(3);
+            Assert.Throws<InvalidOperationException>(() => Builder.GetFilesystemImage());
+
+            Builder = new NyamcuFsBuilder();
+            Builder.File("/" + new string('a', 256), new byte[] { 1 }, 0, 0, 0);
+            Assert.Throws<InvalidOperationException>(() => Builder.GetFilesystemImage());
+
+            Builder = new NyamcuFsBuilder();
+            Builder.File("/same.txt", new byte[] { 1 }, 0, 0, 0);
+            Builder.File("/same.txt", new byte[] { 2 }, 0, 0, 0);
+            Assert.Throws<InvalidOperationException>(() => Builder.GetFilesystemImage());
+
+            Builder = new NyamcuFsBuilder();
+            Builder.File("/.", new byte[] { 1 }, 0, 0, 0);
+            Assert.Throws<InvalidOperationException>(() => Builder.GetFilesystemImage());
+        }
+
+        private static byte[] StoreViaPlugin(byte[] Source, int Align)
+        {
+            var Temp = Path.Combine(Path.GetTempPath(), "nyafs-nyamcufs-in-" + Guid.NewGuid().ToString("N") + ".bin");
+            var Out = Path.Combine(Path.GetTempPath(), "nyafs-nyamcufs-out-" + Guid.NewGuid().ToString("N") + ".bin");
+            File.WriteAllBytes(Temp, Source);
+
+            try
+            {
+                var Parser = new ScriptParser(new ScriptBaseAll());
+                var Proc = new ImageProcessor(Parser, new string[0]);
+                Proc.Plugins.Load(new NyamcuFsFilesystemPlugin());
+
+                var Script = new List<string> { "load \"" + Temp + "\"" };
+                if (Align != 1)
+                    Script.Add("set ramfs nyamcufs.align " + Align);
+                Script.Add("store \"" + Out + "\" ramfs nyamcufs");
+
+                Proc.Process(Parser.ParseScript("t", Script.ToArray()));
+                Assert.True(File.Exists(Out), "NyaMcuFs store did not produce an output image");
+                return File.ReadAllBytes(Out);
+            }
+            finally
+            {
+                if (File.Exists(Temp)) File.Delete(Temp);
+                if (File.Exists(Out)) File.Delete(Out);
+            }
         }
 
         [Fact]
