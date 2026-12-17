@@ -197,6 +197,32 @@ through the pipeline (`/etc` present). Source:
 `https://github.com/vietanh910/firmware-totolink-n600r`. Tests:
 `TotolinkTests`.
 
+## D-Link legacy (`image.dlink-legacy`)
+
+`NyaFsDLinkLegacyPlugin` (in the `NyaFsDLink` assembly, Priority 101) adds
+opaque recognition/extraction for old D-Link firmware:
+
+- Ubicom `fa32 0080` (DGL-4100/4300, DIR-628/635/855): header checksum
+  @`0x0C`, image size @`0x18` equal to file size, body at `0x80`;
+- `D-Link_W`/`D-Link_D`/`D-Link_T` raw code images;
+- legacy signatures `bb 59/d9 ef f9`, `DLA50`, `MfbeGmz`, `MTS0`,
+  `28 d3 c0 72`, `31 36 e7 78`;
+- ARJ (`60 ea`) when `NML.ARJ`/`NML.MEM` is present.
+
+Payloads are flat vendor code/containers without filesystems; they are exposed
+as one opaque `payload` child. Real samples: DIR-628 and DGL-4100 `fa32` (1.5
+MiB / 1 MiB), DI-704P `bb d9 ef f9`, DI-614+ ARJ. Links:
+`https://support.d-link.ru/pub/Router/`; tests `DLinkLegacyTests`.
+
+## BDCOM BDCO status
+
+The `image.bdco` container (DI-1750/DI-2630/DI-3660) remains read-only with
+the payload opaque; header fields, version tags (`1.3.1S`/`1.3.1L`), block
+sizes and payload boundaries are validated and exposed. The payload codec is
+still unreversed (see `Plugins/NyaFsDLink/BDCO.md`); the 2064-byte header block
+is `256×8` bytes + `"system"` and looks like a static dictionary/hash table.
+`tools/bdco_strings.py` extracts readable strings with gap tolerance.
+
 ## AVM FRITZ!Box uimg (`image.avm-uimg`)
 
 Official FRITZ!Box `.image` updates are TAR archives containing

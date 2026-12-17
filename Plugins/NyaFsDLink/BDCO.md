@@ -32,6 +32,13 @@ so the four leading bytes are the version, not a digest. Bytes 4.. of the tag
 (`07 D4 00 06 …` / `07 D3 00 0B …`) look like build date/checksum material and
 are still unidentified.
 
+The 2064-byte block at `0x30` was analysed further: it is `256 × 8` bytes plus
+`"system\0\0"` and 8 zero bytes at the end (`0x830..0x83F`). The 256 8-byte
+records have bytes mostly in the `0x20..0x4F` range in even positions and
+high-entropy odd positions (entropy ~7.0), so it may be a static hash/dictionary
+table rather than a simple preset text dictionary. Header size `0x840` and
+payload offset remain confirmed by the exact file-size equality.
+
 Payload sizes: DI-2630 `0x5E7FC1` (6,193,089), DI-1750 `0x5A919F` (5,935,519).
 Both files are exactly `header + payload`.
 

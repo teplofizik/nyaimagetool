@@ -70,6 +70,26 @@ Validated on real ftp.dlink.ru images: DIR-300A1, DIR-320, DIR-620C1,
 DIR-685, DIR-825R, DIR-842E, DIR-878, DIR-X1860, DIR-140L, DIR-506L,
 DIR-510L, DIR-640L, DWR-921 v2.01.
 
+### Legacy opaque formats (`image.dlink-legacy`)
+
+A separate composite plugin in this assembly (`image.dlink-legacy`, aliases
+`dlink-legacy`, `dlink-fa32`, `fa32`, `ubicom`, Priority 101) recognizes
+legacy D-Link containers and exposes their payload verbatim (read-only):
+
+- **Ubicom `fa32 0080`** (`fa32`): 0x80-byte header (`u32 BE checksum @0x0C`,
+  `u32 BE image size @0x18` == file size), then the flat Ubicom firmware body.
+  Validated on real DIR-628 (`DIR628A2_FW124RUB10Beta.bin`, 1.5 MiB) and
+  DGL-4100 (`dgl4100_firmware_18.bin`, 1 MiB). The body is
+  vendor-compressed/encrypted Ubicom code; no filesystem is present.
+- **`D-Link_W` / `D-Link_D` / `D-Link_T`** signed raw ARM/MIPS code images.
+- **Legacy signatures**: `bb 59/d9 ef f9` (DI-604/704/707), `DLA50`,
+  `MfbeGmz`, `MTS0`, `28 d3 c0 72`, `31 36 e7 78`.
+- **ARJ-wrapped old images** (`60 ea`, only when `NML.ARJ`/`NML.MEM` is
+  present; e.g. DI-614+).
+
+Samples/links: `https://support.d-link.ru/pub/Router/` (DIR-628, DIR-635,
+DIR-855, DGL-4100, DGL-4300, DI-704P, DI-614+); tests `DLinkLegacyTests`.
+
 ## Survey
 
 [SURVEY.md](SURVEY.md) holds the full format inventory of

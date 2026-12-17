@@ -32,7 +32,7 @@ but the body codec is still unknown.
 | `encimg` | — | DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610 | `image.dlink-encimg` (new, round-trip tested) |
 | `MH01` (AES, cameras) | — | E15/E30/R12/R15/R18/M18/M30/M32/M60 | algorithm + keys public (delink), no sample |
 | `fa32 0080` | 8 | DGL-4100, DGL-4300, DIR-855, DIR-628, DIR-635 | not supported |
-| `D-Link_W` / `D-Link_D` / `D-Link_T` | 8 | DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV | not supported |
+| `D-Link_W` / `D-Link_D` / `D-Link_T` | 8 | DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV | `image.dlink-legacy` (opaque raw code) |
 | legacy blobs | 19 | DI-514, DI-604/704/707, DI-614+, DI-774, DI-784, DI-LB604, DLB-1200, MTS_DIR-320, DIR-879 alpha | not supported |
 
 Notes on the covered variants:

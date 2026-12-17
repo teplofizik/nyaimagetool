@@ -106,6 +106,7 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 55. Tenda router firmware (`image.tenda`: uImage+TRX AC15, Realtek `cr6c`/`cs6c` kernel+SquashFS AC10, Tenda trx2 uImage wrapper; read-only; AC10 stock custom-XZ rootfs limitation).
 56. Totolink `.web` firmware (`image.totolink`: `USERDATABIN`/`COMPDS` wrapper + Realtek `cr6c`/`cs6c` kernel + SquashFS rootfs + config trailer; read-only).
 57. AVM FRITZ!Box uimg (`image.avm-uimg`: `VER3` 252-byte header, header/data CRC32, up to 20 named partitions as lazy children; read-only; official `.image` is TAR containing `./var/firmware-update.uimg`).
+58. D-Link legacy opaque images (`image.dlink-legacy`: Ubicom `fa32 0080`, `D-Link_W/D/T`, old `bb 59/d9 ef f9`/`DLA50`/`MfbeGmz`/`MTS0` signatures, ARJ `NML.ARJ`/`NML.MEM`; payload extracted verbatim). BDCOM `BDCO` (`image.bdco`) container and version tags parsed; vendor payload codec still unresolved (`Plugins/NyaFsDLink/BDCO.md`).
 
 ## Supported filesystems
 Supported at now:
