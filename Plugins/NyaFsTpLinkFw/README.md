@@ -36,6 +36,29 @@ SquashFS magic is recognized so `fs.squashfs` attaches to the rootfs.
 This is a different format from the newer signed TP-Link images (Tapo / Omada
 `fw-type:`), which are handled by the private `NyaFsTpLink` plugin.
 
+## Safeloader images
+
+Newer factory images (Archer C6/C7, CPE and other safeloader devices) use the
+text-table format from OpenWrt `firmware-utils/tplink-safeloader.c`:
+
+```
+0x0000  u32 BE image size (including preamble)
+0x0004  MD5(salt + image[0x14..size])
+0x0014  0x1000 vendor/header block (0xFF padded)
+0x1014  0x800 image partition table ("fwup-ptn <name> base 0x... size 0x...")
+0x1814  partition data; base offsets are relative to 0x1014
+```
+
+Handled by `image.tplink-safeloader` (aliases `tp-link-safeloader`,
+`safeloader`, `tplink-sfw`, Priority 108) in this assembly. The MD5 is
+verified, `soft-version` / `support-list` metadata is decoded, and
+`os-image` / `file-system` are exposed as `kernel` / `rootfs` children
+(metadata partitions are skipped). Image partition offsets and sizes are shown
+in `inspect`; the image is read-only.
+
+Validated on the real OpenWrt 23.05.5 Archer C6 v2 factory image
+(`sof_ver 1.9.1`, kernel @`0x2144`, SquashFS @`0x23cde9`).
+
 ## Usage
 
 ```

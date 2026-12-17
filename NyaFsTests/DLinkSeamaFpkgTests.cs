@@ -56,8 +56,30 @@ namespace NyaFsTests
             Proc.Plugins.Load(new NyaFsSeamaPlugin());
             var Root = new ImageInspector(Proc.Plugins).Inspect("dir600.bin", Data, "dir600.bin");
             Assert.Equal("seama", Root.Format);
-            var Image = Root.Children.Single(C => C.Name == "image");
-            Assert.Equal(3479564L, Image.Size);
+            Assert.Equal(new[] { "kernel", "rootfs" }, Root.Children.Select(C => C.Name).ToArray());
+            Assert.Equal("squashfs", Root.Children.Single(C => C.Name == "rootfs").Format);
+        }
+
+        [Fact]
+        public void Parses_Real_Dir629_Seama_With_Trailing_Rootfs_If_Available()
+        {
+            var Path = TestCorpus.Resolve("private/router-quirks/dlink-dir629-a1-openwrt/factory.bin");
+            if (!File.Exists(Path))
+                return;
+
+            var Data = File.ReadAllBytes(Path);
+            var Fw = SeamaImage.TryParse(new ImageData(Data));
+            Assert.NotNull(Fw);
+            Assert.Equal(2, Fw.Records.Length);
+            Assert.Equal(0x5AFFC4, Fw.Records[1].Image.Length);
+            Assert.Equal(0x6D, Fw.Records[1].Image[0]);
+
+            var Images = new NyaFsSeamaPlugin().GetImages(new ImageData(Data));
+            Assert.Equal(new[] { "kernel", "rootfs" }, Images.Select(I => I.Name).ToArray());
+            Assert.Equal(ImageKind.Kernel, Images[0].Kind);
+            Assert.Equal(0x6D, Images[0].Content[0]);
+            Assert.Equal("hsqs", Encoding.ASCII.GetString(Images[1].Content, 0, 4));
+            Assert.Equal(Fw.Records[1].Image.Length, Images[0].Content.Length + Images[1].Content.Length);
         }
 
         [Fact]

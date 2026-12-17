@@ -69,6 +69,8 @@ namespace NyaFsDLink
                     Add(Result, Firmware.Raw, "kernel", 0, Firmware.RootFsOffset);
                 else if (Firmware.Variant == DLinkVariant.Cr6b)
                     Add(Result, Firmware.Raw, "header", 0, Firmware.RootFsOffset);
+                else if (Firmware.Variant == DLinkVariant.Honeybee)
+                    Add(Result, Firmware.Raw, "kernel", Firmware.HeaderSize, Firmware.RootFsOffset - Firmware.HeaderSize);
 
                 Add(Result, Firmware.Raw, "rootfs", Firmware.RootFsOffset, Firmware.RootFsSize);
                 return Result.ToArray();
@@ -101,7 +103,9 @@ namespace NyaFsDLink
 
             yield return new KeyValuePair<string, string>("variant", VariantName(Firmware.Variant));
             if (!String.IsNullOrEmpty(Firmware.UImageName))
-                yield return new KeyValuePair<string, string>("uimage", Firmware.UImageName);
+                yield return new KeyValuePair<string, string>(
+                    Firmware.Variant == DLinkVariant.Honeybee ? "product" : "uimage",
+                    Firmware.UImageName);
             if (!String.IsNullOrEmpty(Firmware.WrggSignature))
                 yield return new KeyValuePair<string, string>("wrgg", Firmware.WrggSignature);
             if (!String.IsNullOrEmpty(Firmware.WrgnSignature))
@@ -129,7 +133,7 @@ namespace NyaFsDLink
                 return null;
 
             var Variant = VariantName(Firmware.Variant);
-            if (Firmware.Variant == DLinkVariant.UImage)
+            if ((Firmware.Variant == DLinkVariant.UImage) || (Firmware.Variant == DLinkVariant.Honeybee))
                 Variant += " " + Firmware.UImageName;
             else if (Firmware.Variant == DLinkVariant.Wrgg)
                 Variant = "WRGG " + Firmware.WrggSignature;
@@ -155,6 +159,7 @@ namespace NyaFsDLink
                 case DLinkVariant.Hdr0: return "HDR0";
                 case DLinkVariant.Cr6b: return "CR6B";
                 case DLinkVariant.UImage: return "uImage";
+                case DLinkVariant.Honeybee: return "HONEYBEE";
                 default: return "unknown";
             }
         }

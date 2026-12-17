@@ -96,6 +96,12 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 45. Anjvision/Anjoy firmware (`image.anjoy`: `ANJOY888` header, uImage kernel + SquashFS rootfs as lazy children, kernel CRC32 verified; read-only).
 46. Parrot PLF firmware (`fs.plf`: `PLF!` entries as a read-only filesystem, partitions as `part_*` files).
 47. Sony Ericsson BABE firmware (`image.babe`: `.mbn`/`.fbn` blocks as `blk_<address>`; read-only).
+48. TP-Link safeloader factory images (`image.tplink-safeloader`: MD5 preamble, 0x1000 vendor block, `fwup-ptn` text table, `os-image`→`kernel`, `file-system`→`rootfs`; `soft-version`/`support-list` decoded; read-only).
+49. Buffalo router firmware (`image.buffalo`: 0xA0 tag + `start`/`asar1` encrypted blob, published `Buffalo` key, checksum verified; uImage+SquashFS split; read-only).
+50. DrayTek DrayBoot firmware (`image.draytek-drayboot`: BE total length, `rDkmfaaryTedecz` signature, word-sum checksum, payload/uImage+rootfs; read-only).
+51. Netgear/Sercomm `sErCoMm` ZIP factory images (`image.sercomm-netgear`: 512-byte header + checksum + ZIP + inner raw uImage/SquashFS; read-only).
+52. D-Link HONEYBEE images in `image.dlink` (`HONEYBEE-FIRMWARE-...` header + uImage/SquashFS, `de ad c0 de` trailer) and SEAMA kernel+rootfs splitting in `image.seama`; read-only.
+53. Generic uImage + trailing SquashFS (`image.uimage-rootfs`, low-priority fallback; exposes `kernel`/`rootfs`; OpenWrt D-Link DIR-825 C1 and raw uImage+SquashFS images). See `docs/router-firmware.md`.
 
 ## Supported filesystems
 Supported at now:

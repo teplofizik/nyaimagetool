@@ -4,6 +4,7 @@ using NyaFs.Processor.Scripting;
 using NyaFsLuxul;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using Xunit;
@@ -124,6 +125,34 @@ namespace NyaFsTests
             Assert.Equal("LX-TEST", Firmware.Board);
             Assert.Equal(0, Firmware.Blobs.Length);
             Assert.Equal(Payload.Length, Firmware.PayloadSize);
+        }
+
+        [Fact]
+        public void Parses_Real_Luxul_Xbr4500_If_Available()
+        {
+            var Path = TestCorpus.Resolve("private/router-quirks/luxul-xbr-4500-openwrt/firmware.lxl");
+            if (!File.Exists(Path))
+                return;
+
+            var Data = File.ReadAllBytes(Path);
+            var Firmware = LxlImage.TryParse(Data);
+            Assert.NotNull(Firmware);
+            Assert.Equal(1u, Firmware.Version);
+            Assert.Equal(0x20, Firmware.HeaderLength);
+            Assert.Equal("XBR-4500", Firmware.Board);
+            Assert.Equal(0x20, Firmware.PayloadOffset);
+            Assert.Equal(0x700000, Firmware.PayloadSize);
+            Assert.Equal("HDR0", Encoding.ASCII.GetString(Data, 0x20, 4));
+
+            var Proc = new ImageProcessor(new ScriptParser(new ScriptBaseAll()), new string[0]);
+            Proc.Plugins.Load(new NyaFsLxlPlugin());
+            Proc.Plugins.Load(new NyaFsTrx.NyaFsTrxPlugin());
+            var Root = new ImageInspector(Proc.Plugins).Inspect("firmware.lxl", Data, "firmware.lxl");
+            Assert.Equal("lxl", Root.Format);
+            var Image = Root.Children.Single(C => C.Name == "image");
+            Assert.Equal("trx", Image.Format);
+            Assert.Contains(Image.Children, C => C.Name == "kernel");
+            Assert.Contains(Image.Children, C => C.Name == "part2" && C.Format == "ubi");
         }
 
         [Fact]

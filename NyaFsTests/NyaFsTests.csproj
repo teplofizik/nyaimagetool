@@ -64,6 +64,8 @@
     <ProjectReference Include="..\Plugins\NyaFsPx4\NyaFsPx4.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsSercomm\NyaFsSercomm.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLuxul\NyaFsLuxul.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsBuffalo\NyaFsBuffalo.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsDraytek\NyaFsDraytek.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBdl\NyaFsBdl.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsSonyEricsson\NyaFsSonyEricsson.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsParrot\NyaFsParrot.csproj" />

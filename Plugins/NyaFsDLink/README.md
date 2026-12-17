@@ -11,9 +11,14 @@ The ftp.dlink.ru firmware family uses several containers:
 | `HDR0` | `HDR0` + length | encrypted/opaque |
 | `cr6b` | `cr6b` header + rootfs offset (`0x05000000`/`0x06000000`/`0x0a000000`/`0x0c000000`) | SquashFS rootfs (xz) |
 | `uimage` | uImage named `DIR_...` | uImage kernel + SquashFS rootfs (xz) |
+| `honeybee` | `HONEYBEE-FIRMWARE-...` header (u32 LE header length, uImage after it, `de ad c0 de` trailer) | uImage kernel + SquashFS rootfs |
 
 Modern images end with a D-Link RU signature: 16-byte MD5, `00 c0 ff ee`,
 and usually a `DATAM<version>DATAM` marker.
+
+SEAMA records whose image holds a raw SquashFS rootfs after a kernel blob
+(for example OpenWrt DIR-600/DIR-629 factory images) are split into `kernel`
+and `rootfs` children; plain single-image records remain `image`.
 
 The plugin exposes:
 - `uimage`: `kernel` + `rootfs`;

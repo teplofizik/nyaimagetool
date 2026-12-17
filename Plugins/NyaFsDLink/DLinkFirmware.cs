@@ -11,7 +11,8 @@ namespace NyaFsDLink
         Wrgn,
         Hdr0,
         Cr6b,
-        UImage
+        UImage,
+        Honeybee
     }
 
     /// <summary>
@@ -124,6 +125,13 @@ namespace NyaFsDLink
                 HeaderSize = 0;
                 ScanStart = 0x1000;
             }
+            else if (TryParseHoneybee(Data, out var HoneybeeHeader, out var HoneybeeName))
+            {
+                Variant = DLinkVariant.Honeybee;
+                UImageName = HoneybeeName;
+                HeaderSize = HoneybeeHeader;
+                ScanStart = HoneybeeHeader;
+            }
             else
             {
                 return null;
@@ -131,7 +139,7 @@ namespace NyaFsDLink
 
             var RootFs = FindRootFs(Data, ScanStart);
             if ((Variant == DLinkVariant.UImage || Variant == DLinkVariant.Cr6b ||
-                Variant == DLinkVariant.Wrgn) && (RootFs.Offset <= 0))
+                Variant == DLinkVariant.Wrgn || Variant == DLinkVariant.Honeybee) && (RootFs.Offset <= 0))
                 return null;
 
             var Signed = false;
@@ -156,6 +164,28 @@ namespace NyaFsDLink
             return new DLinkFirmware(Data, Variant, UImageName, WrggSignature, WrgnSignature,
                 RootFs.Offset, RootFs.Size, RootFs.BlockSize, RootFs.Compression,
                 HeaderSize, PayloadOffset, PayloadSize, Signed, RuVersion, HdrLength);
+        }
+
+        private static bool TryParseHoneybee(byte[] Data, out int HeaderSize, out string Product)
+        {
+            HeaderSize = 0;
+            Product = null;
+            if (Data.Length < 0x100)
+                return false;
+            var Size = ReadLe32(Data, 0);
+            if ((Size < 0x20) || (Size > 0x1000) || (Size + 4 > Data.Length))
+                return false;
+            if (Data[Size] != 0x27 || Data[Size + 1] != 0x05 || Data[Size + 2] != 0x19 || Data[Size + 3] != 0x56)
+                return false;
+            if (Data[Data.Length - 4] != 0xDE || Data[Data.Length - 3] != 0xAD ||
+                Data[Data.Length - 2] != 0xC0 || Data[Data.Length - 1] != 0xDE)
+                return false;
+            var Name = ReadString(Data, 0x10, 0x20);
+            if (String.IsNullOrEmpty(Name) || !Name.StartsWith("HONEYBEE-FIRMWARE", StringComparison.OrdinalIgnoreCase))
+                return false;
+            HeaderSize = (int)Size;
+            Product = Name;
+            return true;
         }
 
         private struct SquashFsInfo

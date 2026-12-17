@@ -122,6 +122,16 @@ See `docs/uboot-images.md` for fields, limits and the mkimage 2025.10 fixture
 generation commands; tests `NyaFsTests/UbootMkimageTests.cs` and
 `NyaFsTests/Imx8Tests.cs`.
 
+## Generic uImage + trailing SquashFS
+
+`UbootRootfsPlugin` (`image.uimage-rootfs`, aliases `uimage-squashfs`,
+`uimage-rootfs`, `uboot-rootfs`, Priority 10) recognizes a legacy uImage
+followed by a SquashFS rootfs and exposes `kernel` and `rootfs`. It is a
+generic fallback below vendor plugins (priority >=100 still win when they
+match); covers raw OpenWrt factory images such as D-Link DIR-825 C1 and custom
+uImage+SquashFS images. See `docs/router-firmware.md`; tests
+`UImageRootfsTests`.
+
 ## Samples
 
 - FIT/uImage samples from OpenWrt images and board SDKs; corpus FIT images. Tests: `UbootFormatTests`, `UbootEnvImageTests`, `FitSignerTests`.
