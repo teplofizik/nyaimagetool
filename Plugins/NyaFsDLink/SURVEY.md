@@ -215,10 +215,10 @@ https://dose.0wnz.at/ipcams/. Implemented in this assembly:
 | Vernam (`AA7EC55B`) | `image.dlink-vernam` | DCS-2130/2230/3710/3716/6511/6616/6815/6818/DVS-210/DVS-310, Eneo/Appro/Level1 | decrypted `mtdN` sections (real DCS-2130: env, uImage kernel, 2× JFFS2) |
 | Appro B2X | `image.appro-b2x` | DNR-202L, Appro DMS/LC/NVR/PVR | decrypted sections by filename (synthetic round-trip) |
 | Alpha script wrapper | `image.alpha-fwscript` | TV-IP572PI, DCS-942L/5211L/5222L A (`byteswap32`); DCS-5605/5635/3411/3430 (`invert` + CramFS) | transformed `firmware` (real DCS-942L/DCS-5605) |
+| DCS-93x SPI flash | `image.dlink-camera-flash` | DCS-930/931/932/933L, Trendnet TV-IP551/651 | `bootloader`/`kernel` uImages + extracted `rootfs` CPIO (real DCS-933L) |
 
-Other scripts on that page (`unp_fw_DSC93x.sh`, `unp_fw_DCS-6111.sh`,
-`unp_fw_PXD-2018.sh`) only extract standard uImage/LZMA/CPIO/gzip/UBIFS
-containers already handled by the core pipeline.
+Other scripts on that page (`unp_fw_DCS-6111.sh`, `unp_fw_PXD-2018.sh`) only
+extract gzip/uImage/UBIFS containers already handled by the core pipeline.
 
 ## References
 

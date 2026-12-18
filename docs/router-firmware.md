@@ -276,6 +276,13 @@ older encrypted DLK; no real vendor sample is available yet. Reference:
   `byteswap32` (MGZ/zImage: TV-IP572PI, DCS-942L/5211L/5222L A) and `invert`
   (CramFS present: DCS-5605/5635/3411/3430); exposes `firmware`. Real DCS-942L
   and DCS-5605 samples validated.
+- `image.dlink-camera-flash` (aliases `dlink-camera-flash`, `dcs93x`,
+  `spi-flash-image`, `dlink-spiflash`, Priority 120): full 8 MiB SPI flash
+  image beginning with a `SPI Flash Image` uImage (U-Boot) and a later LZMA
+  kernel uImage (`Linux Kernel Image`); decompresses the kernel, locates the
+  LZMA-alone newc CPIO rootfs appended in the kernel and exposes `bootloader`,
+  `kernel` and `rootfs` children. Real DCS-933L V1.00_B14 validated (kernel
+  @0x50000, CPIO rootfs 16 344 576 B).
 - Public unpacker reference: <https://dose.0wnz.at/ipcams/> (`decode_fw.c`,
   `appro_decrypt.c`/`appro_unpack.c`, `unp_fw_TV-IP572PI.sh`,
   `unp_fw_DCS-56x5.sh`). Tests: `DLinkCameraWrappersTests` (6 tests, real
