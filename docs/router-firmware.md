@@ -255,6 +255,33 @@ Validation: synthetic OpenSSL round-trip tests (`DLinkCameraCryptoTests`,
 older encrypted DLK; no real vendor sample is available yet. Reference:
 `devttys0/delink` (MIT).
 
+## D-Link camera Vernam / Appro B2X / Alpha script wrappers
+
+- `image.dlink-vernam` (aliases `dlink-vernam`, `dlink-camera-vernam`,
+  `dcs-vernam`, `vernam-camera`, `decode-fw`, Priority 120): 16-byte header
+  (`0xAA7EC55B`, machine code XOR; raw machine word 0 means default `0x2021`),
+  16-bit keystream from three public tables + scramble + machine code;
+  decoded data has 64-byte section headers (`0xA55A`, mtd/type/size/flash
+  offset) followed by section data. Exposes `mtdN` children. Real DCS-2130
+  V1.00.00 validates (machine `0x2021`, scramble `0x645C`, 4 sections:
+  mtd0 env, mtd3 uImage kernel, mtd6/mtd7 JFFS2).
+- `image.appro-b2x` (aliases `appro-b2x`, `b2x`, `dlink-b2x`, `dnr-202l`,
+  Priority 118): rotating machine-code XOR (B2X) -> 16-byte `UPDATE_GLOBAL`
+  + 32-byte `UPDATE_SECTION` entries (absolute shift, flash offset, size,
+  filename) -> sections by filename. Known machine codes include DNR-202L
+  `0x3300` and 14 Appro models. Synthetic round-trip only (no real sample).
+- `image.alpha-fwscript` (aliases `alpha-fwscript`, `alphanetworks`,
+  `dlink-camera-script`, `trendnet-camera-script`, Priority 119): shell-script
+  preamble + `=== Firmware Boundary ===`, 0x400 skip; auto-detects
+  `byteswap32` (MGZ/zImage: TV-IP572PI, DCS-942L/5211L/5222L A) and `invert`
+  (CramFS present: DCS-5605/5635/3411/3430); exposes `firmware`. Real DCS-942L
+  and DCS-5605 samples validated.
+- Public unpacker reference: <https://dose.0wnz.at/ipcams/> (`decode_fw.c`,
+  `appro_decrypt.c`/`appro_unpack.c`, `unp_fw_TV-IP572PI.sh`,
+  `unp_fw_DCS-56x5.sh`). Tests: `DLinkCameraWrappersTests` (6 tests, real
+  samples optional via corpus `private/vendor-raw/dcs2130-vernam.bin`,
+  `dcs942l-alpha.bin`, `dcs5605-alpha.bin`).
+
 ## AVM FRITZ!Box uimg (`image.avm-uimg`)
 
 Official FRITZ!Box `.image` updates are TAR archives containing

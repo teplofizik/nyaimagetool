@@ -67,9 +67,27 @@ Two additional D-Link containers are provided by the same assembly:
   16-byte IV + AES-256-CBC/PKCS7 blocks keyed by the public MH01/delink ASCII
   password strings; decrypted payload exposed as `firmware`. Distinct from the
   unencrypted `DLK6` container in `image.dlink-dlk`.
-  These camera/DLK crypto plugins are based on `devttys0/delink` (MIT) and
-  validated by synthetic OpenSSL round-trip tests (`DLinkCameraCryptoTests`);
-  no real vendor sample is available in the corpus yet.
+- `image.dlink-vernam` (aliases `dlink-vernam`, `dlink-camera-vernam`,
+  `dcs-vernam`, `vernam-camera`, `decode-fw`, Priority 120) — D-Link/Eneo/
+  Appro camera Vernam firmware (DCS-2130/2230/3710/3716/6511/6616/6815/6818/
+  DVS-210/DVS-310): 16-byte `0xAA7EC55B` header with machine-code XOR and
+  3-table keystream; decoded 64-byte MTD section headers (`0xA55A`) expose
+  `mtdN` children. Real validation: DCS-2130 V1.00.00 (4 MTD sections:
+  U-Boot env, uImage kernel, two JFFS2 filesystems).
+- `image.appro-b2x` (aliases `appro-b2x`, `b2x`, `dlink-b2x`, `dnr-202l`,
+  Priority 118) — Appro/D-Link B2X firmware (DNR-202L, Appro DMS/LC/NVR/PVR):
+  rotating machine-code XOR stream decrypts to `UPDATE_GLOBAL` + 32-byte
+  `UPDATE_SECTION` entries; sections exposed by stored file name.
+- `image.alpha-fwscript` (aliases `alpha-fwscript`, `alphanetworks`,
+  `dlink-camera-script`, `trendnet-camera-script`, Priority 119) — Alpha
+  Networks/D-Link/Trendnet camera script wrapper (`=== Firmware Boundary ===`
+  + 0x400 skip); auto-detects `byteswap32` (TV-IP572PI, DCS-942L/5211L/5222L
+  A) vs byte-inverted CramFS payloads (DCS-5605/5635/3411/3430), child
+  `firmware`.
+  These camera/DLK crypto plugins are based on public `dose.0wnz.at/ipcams`
+  unpackers and `devttys0/delink` (MIT) and validated by synthetic round-trip
+  tests (`DLinkCameraCryptoTests`, `DLinkCameraWrappersTests`); real samples:
+  DCS-2130 Vernam, DCS-942L (byteswap32) and DCS-5605 (invert).
 - `image.bdco` (aliases `bdco`, `bdcom`) — BDCOM build for DI-1750/DI-2630/
   DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
   version tag, the vendor-compressed body is exposed as `payload`. The codec is

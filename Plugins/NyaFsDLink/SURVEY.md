@@ -208,9 +208,17 @@ fall through to `image.dlink-dlk`. The DCS-8300LHV2 `Salted__` sample on
 archive.org still does not decrypt with any public delink passphrase.
 
 Camera-side formats (D-Link DCS/Trendnet TV-IP) are catalogued at
-https://dose.0wnz.at/ipcams/ — Vernam cipher (`decode_fw.c`, DCS-2130 family),
-byte-inverted images, Appro `B2X` XOR, UBIFS/JFFS2/ROMFS wrappers. Those are a
-separate plugin family; none of them are in the router tree.
+https://dose.0wnz.at/ipcams/. Implemented in this assembly:
+
+| Format | Plugin | Models | Result |
+|---|---|---|---|
+| Vernam (`AA7EC55B`) | `image.dlink-vernam` | DCS-2130/2230/3710/3716/6511/6616/6815/6818/DVS-210/DVS-310, Eneo/Appro/Level1 | decrypted `mtdN` sections (real DCS-2130: env, uImage kernel, 2× JFFS2) |
+| Appro B2X | `image.appro-b2x` | DNR-202L, Appro DMS/LC/NVR/PVR | decrypted sections by filename (synthetic round-trip) |
+| Alpha script wrapper | `image.alpha-fwscript` | TV-IP572PI, DCS-942L/5211L/5222L A (`byteswap32`); DCS-5605/5635/3411/3430 (`invert` + CramFS) | transformed `firmware` (real DCS-942L/DCS-5605) |
+
+Other scripts on that page (`unp_fw_DSC93x.sh`, `unp_fw_DCS-6111.sh`,
+`unp_fw_PXD-2018.sh`) only extract standard uImage/LZMA/CPIO/gzip/UBIFS
+containers already handled by the core pipeline.
 
 ## References
 
