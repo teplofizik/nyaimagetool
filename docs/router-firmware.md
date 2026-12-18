@@ -292,7 +292,13 @@ older encrypted DLK; no real vendor sample is available yet. Reference:
 - `image.smtsec-fls` (aliases `smtsec-fls`, `smtsec`, `fls`, `sip-e200sta`,
   `smtpack`, Priority 120): 64-byte header/footer magic `0x12345678`, 256-byte
   entries `{filename[128], size, offset, padding}`; files exposed by path.
-  Both validated by synthetic round-trip tests (`CameraContainerTests`).
+- `image.hisilicon-fls` (aliases `hisilicon-fls`, `hdvs`, `hdvs-fls`,
+  `hisi-fls`, `flspack`, Priority 120): magic `0x53564448` (`HDVS`), 0x94-byte
+  header, 0xFC-byte block headers (`name[32]`, `apptype[128]`, blksize,
+  imagesize, zlib CRC32, imageNr, padding), images exposed by name and
+  CRC-verified.
+  All three validated by synthetic round-trip tests (`CameraContainerTests`),
+  no real vendor samples yet.
 - Public unpacker reference: <https://dose.0wnz.at/ipcams/> (`tenvis_pack.c`,
   `smtpack.c`, `decode_fw.c`, `appro_decrypt.c`/`appro_unpack.c`, `unp_fw_TV-IP572PI.sh`,
   `unp_fw_DCS-56x5.sh`). Tests: `DLinkCameraWrappersTests` (6 tests, real

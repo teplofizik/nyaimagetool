@@ -150,6 +150,65 @@ namespace NyaFsTests
             Assert.Null(TenvisPk2Image.TryParse(new byte[0x100]));
         }
 
+        private static uint Crc32(byte[] Data)
+        {
+            uint Crc = 0xFFFFFFFFu;
+            foreach (var B in Data)
+            {
+                Crc ^= B;
+                for (var Bit = 0; Bit < 8; Bit++)
+                    Crc = ((Crc & 1) != 0) ? ((Crc >> 1) ^ 0xEDB88320u) : (Crc >> 1);
+            }
+            return Crc ^ 0xFFFFFFFFu;
+        }
+
+        private static byte[] BuildHdvs(string Name, byte[] Content)
+        {
+            const int HeaderSize = HiSiliconFlsImage.HeaderSize;
+            const int BlockSize = HiSiliconFlsImage.BlockHeaderSize;
+            var Image = new byte[HeaderSize + BlockSize + Content.Length];
+            WriteLe32(Image, 0, HiSiliconFlsImage.Magic);
+            WriteLe32(Image, 4, (uint)Image.Length);
+            WriteLe32(Image, 8, 1);
+            WriteLe32(Image, 12, 0x10000);
+            WriteLe32(Image, 16, (uint)Content.Length);
+            Encoding.ASCII.GetBytes(Name).CopyTo(Image, HeaderSize);
+            Encoding.ASCII.GetBytes("APPLICATION").CopyTo(Image, HeaderSize + 32);
+            WriteLe32(Image, HeaderSize + 160, 0x10000);
+            WriteLe32(Image, HeaderSize + 164, (uint)Content.Length);
+            WriteLe32(Image, HeaderSize + 168, Crc32(Content));
+            WriteLe32(Image, HeaderSize + 172, 0);
+            WriteLe32(Image, HeaderSize + 176, 0);
+            Buffer.BlockCopy(Content, 0, Image, HeaderSize + BlockSize, Content.Length);
+            return Image;
+        }
+
+        [Fact]
+        public void HiSiliconHdvsFls_RoundTrip_And_Plugin()
+        {
+            var Content = Pattern(0x321, (byte)'H', (byte)'D', (byte)'V', (byte)'S');
+            var Image = BuildHdvs("/rootfs.jffs2", Content);
+
+            var Parsed = HiSiliconFlsImage.TryParse(Image);
+            Assert.NotNull(Parsed);
+            Assert.Single(Parsed.Images);
+            Assert.Equal("rootfs.jffs2", Parsed.Images[0].Name);
+            Assert.Equal("APPLICATION", Parsed.Images[0].AppType);
+            Assert.Equal((uint)Content.Length, Parsed.Images[0].ImageSize);
+            Assert.Equal(Content, Parsed.Images[0].Data);
+
+            var Node = Inspect("camera.fls", Image, new NyaFsHiSiliconFlsPlugin());
+            Assert.Equal("hisilicon-fls", Node.Format);
+            Assert.Single(Node.Children);
+            Assert.Equal("rootfs.jffs2", Node.Children[0].Name);
+            Assert.Equal(Content.Length, Node.Children[0].Size);
+
+            var Bad = (byte[])Image.Clone();
+            Bad[Bad.Length - 1] ^= 0xFF;
+            Assert.Null(HiSiliconFlsImage.TryParse(Bad));
+            Assert.Null(HiSiliconFlsImage.TryParse(new byte[0x100]));
+        }
+
         private static byte[] BuildSmtsec(string[] Names, byte[][] Contents)
         {
             var Count = Names.Length;

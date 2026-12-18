@@ -218,6 +218,7 @@ https://dose.0wnz.at/ipcams/. Implemented in this assembly:
 | DCS-93x SPI flash | `image.dlink-camera-flash` | DCS-930/931/932/933L, Trendnet TV-IP551/651 | `bootloader`/`kernel` uImages + extracted `rootfs` CPIO (real DCS-930L raw U-Boot, DCS-931L/DCS-933L uImage chain) |
 | Tenvis PK2 | `image.tenvis-pk2` | Tenvis GM812x/Hi351x/DM365 cameras | MD5-verified FILE/CMD sections (XOR table), synthetic round-trip |
 | Smtsec FLS | `image.smtsec-fls` | SIP-E200STA HiSilicon cameras | 256-byte file table entries, synthetic round-trip |
+| HiSilicon HDVS FLS | `image.hisilicon-fls` | HiSilicon HDVS cameras | 0x94 header + 0xFC block headers + CRC32 images, synthetic round-trip |
 
 Other scripts on that page (`unp_fw_DCS-6111.sh`, `unp_fw_PXD-2018.sh`) only
 extract gzip/uImage/UBIFS containers already handled by the core pipeline.

@@ -101,6 +101,10 @@ Two additional D-Link containers are provided by the same assembly:
   `smtpack`, Priority 120) — Smtsec HiSilicon camera FLS container
   (`0x12345678` header/footer, 256-byte file table entries): entries exposed
   by stored names.
+- `image.hisilicon-fls` (aliases `hisilicon-fls`, `hdvs`, `hdvs-fls`,
+  `hisi-fls`, `flspack`, Priority 120) — HiSilicon HDVS camera FLS container
+  (`HDVS` magic `0x53564448`, 0x94-byte header, 0xFC-byte block headers with
+  name/apptype/sizes/zlib CRC32): images exposed by name and CRC-verified.
   These camera/DLK crypto plugins are based on public `dose.0wnz.at/ipcams`
   unpackers and `devttys0/delink` (MIT) and validated by synthetic round-trip
   tests (`DLinkCameraCryptoTests`, `DLinkCameraWrappersTests`,
