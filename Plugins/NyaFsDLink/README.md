@@ -105,6 +105,12 @@ Two additional D-Link containers are provided by the same assembly:
   `hisi-fls`, `flspack`, Priority 120) — HiSilicon HDVS camera FLS container
   (`HDVS` magic `0x53564448`, 0x94-byte header, 0xFC-byte block headers with
   name/apptype/sizes/zlib CRC32): images exposed by name and CRC-verified.
+- `image.dahua` (aliases `dahua`, `dahua-firmware`, `dahua-zip`, `dh`,
+  Priority 120) — Dahua IP camera/NVR firmware (`DH` + regular ZIP local
+  header; patch first two bytes to `PK` and read entries): exposes `hwid`,
+  `Install`, `kernel.img`, `dhboot.bin.img`, `romfs-x.squashfs.img`,
+  `user-x.squashfs.img`, `web-x.squashfs.img`, etc. Real DH_SD-Eos V2.420
+  sample validated (kernel 3.4.35, U-Boot, SquashFS/CramFS images detected).
   These camera/DLK crypto plugins are based on public `dose.0wnz.at/ipcams`
   unpackers and `devttys0/delink` (MIT) and validated by synthetic round-trip
   tests (`DLinkCameraCryptoTests`, `DLinkCameraWrappersTests`,

@@ -299,6 +299,12 @@ older encrypted DLK; no real vendor sample is available yet. Reference:
   CRC-verified.
   All three validated by synthetic round-trip tests (`CameraContainerTests`),
   no real vendor samples yet.
+- `image.dahua` (aliases `dahua`, `dahua-firmware`, `dahua-zip`, `dh`,
+  Priority 120): Dahua camera/NVR firmware is a ZIP archive whose first two
+  bytes are `DH` instead of `PK`; entries (uImage/SquashFS/CramFS/text) are
+  exposed as children. Real `DH_SD-Eos_Eng_P_Stream3_V2.420.0000.4.R`
+  validated (11 entries, kernel 3.4.35, U-Boot, SquashFS/CramFS detected).
+  Reference: `BotoX/Dahua-Firmware-Mod-Kit` (`extract.py`).
 - Public unpacker reference: <https://dose.0wnz.at/ipcams/> (`tenvis_pack.c`,
   `smtpack.c`, `decode_fw.c`, `appro_decrypt.c`/`appro_unpack.c`, `unp_fw_TV-IP572PI.sh`,
   `unp_fw_DCS-56x5.sh`). Tests: `DLinkCameraWrappersTests` (6 tests, real

@@ -5,6 +5,7 @@ using NyaFs.Processor.Scripting;
 using NyaFsDLink;
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -33,6 +34,24 @@ namespace NyaFsTests
 
         private static uint ReadLe32(byte[] Data, int Offset) =>
             (uint)(Data[Offset] | (Data[Offset + 1] << 8) | (Data[Offset + 2] << 16) | (Data[Offset + 3] << 24));
+
+        private static string Sample(string Name)
+        {
+            foreach (var Root in new[]
+            {
+                Environment.GetEnvironmentVariable("NYAIMAGETOOL_TEST_ROOT"),
+                Environment.GetEnvironmentVariable("NYAIMAGETOOL_IMAGES"),
+                @"F:\NYAFS\Images"
+            })
+            {
+                if (String.IsNullOrEmpty(Root))
+                    continue;
+                var Full = System.IO.Path.Combine(Root, "private", "vendor-raw", Name);
+                if (File.Exists(Full))
+                    return Full;
+            }
+            return null;
+        }
 
         private static ImageNode Inspect(string Name, byte[] Data, CompositeImagePlugin Plugin)
         {
@@ -207,6 +226,74 @@ namespace NyaFsTests
             Bad[Bad.Length - 1] ^= 0xFF;
             Assert.Null(HiSiliconFlsImage.TryParse(Bad));
             Assert.Null(HiSiliconFlsImage.TryParse(new byte[0x100]));
+        }
+
+        private static byte[] BuildDahuaZip(byte[] Entry1, byte[] Entry2)
+        {
+            using (var Output = new MemoryStream())
+            {
+                using (var Zip = new ZipArchive(Output, ZipArchiveMode.Create, true))
+                {
+                    var A = Zip.CreateEntry("kernel.img", CompressionLevel.Optimal);
+                    using (var S = A.Open())
+                        S.Write(Entry1, 0, Entry1.Length);
+                    var B = Zip.CreateEntry("romfs-x.squashfs.img", CompressionLevel.Optimal);
+                    using (var S = B.Open())
+                        S.Write(Entry2, 0, Entry2.Length);
+                }
+                var Result = Output.ToArray();
+                Result[0] = (byte)'D';
+                Result[1] = (byte)'H';
+                return Result;
+            }
+        }
+
+        [Fact]
+        public void Dahua_RoundTrip_And_Plugin()
+        {
+            var A = Pattern(0x300, (byte)'K');
+            var B = Pattern(0x500, (byte)'R');
+            var Image = BuildDahuaZip(A, B);
+
+            var Parsed = DahuaFirmwareImage.TryParse(Image);
+            Assert.NotNull(Parsed);
+            Assert.Equal(2, Parsed.NumFiles);
+            Assert.Equal("kernel.img", Parsed.Files[0].Name);
+            Assert.Equal(A, Parsed.Files[0].Data);
+            Assert.Equal("romfs-x.squashfs.img", Parsed.Files[1].Name);
+            Assert.Equal(B, Parsed.Files[1].Data);
+
+            var Node = Inspect("dahua.bin", Image, new NyaFsDahuaPlugin());
+            Assert.Equal("dahua", Node.Format);
+            Assert.Equal(2, Node.Children.Count);
+            Assert.Equal("kernel.img", Node.Children[0].Name);
+            Assert.Equal(A.Length, Node.Children[0].Size);
+
+            var Bad = (byte[])Image.Clone();
+            Bad[0] = (byte)'X';
+            Assert.Null(DahuaFirmwareImage.TryParse(Bad));
+            Assert.Null(DahuaFirmwareImage.TryParse(new byte[0x100]));
+        }
+
+        [Fact]
+        public void Dahua_Real_Eos_Sample_If_Available()
+        {
+            var Path = Sample("dahua-eos.bin");
+            if (Path == null)
+                return;
+
+            var Data = File.ReadAllBytes(Path);
+            var Parsed = DahuaFirmwareImage.TryParse(Data);
+            Assert.NotNull(Parsed);
+            Assert.Equal(11, Parsed.NumFiles);
+            Assert.Equal("kernel.img", Parsed.Files[2].Name);
+            Assert.Equal(2228448, Parsed.Files[2].Data.Length);
+            Assert.Equal("romfs-x.squashfs.img", Parsed.Files[4].Name);
+            Assert.Equal(909376, Parsed.Files[4].Data.Length);
+
+            var Node = Inspect("dahua.bin", Data, new NyaFsDahuaPlugin());
+            Assert.Equal("dahua", Node.Format);
+            Assert.Equal(11, Node.Children.Count);
         }
 
         private static byte[] BuildSmtsec(string[] Names, byte[][] Contents)
