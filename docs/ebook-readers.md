@@ -56,9 +56,36 @@ Real sample: `kobo-update-3.17.3.zip` (73,406,832 bytes, 6 entries:
 
 - PocketBook `SWUPDATE.BIN` — existing `image.pocketbook` plugin
   (`Plugins/NyaFsPocketBook`).
+- Onyx Boox `update.upx` — implemented as `image.boox` (see below).
 - Nook SimpleTouch/Color updates are signed Android OTA ZIPs
   (`META-INF/MANIFEST.MF`, `CERT.SF`, `CERT.RSA`, `updater-script`, `system/`),
   usable through the generic `archive` commands.
-- Onyx Boox `update.upx` — AES-128-CFB with per-model key/IV from the public
-  `Hagb/decryptBooxUpdateUpx` / `PeronGH/boox-decrypt` key database; not
-  implemented in NyaFs yet (no real `.upx` sample validated).
+
+## Onyx Boox (`image.boox`)
+
+`Plugins/NyaFsEBook/BooxUpdateImage.cs`, `BooxKeys.cs` +
+`NyaFsBooxPlugin.cs`.
+
+- `update.upx` has no magic; it is a ZIP encrypted with AES-128-CFB
+  (128-bit segments) with a per-model 16-byte key/IV. The plugin detects only
+  by `.upx` extension (or explicit format `boox`), tries the public 115-model
+  key database from `Hagb/decryptBooxUpdateUpx` (`BooxKeys.csv`, WTFPL; also
+  ported by `PeronGH/boox-decrypt`), decrypts the first 16 bytes and matches
+  the ZIP local header `PK\x03\x04` + plausible version-needed byte.
+- CFB-128 random access is implemented in `BooxCfbDecryptStore`
+  (`P_i = C_i XOR AES-ECB-Encrypt(C_{i-1})`, `C_-1 = IV`), exposed to
+  `ZipArchive` through `BooxDecryptStream`. ZIP entries are exposed as lazy
+  children through `BooxZipEntryStore` (deflate decompression on demand);
+  entries are not materialized during detection.
+- Real firmware check (NovaPro build `3.3.2`, 1,000,319,469 bytes from
+  `http://data.onyx-international.cn/api/firmware/update`): first 4 KiB
+  decrypts with `NovaPro` key/IV to `PK\x03\x04\n\x00\x00\x08...`; the
+  decrypted tail contains EOCD with 1,687 central entries (137,576-byte central
+  directory): `boot.img`, `system/build.prop`, `recovery/recovery-from-boot.p`,
+  `META-INF/CERT.RSA`, system APKs/libraries, etc. Corpus keeps only the 4 KiB
+  header (`boox-novapro-head.upx`) to verify key/model identification; the
+  1 GB full image is not stored.
+- Limitation: only `.upx` extension/auto explicit format is detected (no
+  magic exists); keys for models absent from the public CSV are unsupported;
+  inspecting a full 1.8k-entry image emits all ZIP entries and may inflate
+  their headers on demand.

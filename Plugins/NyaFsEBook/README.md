@@ -23,11 +23,19 @@ E-reader firmware containers. Currently implemented:
   and `KoboRoot.tgz` / `upgrade/` entries). Every entry is exposed as a child
   (`KoboRoot.tgz` is inspected as a gzip tar, `upgrade/*/uImage` as kernels,
   `upgrade/*/u-boot.bin` as U-Boot).
+- `image.boox` (aliases `boox`, `onyx`, `onyx-boox`, `boox-update`,
+  `boox-upx`, `update-upx`, Priority 120; extension `.upx`) — Onyx Boox
+  `update.upx`: AES-128-CFB128 encrypted ZIP with a per-model key/IV. The
+  plugin identifies the model by trying the public 115-model key database
+  (Hagb/decryptBooxUpdateUpx `BooxKeys.csv`, WTFPL / PeronGH/boox-decrypt)
+  against the first ZIP local header, then reads the ZIP through a random
+  access CFB decryption store and exposes every entry as a lazy child
+  (deflate on demand).
 
 ## Samples / validation
 
-- Synthetic round-trip tests for Kindle `SP01+FC04`, `FB03`, `FB02`, `FC02`
-  and Kobo ZIP (`EBookTests`, 5 tests).
+- Synthetic round-trip tests for Kindle `SP01+FC04`, `FB03`, `FB02`, `FC02`,
+  Kobo ZIP and Onyx Boox AES-128-CFB `.upx` (`EBookTests`, 7 tests).
 - Real samples (optional via corpus `private/vendor-raw/`):
   - `update-kindle-4.1.3.bin` (SP01 + FC04, payload 1,458,496 B, gzip tar
     update with 5 entries: `*.dat`, `*.ffs`, `999999999-reboot.ffs`,
@@ -35,10 +43,16 @@ E-reader firmware containers. Currently implemented:
   - `update-kindle-4.1.2.bin` (SP01 + FC04, payload 154,946 B);
   - `kobo-update-3.17.3.zip` (6 files: `KoboRoot.tgz` 69,910,567 B,
     `manifest.md5sum`, `upgrade/mx50-ntx` and `upgrade/freescale`
-    `uImage`/`u-boot.bin`; kernels Linux 2.6.35, U-Boot 2009.08).
+    `uImage`/`u-boot.bin`; kernels Linux 2.6.35, U-Boot 2009.08);
+  - `boox-novapro-head.upx` (first 4 KiB of the real 1,000,319,469 B NovaPro
+    update.upx from Onyx's firmware API, used to verify key/model detection).
+    Full remote sample inspected via HTTP range: AES-128-CFB decrypts to a
+    ZIP (`PK\x03\x04`, 1687 central entries, central directory 137,576 B, e.g.
+    `boot.img`, `system/build.prop`, `recovery/recovery-from-boot.p`).
 - Public sources: `NiLuJe/KindleTool` (GPLv3, format tables and headers),
-  `BotoX/Dahua-Firmware-Mod-Kit`-style public mirrors for samples; Kobo
-  firmware mirror <https://kfw.storage.pgaskin.net/>.
+  `Hagb/decryptBooxUpdateUpx` (WTFPL, key CSV/algorithm) and
+  `PeronGH/boox-decrypt`; samples from public archive/mirror endpoints and
+  Onyx firmware API (`http://data.onyx-international.cn`).
 
 ## Limitations
 
@@ -46,6 +60,8 @@ E-reader firmware containers. Currently implemented:
 - Amazon encrypted/signed payloads are not separately decrypted (Kindle update
   payload is only obfuscated and becomes gzip tar after demunging).
 - Kobo/Tolino update ZIP entries are decompressed in memory.
+- Onyx Boox requires `.upx` extension/explicit format, keys are limited to the
+  public CSV (115 models), and CFB/ZIP entry data is decrypted/inflated on
+  demand (a full 1.8k-entry image lists all entries).
 - Not implemented yet: Nook signed Android OTA ZIP (standard ZIP archive,
-  handled by `archive`), Onyx Boox `.upx` (AES-128-CFB with public per-model
-  keys, no real sample validated), PocketBook is in `NyaFsPocketBook`.
+  handled by `archive`); PocketBook is in `NyaFsPocketBook`.

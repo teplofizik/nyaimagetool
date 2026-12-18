@@ -7,6 +7,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using Xunit;
 
@@ -193,6 +194,57 @@ namespace NyaFsTests
             }
         }
 
+        private static byte[] BuildBooxZip(out byte[] BootImg, out byte[] BuildProp, out byte[] Cert)
+        {
+            BootImg = Pattern(0x1000, (byte)'B', (byte)'O', (byte)'O', (byte)'T');
+            BuildProp = Encoding.ASCII.GetBytes("ro.build.version.release=5.1.1\nro.product.model=NovaPro\n");
+            Cert = Pattern(0x40, (byte)0x30, (byte)0x82);
+            using (var Output = new MemoryStream())
+            {
+                using (var Zip = new ZipArchive(Output, ZipArchiveMode.Create, true))
+                {
+                    var Boot = Zip.CreateEntry("boot.img", CompressionLevel.Optimal);
+                    using (var S = Boot.Open())
+                        S.Write(BootImg, 0, BootImg.Length);
+                    var Prop = Zip.CreateEntry("system/build.prop", CompressionLevel.Optimal);
+                    using (var S = Prop.Open())
+                        S.Write(BuildProp, 0, BuildProp.Length);
+                    var CertEntry = Zip.CreateEntry("META-INF/CERT.RSA", CompressionLevel.Optimal);
+                    using (var S = CertEntry.Open())
+                        S.Write(Cert, 0, Cert.Length);
+                }
+                return Output.ToArray();
+            }
+        }
+
+        private static byte[] EncryptBoox(byte[] ZipBytes, string KeyHex, string IvHex)
+        {
+            var Cipher = new byte[ZipBytes.Length];
+            var Previous = Convert.FromHexString(IvHex);
+            using (var Alg = Aes.Create())
+            {
+                Alg.KeySize = 128;
+                Alg.Mode = CipherMode.ECB;
+                Alg.Padding = PaddingMode.None;
+                Alg.Key = Convert.FromHexString(KeyHex);
+                using (var Encryptor = Alg.CreateEncryptor())
+                {
+                    var Stream = new byte[16];
+                    for (var Pos = 0; Pos < ZipBytes.Length; Pos += 16)
+                    {
+                        Encryptor.TransformBlock(Previous, 0, 16, Stream, 0);
+                        var Count = Math.Min(16, ZipBytes.Length - Pos);
+                        for (var J = 0; J < Count; J++)
+                            Cipher[Pos + J] = (byte)(ZipBytes[Pos + J] ^ Stream[J]);
+                        if (Count < 16)
+                            break;
+                        Buffer.BlockCopy(Cipher, Pos, Previous, 0, 16);
+                    }
+                }
+            }
+            return Cipher;
+        }
+
         private static ImageNode Inspect(string Name, byte[] Data, CompositeImagePlugin Plugin)
         {
             var Proc = new ImageProcessor(new ScriptParser(new ScriptBaseAll()), new string[0]);
@@ -301,6 +353,67 @@ namespace NyaFsTests
             Assert.Equal("fedcba9876543210fedcba9876543210", ParsedFc02.HashHex);
             Assert.Equal(64, ParsedFc02.PayloadOffset);
             Assert.Equal(Payload, new NyaFsKindlePlugin().GetImages(new ImageData(Fc02))[0].Open().Materialize());
+        }
+
+        [Fact]
+        public void Boox_Synthetic_RoundTrip_And_Plugin()
+        {
+            const string KeyHex = "619A3C6290FEDA02418091AE2F39592F";
+            const string IvHex = "C5DCEF361A60239DB4E8648DD9F7847A";
+            var ZipBytes = BuildBooxZip(out var BootImg, out var BuildProp, out var Cert);
+            var Cipher = EncryptBoox(ZipBytes, KeyHex, IvHex);
+
+            Assert.True(BooxUpdateImage.TryIdentify(Cipher, out var Device, out var Model));
+            Assert.Equal("NovaPro", Device);
+            Assert.Equal("NovaPro", Model);
+            Assert.False(BooxUpdateImage.TryIdentify(new byte[16], out _, out _));
+
+            var Parsed = BooxUpdateImage.TryParse(new ImageData(Cipher));
+            Assert.NotNull(Parsed);
+            Assert.Equal("NovaPro", Parsed.Model);
+            Assert.Equal(3, Parsed.Entries.Length);
+            Assert.Equal(new[] { "boot.img", "system/build.prop", "META-INF/CERT.RSA" },
+                Parsed.Entries.Select(E => E.Name).ToArray());
+            Assert.Equal(BootImg.Length, Parsed.Entries[0].Size);
+
+            var Plugin = new NyaFsBooxPlugin();
+            var Children = Plugin.GetImages(new ImageData(Cipher));
+            Assert.Equal(3, Children.Length);
+            Assert.Equal(BootImg, Children[0].Open().Materialize());
+            Assert.Equal(BuildProp, Children[1].Open().Materialize());
+            Assert.Equal(Cert, Children[2].Open().Materialize());
+            // Unaligned partial reads through CFB + deflate lazy store.
+            var Partial = Children[0].Open().ReadArray(0x123, 0x456);
+            Assert.Equal(BootImg.Skip(0x123).Take(0x456).ToArray(), Partial);
+            var Tail = Children[1].Open().ReadArray(5, 20);
+            Assert.Equal(BuildProp.Skip(5).Take(20).ToArray(), Tail);
+
+            var Node = Inspect("update.upx", Cipher, Plugin);
+            Assert.Equal("boox", Node.Format);
+            Assert.Equal(3, Node.Children.Count);
+            Assert.Contains("model NovaPro", Node.Description ?? "");
+
+            // A ZIP encrypted with an unknown key is not recognized.
+            var Unknown = BuildBooxZip(out _, out _, out _);
+            var CipherUnknown = EncryptBoox(Unknown, "000102030405060708090A0B0C0D0E0F", "101112131415161718191A1B1C1D1E1F");
+            Assert.False(BooxUpdateImage.TryIdentify(CipherUnknown, out _, out _));
+            Assert.Null(BooxUpdateImage.TryParse(new ImageData(CipherUnknown)));
+            Assert.Null(BooxUpdateImage.TryParse(new byte[0x30]));
+        }
+
+        [Fact]
+        public void Boox_Real_Header_IfAvailable()
+        {
+            var PathName = Sample("boox-novapro-head.upx");
+            if (PathName == null)
+                return;
+            var Head = File.ReadAllBytes(PathName);
+            Assert.True(Head.Length >= 4096);
+            Assert.True(BooxUpdateImage.TryIdentify(Head, out var Device, out var Model));
+            Assert.Equal("NovaPro", Device);
+            Assert.Equal("NovaPro", Model);
+            // Only the first 4 KiB of the real 1 GB firmware is stored; no EOCD yet.
+            Assert.Null(BooxUpdateImage.TryParse(new ImageData(Head)));
         }
 
         [Fact]
