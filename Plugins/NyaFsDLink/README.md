@@ -61,9 +61,15 @@ Two additional D-Link containers are provided by the same assembly:
   DAP-1610 B1: OpenSSL `Salted__` AES-256-CBC (SHA-256 EVP_BytesToKey) with
   the public delink password; decrypted TAR (`ustar` at 0x101) exposed as
   `firmware`.
-  These four camera crypto plugins are based on `devttys0/delink` (MIT) and
+- `image.dlink-dlk-aes` (aliases `dlink-dlk-aes`, `dlk-aes`, `dlk-enc`,
+  `dlink-dlk-old`, Priority 120) — older encrypted DLK firmware: two 0x50-byte
+  `DLK` headers (signature then block/payload sizes), payload is a sequence of
+  16-byte IV + AES-256-CBC/PKCS7 blocks keyed by the public MH01/delink ASCII
+  password strings; decrypted payload exposed as `firmware`. Distinct from the
+  unencrypted `DLK6` container in `image.dlink-dlk`.
+  These camera/DLK crypto plugins are based on `devttys0/delink` (MIT) and
   validated by synthetic OpenSSL round-trip tests (`DLinkCameraCryptoTests`);
-  no real MH01/R95/TLV/DAP-1610 vendor sample is available in the corpus yet.
+  no real vendor sample is available in the corpus yet.
 - `image.bdco` (aliases `bdco`, `bdcom`) — BDCOM build for DI-1750/DI-2630/
   DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
   version tag, the vendor-compressed body is exposed as `payload`. The codec is

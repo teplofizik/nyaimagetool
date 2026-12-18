@@ -200,11 +200,12 @@ round-trip tests because no real vendor samples are in the corpus):
 | `R95`/`M95`/`R36`/`M36` | `image.dlink-r95` | cameras | OpenSSL `Salted__` at 0 or 512 + 4 public passwords -> `dtb` |
 | TLV `64 80 19 40` | `image.dlink-tlv` | D-Link TLV models | key = HMAC-SHA1(board id, model), OpenSSL MD5 KDF -> `firmware` |
 | `DAP-1610 B1` | `image.dlink-dap1610` | access point | OpenSSL `Salted__` + public password -> TAR -> `firmware` |
+| older `DLK` | `image.dlink-dlk-aes` | DIR-850L B1 and related models | two 0x50 `DLK` headers + per-block AES-256-CBC/PKCS7 with 16 public MH01 keys -> `firmware` |
 
-Older per-block `DLK` crypto is not implemented (the `DLK6` section container
-above is unencrypted and supported by `image.dlink-dlk`). The DCS-8300LHV2
-`Salted__` sample on archive.org still does not decrypt with any public
-delink passphrase.
+The older `DLK` crypto plugin has Priority 120 and runs before the unencrypted
+`DLK6` section container (`image.dlink-dlk`, Priority 110); `DLK6` images still
+fall through to `image.dlink-dlk`. The DCS-8300LHV2 `Salted__` sample on
+archive.org still does not decrypt with any public delink passphrase.
 
 Camera-side formats (D-Link DCS/Trendnet TV-IP) are catalogued at
 https://dose.0wnz.at/ipcams/ — Vernam cipher (`decode_fw.c`, DCS-2130 family),

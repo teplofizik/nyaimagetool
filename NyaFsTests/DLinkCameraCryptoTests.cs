@@ -80,6 +80,50 @@ namespace NyaFsTests
             return Result;
         }
 
+        private static byte[] AesEncryptPkcs7(byte[] Plain, byte[] Key, byte[] Iv)
+        {
+            using (var Cipher = Aes.Create())
+            {
+                Cipher.Mode = CipherMode.CBC;
+                Cipher.Padding = PaddingMode.PKCS7;
+                Cipher.Key = Key;
+                Cipher.IV = Iv;
+                using (var Encryptor = Cipher.CreateEncryptor())
+                    return Encryptor.TransformFinalBlock(Plain, 0, Plain.Length);
+            }
+        }
+
+        private static byte[] BuildDlkOld(byte[] Plain, string Password, int PlainBlockSize = 0xE0)
+        {
+            var Key = Encoding.ASCII.GetBytes(Password);
+            var Cipher = new System.Collections.Generic.List<byte>();
+            var IvCounter = 1;
+            for (var Offset = 0; Offset < Plain.Length; Offset += PlainBlockSize)
+            {
+                var Length = Math.Min(PlainBlockSize, Plain.Length - Offset);
+                var Block = new byte[Length];
+                Buffer.BlockCopy(Plain, Offset, Block, 0, Length);
+                var Iv = new byte[16];
+                for (var I = 0; I < 16; I++)
+                    Iv[I] = (byte)(IvCounter * 17 + I);
+                IvCounter++;
+                var Encrypted = AesEncryptPkcs7(Block, Key, Iv);
+                Cipher.AddRange(Iv);
+                Cipher.AddRange(Encrypted);
+            }
+
+            const int SignatureSize = 0x20;
+            const int SecondHeader = DLinkDlkEncryptedImage.HeaderSize + SignatureSize;
+            var Image = new byte[SecondHeader + DLinkDlkEncryptedImage.HeaderSize + Cipher.Count];
+            Encoding.ASCII.GetBytes("DLK").CopyTo(Image, 0);
+            Encoding.ASCII.GetBytes("DLK").CopyTo(Image, SecondHeader);
+            WriteLe32(Image, DLinkDlkEncryptedImage.PayloadSizeOffset, SignatureSize);
+            WriteLe32(Image, SecondHeader + DLinkDlkEncryptedImage.BlockSizeOffset, (uint)PlainBlockSize);
+            WriteLe32(Image, SecondHeader + DLinkDlkEncryptedImage.PayloadSizeOffset, (uint)Cipher.Count);
+            Cipher.CopyTo(Image, SecondHeader + DLinkDlkEncryptedImage.HeaderSize);
+            return Image;
+        }
+
         private static void WriteLe32(byte[] Data, int Offset, uint Value)
         {
             Data[Offset] = (byte)Value;
@@ -212,6 +256,31 @@ namespace NyaFsTests
             var Bad = (byte[])Image.Clone();
             Bad[Bad.Length - 1] ^= 0xFF;
             Assert.Null(DLinkTlvImage.TryParse(Bad));
+        }
+
+        [Fact]
+        public void DlkEncrypted_RoundTrip()
+        {
+            var Plain = Pattern(0x2D0, (byte)'F', (byte)'W');
+            var Image = BuildDlkOld(Plain, "044b4e59846ecee953662ff2238fcc23");
+
+            Assert.True(DLinkDlkEncryptedImage.Detect(Image));
+            var Parsed = DLinkDlkEncryptedImage.TryParse(Image);
+            Assert.NotNull(Parsed);
+            Assert.Equal("E15 v1.00 - v1.20", Parsed.Model);
+            Assert.Equal(0x100, Parsed.BlockSize);
+            Assert.Equal(Plain, Parsed.Decrypted);
+
+            var Node = Inspect("dlk-old.bin", Image, new NyaFsDlkEncryptedPlugin(), new NyaFsDlkPlugin());
+            Assert.Equal("dlink-dlk-aes", Node.Format);
+            Assert.Single(Node.Children);
+            Assert.Equal("firmware", Node.Children[0].Name);
+            Assert.Equal(Plain.Length, Node.Children[0].Size);
+
+            var Bad = (byte[])Image.Clone();
+            Bad[Bad.Length - 1] ^= 0xFF;
+            Assert.Null(DLinkDlkEncryptedImage.TryParse(Bad));
+            Assert.Null(DLinkDlkEncryptedImage.TryParse(new byte[0x100]));
         }
 
         [Fact]

@@ -243,10 +243,17 @@ algorithms:
   OpenSSL `Salted__` AES-256-CBC (SHA-256 EVP_BytesToKey) with the public
   password; decrypted TAR (`ustar` @0x101) -> `firmware`. Priority 118 so
   `image.dlink-r95` (120) is tried first for the shared `Salted__` magic.
+- `image.dlink-dlk-aes` (aliases `dlink-dlk-aes`, `dlk-aes`, `dlk-enc`,
+  `dlink-dlk-old`, Priority 120): older encrypted `DLK` firmware with two
+  0x50-byte headers (signature size @0x2C, second header block size @0x10 and
+  payload size @0x2C), payload = blocks of 16-byte IV + AES-256-CBC/PKCS7
+  encrypted with the 16 public MH01/delink ASCII keys -> `firmware`. Tried
+  before `image.dlink-dlk` (DLK6, Priority 110).
 
 Validation: synthetic OpenSSL round-trip tests (`DLinkCameraCryptoTests`,
-4 tests) covering all MH01/R95 keys, offset 512, TLV keygen and DAP-1610;
-no real vendor sample is available yet. Reference: `devttys0/delink` (MIT).
+5 tests) covering all MH01/R95 keys, offset 512, TLV keygen, DAP-1610 and
+older encrypted DLK; no real vendor sample is available yet. Reference:
+`devttys0/delink` (MIT).
 
 ## AVM FRITZ!Box uimg (`image.avm-uimg`)
 

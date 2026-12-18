@@ -25,6 +25,35 @@ namespace NyaFsDLink
             }
         }
 
+        /// <summary>AES-CBC decryption with PKCS7 padding (null on bad padding/size).</summary>
+        public static byte[] AesCbcDecryptPadded(byte[] Data, int Offset, int Length, byte[] Key, byte[] Iv)
+        {
+            if ((Data == null) || (Offset < 0) || (Length <= 0) || ((Length % 16) != 0) ||
+                ((long)Offset + Length > Data.Length) || (Key == null) || (Iv == null) || (Iv.Length != 16))
+                return null;
+
+            try
+            {
+                using (var Cipher = Aes.Create())
+                {
+                    Cipher.Mode = CipherMode.CBC;
+                    Cipher.Padding = PaddingMode.PKCS7;
+                    Cipher.Key = Key;
+                    Cipher.IV = Iv;
+                    using (var Decryptor = Cipher.CreateDecryptor())
+                    {
+                        var Input = new byte[Length];
+                        Buffer.BlockCopy(Data, Offset, Input, 0, Length);
+                        return Decryptor.TransformFinalBlock(Input, 0, Input.Length);
+                    }
+                }
+            }
+            catch (CryptographicException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>
         /// Decrypt an OpenSSL "Salted__" stream (EVP_BytesToKey + AES-CBC PKCS7).
         /// The key material is derived from the ASCII password and the 8-byte salt;
