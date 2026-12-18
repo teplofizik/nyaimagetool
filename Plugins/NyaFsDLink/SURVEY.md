@@ -220,6 +220,7 @@ https://dose.0wnz.at/ipcams/. Implemented in this assembly:
 | Smtsec FLS | `image.smtsec-fls` | SIP-E200STA HiSilicon cameras | 256-byte file table entries, synthetic round-trip |
 | HiSilicon HDVS FLS | `image.hisilicon-fls` | HiSilicon HDVS cameras | 0x94 header + 0xFC block headers + CRC32 images, synthetic round-trip |
 | Dahua DH+ZIP | `image.dahua` | Dahua IP cameras/NVRs (`DH_*` firmware) | `DH`-patched ZIP entries (uImage/SquashFS/CramFS), real DH_SD-Eos sample |
+| Hikvision digicap | `image.hikvision` | Hikvision IP cameras/NVRs (`digicap.dav`) | HKWS XOR and HK20 nested HKWS sections; HK20/HK30 AES-256-ECB (public seeds); real NP302/K74/V3.4.96/NC512; NC212/NC214 metadata-only |
 
 Other scripts on that page (`unp_fw_DCS-6111.sh`, `unp_fw_PXD-2018.sh`) only
 extract gzip/uImage/UBIFS containers already handled by the core pipeline.

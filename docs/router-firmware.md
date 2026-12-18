@@ -305,6 +305,25 @@ older encrypted DLK; no real vendor sample is available yet. Reference:
   exposed as children. Real `DH_SD-Eos_Eng_P_Stream3_V2.420.0000.4.R`
   validated (11 entries, kernel 3.4.35, U-Boot, SquashFS/CramFS detected).
   Reference: `BotoX/Dahua-Firmware-Mod-Kit` (`extract.py`).
+- `image.hikvision` (aliases `hikvision`, `hikvision-firmware`, `hik`,
+  `digicap`, `digicap-dav`, `hkws`, `hk20`, `hk30`, Priority 120): Hikvision
+  `digicap.dav` firmware. Header XOR layer: 16-byte key
+  `BA CD BC FE D6 CA DD D3 BA B9 A3 AB BF CB B5 BE`, byte index
+  `(i + (i >> 4)) & 0xF`. HKWS = single XOR header with inline file table
+  (name[32], offset u32, length u32, checksum u32; offsets relative to section
+  start). HK20 = outer header (`02KH`, outer header length @8, section count
+  @0x14) followed by sections at `outer-header`: nested `SWKH` sections (same
+  file table, offsets relative to section start) or `03KH` HK30 (16-byte head,
+  @8 encrypted table size, AES-256-ECB body; platform key derived from 32-byte
+  public seed; file payloads AES-256-ECB with platform file key). Public seeds
+  from `MatrixEditor/hiktools` (MIT, `fmod/{digicap,crypto,keys}.py`):
+  `R6`, `hikpack_id2`, `E3S_h2`, `E3S_alt`. Files exposed as lazy windows for
+  plain payloads and decrypted on demand for HK30; unknown platform keys yield
+  metadata-only detection. Validated: synthetic HKWS/HK20+HKWS/HK20+HK30
+  round-trip (`HikvisionTests`), real NP302 5.1.0 (25 files), K74 3.4.98
+  (7 files), V3.4.96 (CramFS 15,015,936 B), NC512-LPR 5.4.5 (HK20+2×HKWS,
+  6 files incl. LZMA `firmware.tar.gz`), NC212/NC214 (HK20/HK30, public key
+  unavailable metadata-only).
 - Public unpacker reference: <https://dose.0wnz.at/ipcams/> (`tenvis_pack.c`,
   `smtpack.c`, `decode_fw.c`, `appro_decrypt.c`/`appro_unpack.c`, `unp_fw_TV-IP572PI.sh`,
   `unp_fw_DCS-56x5.sh`). Tests: `DLinkCameraWrappersTests` (6 tests, real

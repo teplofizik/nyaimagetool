@@ -111,10 +111,21 @@ Two additional D-Link containers are provided by the same assembly:
   `Install`, `kernel.img`, `dhboot.bin.img`, `romfs-x.squashfs.img`,
   `user-x.squashfs.img`, `web-x.squashfs.img`, etc. Real DH_SD-Eos V2.420
   sample validated (kernel 3.4.35, U-Boot, SquashFS/CramFS images detected).
+- `image.hikvision` (aliases `hikvision`, `hikvision-firmware`, `hik`,
+  `digicap`, `digicap-dav`, `hkws`, `hk20`, `hk30`, Priority 120) — Hikvision
+  `digicap.dav` camera/NVR firmware: older HKWS (single 16-byte XOR layer,
+  inline file table, offsets relative to header) and HK20 (outer header plus
+  nested XOR'd HKWS sections; HK30 AES-256-ECB platform seeds from public
+  `MatrixEditor/hiktools`, MIT). Exposes files as children (plain files as
+  lazy windows, AES-256-ECB payloads decrypted on demand); unrecognized HK30
+  platform keys are detected metadata-only. Real samples: HKWS NP302 5.1.0
+  (25 files), K74 3.4.98 (7 files), V3.4.96 (CramFS), HK20+HKWS NC512-LPR
+  5.4.5 (2 sections / 6 files) and HK20+HK30 NC212/NC214 (public key
+  unavailable, metadata-only).
   These camera/DLK crypto plugins are based on public `dose.0wnz.at/ipcams`
   unpackers and `devttys0/delink` (MIT) and validated by synthetic round-trip
   tests (`DLinkCameraCryptoTests`, `DLinkCameraWrappersTests`,
-  `CameraContainerTests`); real samples: DCS-2130 Vernam, DCS-942L
+  `CameraContainerTests`, `HikvisionTests`); real samples: DCS-2130 Vernam, DCS-942L
   (byteswap32), DCS-5605 (invert), DCS-930L/931L/933L flash images.
 - `image.bdco` (aliases `bdco`, `bdcom`) — BDCOM build for DI-1750/DI-2630/
   DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
