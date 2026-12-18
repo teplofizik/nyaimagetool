@@ -7,11 +7,14 @@ namespace NyaFsDLink
 {
     /// <summary>
     /// D-Link DCS-93x / Trendnet TV-IP55x/65x SPI flash firmware image.
-    /// The 8 MiB flash dump starts with a uImage named "SPI Flash Image"
-    /// (U-Boot payload, uncompressed), followed by a second LZMA-compressed
-    /// kernel uImage ("Linux Kernel Image"). Inside the decompressed kernel
-    /// data, at an aligned boundary, there is an LZMA-alone compressed newc
-    /// CPIO rootfs. Public unpacker: dose.0wnz.at/ipcams/unp_fw_DSC93x.sh.
+    /// Layout A (DCS-931L/932L/933L): 8 MiB flash dump starts with a uImage
+    /// named "SPI Flash Image" (U-Boot), followed by an LZMA-compressed kernel
+    /// uImage ("Linux Kernel Image").
+    /// Layout B (DCS-930L): 4 MiB dump starts with a raw U-Boot image and has
+    /// the same LZMA kernel uImage at 0x50000.
+    /// Inside the decompressed kernel data, at an aligned boundary, there is
+    /// an LZMA-alone compressed newc CPIO rootfs. Public unpacker:
+    /// dose.0wnz.at/ipcams/unp_fw_DSC93x.sh.
     /// </summary>
     public sealed class DLinkCameraFlashImage
     {
@@ -32,14 +35,16 @@ namespace NyaFsDLink
         }
 
         public readonly bool Correct;
+        public readonly string Layout;
         public readonly Partition[] Partitions;
         public readonly Partition Bootloader;
         public readonly Partition Kernel;
         public readonly byte[] Rootfs;
 
-        private DLinkCameraFlashImage(Partition[] Partitions, Partition Bootloader,
+        private DLinkCameraFlashImage(string Layout, Partition[] Partitions, Partition Bootloader,
             Partition Kernel, byte[] Rootfs)
         {
+            this.Layout = Layout;
             this.Partitions = Partitions;
             this.Bootloader = Bootloader;
             this.Kernel = Kernel;
@@ -52,8 +57,6 @@ namespace NyaFsDLink
         public static DLinkCameraFlashImage TryParse(byte[] Data)
         {
             if ((Data == null) || (Data.Length < UImageHeaderSize * 2) || (Data.Length > (64 << 20)))
-                return null;
-            if (ReadBe32(Data, 0) != UImageMagic)
                 return null;
 
             var Parts = new List<Partition>();
@@ -88,10 +91,11 @@ namespace NyaFsDLink
                 Position = Found + Total;
             }
 
-            if ((Parts.Count < 2) || (Parts[0].Offset != 0))
+            if (Parts.Count == 0)
                 return null;
-            if (!Parts[0].Name.StartsWith("SPI Flash Image", StringComparison.Ordinal))
-                return null;
+
+            var HasUImageBoot = (Parts[0].Offset == 0) &&
+                Parts[0].Name.StartsWith("SPI Flash Image", StringComparison.Ordinal);
 
             Partition Kernel = null;
             byte[] Rootfs = null;
@@ -113,7 +117,36 @@ namespace NyaFsDLink
             if ((Kernel == null) || (Rootfs == null))
                 return null;
 
-            return new DLinkCameraFlashImage(Parts.ToArray(), Parts[0], Kernel, Rootfs);
+            Partition Bootloader;
+            string Layout;
+            if (HasUImageBoot)
+            {
+                if (Parts.Count < 2)
+                    return null;
+                Bootloader = Parts[0];
+                Layout = "uimage-chain";
+            }
+            else
+            {
+                if (Kernel.Offset == 0)
+                    return null;
+                var Boot = new byte[Kernel.Offset];
+                Buffer.BlockCopy(Data, 0, Boot, 0, Boot.Length);
+                Bootloader = new Partition
+                {
+                    Offset = 0,
+                    Size = Boot.Length,
+                    TotalSize = Boot.Length,
+                    Type = 0xFF,
+                    Compression = 0,
+                    Name = "raw U-Boot",
+                    Content = Boot
+                };
+                Parts.Insert(0, Bootloader);
+                Layout = "raw-bootloader";
+            }
+
+            return new DLinkCameraFlashImage(Layout, Parts.ToArray(), Bootloader, Kernel, Rootfs);
         }
 
         private static int FindUImage(byte[] Data, int Start)
@@ -198,7 +231,7 @@ namespace NyaFsDLink
                     return null;
                 Builder.Append((char)C);
             }
-            return Builder.ToString();
+            return Builder.Length == 0 ? null : Builder.ToString();
         }
 
         private static uint ReadBe32(byte[] Data, int Offset) =>

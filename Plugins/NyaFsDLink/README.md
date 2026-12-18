@@ -86,10 +86,12 @@ Two additional D-Link containers are provided by the same assembly:
   `firmware`.
 - `image.dlink-camera-flash` (aliases `dlink-camera-flash`, `dcs93x`,
   `spi-flash-image`, `dlink-spiflash`, Priority 120) — D-Link DCS-93x /
-  Trendnet TV-IP55x/65x SPI flash image: boot U-Boot uImage + LZMA kernel
+  Trendnet TV-IP55x/65x SPI flash image: boot U-Boot (uImage `SPI Flash Image`
+  for DCS-931L/932L/933L or raw U-Boot prefix for DCS-930L) + LZMA kernel
   uImage + LZMA newc CPIO rootfs appended inside the decompressed kernel;
-  exposes `bootloader`, `kernel` (raw uImages) and `rootfs` (CPIO). Real
-  DCS-933L V1.00_B14 validated (`kernel` @0x50000, rootfs 16 344 576 bytes).
+  exposes `bootloader`, `kernel` and `rootfs` (CPIO). Real DCS-933L V1.00_B14,
+  DCS-931L V1.15.01 and DCS-930L V1.07 validated (rootfs 16 344 576 / 16 190 976 /
+  7 319 552 bytes).
   These camera/DLK crypto plugins are based on public `dose.0wnz.at/ipcams`
   unpackers and `devttys0/delink` (MIT) and validated by synthetic round-trip
   tests (`DLinkCameraCryptoTests`, `DLinkCameraWrappersTests`); real samples:

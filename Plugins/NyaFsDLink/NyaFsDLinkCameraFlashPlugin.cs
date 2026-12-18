@@ -103,7 +103,9 @@ namespace NyaFsDLink
             if (Firmware == null)
                 yield break;
 
+            yield return new KeyValuePair<string, string>("layout", Firmware.Layout);
             yield return new KeyValuePair<string, string>("bootloader", Firmware.Bootloader.Name);
+            yield return new KeyValuePair<string, string>("bootloader-size", Firmware.Bootloader.Size.ToString());
             yield return new KeyValuePair<string, string>("kernel", Firmware.Kernel.Name);
             yield return new KeyValuePair<string, string>("kernel-offset", $"0x{Firmware.Kernel.Offset:x}");
             yield return new KeyValuePair<string, string>("kernel-compression", "LZMA");
@@ -117,7 +119,7 @@ namespace NyaFsDLink
             if (Firmware == null)
                 return null;
 
-            return $"D-Link/Trendnet SPI flash image ({Firmware.Partitions.Length} uImages, " +
+            return $"D-Link/Trendnet SPI flash image ({Firmware.Layout}, {Firmware.Partitions.Length} parts, " +
                 $"kernel @0x{Firmware.Kernel.Offset:x}, CPIO rootfs {Firmware.Rootfs.Length} bytes)";
         }
     }

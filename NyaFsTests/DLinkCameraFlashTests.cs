@@ -100,6 +100,7 @@ namespace NyaFsTests
             Assert.Equal(3, Parsed.Kernel.Compression);
             Assert.Equal("070701", Encoding.ASCII.GetString(Parsed.Rootfs, 0, 6));
             Assert.Equal(0x400, Parsed.Rootfs.Length);
+            Assert.Equal("uimage-chain", Parsed.Layout);
 
             var Node = Inspect("flash.bin", Image);
             Assert.Equal("dlink-camera-flash", Node.Format);
@@ -109,9 +110,70 @@ namespace NyaFsTests
             Assert.Equal(Parsed.Rootfs.Length, Node.Children[2].Size);
 
             var Bad = (byte[])Image.Clone();
-            Bad[0] ^= 0xFF;
+            Bad[0x200] ^= 0xFF; // corrupt kernel uImage magic
             Assert.Null(DLinkCameraFlashImage.TryParse(Bad));
             Assert.Null(DLinkCameraFlashImage.TryParse(new byte[0x100]));
+        }
+
+        private static byte[] BuildSyntheticRawBootFlash()
+        {
+            var KernelData = Pattern(0x100, (byte)'R');
+            var Rootfs = Pattern(0x200, (byte)'0', (byte)'7', (byte)'0', (byte)'7', (byte)'0', (byte)'1');
+            var RootfsLzma = Lzma.CompressWithHeader(Rootfs);
+            var KernelWithRootfs = new byte[KernelData.Length + RootfsLzma.Length];
+            Buffer.BlockCopy(KernelData, 0, KernelWithRootfs, 0, KernelData.Length);
+            Buffer.BlockCopy(RootfsLzma, 0, KernelWithRootfs, KernelData.Length, RootfsLzma.Length);
+            var Kernel = UImage("Linux Kernel Image", Lzma.CompressWithHeader(KernelWithRootfs), 2, 3);
+
+            var Result = new byte[0x200 + Kernel.Length];
+            Pattern(0x200, (byte)'B').CopyTo(Result, 0);
+            Buffer.BlockCopy(Kernel, 0, Result, 0x200, Kernel.Length);
+            return Result;
+        }
+
+        [Fact]
+        public void Parses_Synthetic_RawBootloader_Flash()
+        {
+            var Image = BuildSyntheticRawBootFlash();
+            var Parsed = DLinkCameraFlashImage.TryParse(Image);
+            Assert.NotNull(Parsed);
+            Assert.Equal("raw-bootloader", Parsed.Layout);
+            Assert.Equal(2, Parsed.Partitions.Length);
+            Assert.Equal("raw U-Boot", Parsed.Bootloader.Name);
+            Assert.Equal(0x200, Parsed.Bootloader.Size);
+            Assert.Equal(0x200, Parsed.Kernel.Offset);
+            Assert.Equal(0x200, Parsed.Rootfs.Length);
+
+            var Node = Inspect("flash-raw.bin", Image);
+            Assert.Equal("dlink-camera-flash", Node.Format);
+            Assert.Equal(new[] { "bootloader", "kernel", "rootfs" },
+                Node.Children.Select(C => C.Name).ToArray());
+        }
+
+        [Fact]
+        public void Parses_Real_Dcs930L_And_Dcs931L_If_Available()
+        {
+            var Dcs930 = Sample("dcs930l-flash.bin");
+            if (Dcs930 != null)
+            {
+                var Parsed = DLinkCameraFlashImage.TryParse(File.ReadAllBytes(Dcs930));
+                Assert.NotNull(Parsed);
+                Assert.Equal("raw-bootloader", Parsed.Layout);
+                Assert.Equal(0x50000, Parsed.Bootloader.Size);
+                Assert.Equal(0x50000, Parsed.Kernel.Offset);
+                Assert.Equal(3551655, Parsed.Kernel.Size);
+                Assert.Equal(7319552, Parsed.Rootfs.Length);
+            }
+
+            var Dcs931 = Sample("dcs931l-flash.bin");
+            if (Dcs931 != null)
+            {
+                var Parsed = DLinkCameraFlashImage.TryParse(File.ReadAllBytes(Dcs931));
+                Assert.NotNull(Parsed);
+                Assert.Equal("uimage-chain", Parsed.Layout);
+                Assert.Equal(0x50000, Parsed.Kernel.Offset);
+                Assert.Equal(16190976, Parsed.Rootfs.Length);
+            }
         }
 
         [Fact]
