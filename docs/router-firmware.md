@@ -285,8 +285,16 @@ older encrypted DLK; no real vendor sample is available yet. Reference:
   `bootloader`, `kernel` and `rootfs`. Real DCS-930L V1.07, DCS-931L V1.15.01
   and DCS-933L V1.00_B14 validated (CPIO rootfs 7 319 552 / 16 190 976 /
   16 344 576 B).
-- Public unpacker reference: <https://dose.0wnz.at/ipcams/> (`decode_fw.c`,
-  `appro_decrypt.c`/`appro_unpack.c`, `unp_fw_TV-IP572PI.sh`,
+- `image.tenvis-pk2` (aliases `tenvis-pk2`, `tenvis`, `pk2`, `tenvis-pack`,
+  Priority 120): 28-byte PK2 header and 24-byte section headers (`FILE`/`CMD`);
+  data XORed with `A1 83 24 78 B3 41 43 56`, MD5 verified; FILE entries exposed
+  as children by path, CMD strings in options.
+- `image.smtsec-fls` (aliases `smtsec-fls`, `smtsec`, `fls`, `sip-e200sta`,
+  `smtpack`, Priority 120): 64-byte header/footer magic `0x12345678`, 256-byte
+  entries `{filename[128], size, offset, padding}`; files exposed by path.
+  Both validated by synthetic round-trip tests (`CameraContainerTests`).
+- Public unpacker reference: <https://dose.0wnz.at/ipcams/> (`tenvis_pack.c`,
+  `smtpack.c`, `decode_fw.c`, `appro_decrypt.c`/`appro_unpack.c`, `unp_fw_TV-IP572PI.sh`,
   `unp_fw_DCS-56x5.sh`). Tests: `DLinkCameraWrappersTests` (6 tests, real
   samples optional via corpus `private/vendor-raw/dcs2130-vernam.bin`,
   `dcs942l-alpha.bin`, `dcs5605-alpha.bin`).

@@ -92,10 +92,20 @@ Two additional D-Link containers are provided by the same assembly:
   exposes `bootloader`, `kernel` and `rootfs` (CPIO). Real DCS-933L V1.00_B14,
   DCS-931L V1.15.01 and DCS-930L V1.07 validated (rootfs 16 344 576 / 16 190 976 /
   7 319 552 bytes).
+- `image.tenvis-pk2` (aliases `tenvis-pk2`, `tenvis`, `pk2`, `tenvis-pack`,
+  Priority 120) — Tenvis camera firmware PK2 container (`PK2\0`, camera type,
+  creation, version, section count; `FILE` sections with XOR-obfuscated data
+  and MD5, `CMD` sections): FILE sections exposed by stored paths, CMD
+  commands in options.
+- `image.smtsec-fls` (aliases `smtsec-fls`, `smtsec`, `fls`, `sip-e200sta`,
+  `smtpack`, Priority 120) — Smtsec HiSilicon camera FLS container
+  (`0x12345678` header/footer, 256-byte file table entries): entries exposed
+  by stored names.
   These camera/DLK crypto plugins are based on public `dose.0wnz.at/ipcams`
   unpackers and `devttys0/delink` (MIT) and validated by synthetic round-trip
-  tests (`DLinkCameraCryptoTests`, `DLinkCameraWrappersTests`); real samples:
-  DCS-2130 Vernam, DCS-942L (byteswap32) and DCS-5605 (invert).
+  tests (`DLinkCameraCryptoTests`, `DLinkCameraWrappersTests`,
+  `CameraContainerTests`); real samples: DCS-2130 Vernam, DCS-942L
+  (byteswap32), DCS-5605 (invert), DCS-930L/931L/933L flash images.
 - `image.bdco` (aliases `bdco`, `bdcom`) — BDCOM build for DI-1750/DI-2630/
   DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
   version tag, the vendor-compressed body is exposed as `payload`. The codec is

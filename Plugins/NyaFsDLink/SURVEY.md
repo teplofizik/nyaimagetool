@@ -216,6 +216,8 @@ https://dose.0wnz.at/ipcams/. Implemented in this assembly:
 | Appro B2X | `image.appro-b2x` | DNR-202L, Appro DMS/LC/NVR/PVR | decrypted sections by filename (synthetic round-trip) |
 | Alpha script wrapper | `image.alpha-fwscript` | TV-IP572PI, DCS-942L/5211L/5222L A (`byteswap32`); DCS-5605/5635/3411/3430 (`invert` + CramFS) | transformed `firmware` (real DCS-942L/DCS-5605) |
 | DCS-93x SPI flash | `image.dlink-camera-flash` | DCS-930/931/932/933L, Trendnet TV-IP551/651 | `bootloader`/`kernel` uImages + extracted `rootfs` CPIO (real DCS-930L raw U-Boot, DCS-931L/DCS-933L uImage chain) |
+| Tenvis PK2 | `image.tenvis-pk2` | Tenvis GM812x/Hi351x/DM365 cameras | MD5-verified FILE/CMD sections (XOR table), synthetic round-trip |
+| Smtsec FLS | `image.smtsec-fls` | SIP-E200STA HiSilicon cameras | 256-byte file table entries, synthetic round-trip |
 
 Other scripts on that page (`unp_fw_DCS-6111.sh`, `unp_fw_PXD-2018.sh`) only
 extract gzip/uImage/UBIFS containers already handled by the core pipeline.
