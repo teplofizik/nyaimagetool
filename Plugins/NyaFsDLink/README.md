@@ -45,6 +45,25 @@ Two additional D-Link containers are provided by the same assembly:
 - `image.dlink-encimg` (aliases `dlink-encimg`, `encimg`) — DIR-822/842,
   DIR-850L A1/B1, DAP-1665/2610, DIR-2610: AES-256-CBC with a key derived from
   the image signature and a vendor seed, exposes `firmware`. Round-trip tested.
+- `image.dlink-mh01` (aliases `dlink-mh01`, `mh01`) — MH01 camera firmware
+  (E15/E30/R12/R15/R18/M18/M30/M32/M60): 0x41 header with ASCII-hex IV,
+  OpenSSL `Salted__` AES-128-CBC (SHA-256 EVP_BytesToKey) and 16 public delink
+  passwords; decrypted payload starts with `MH01` and is exposed as `firmware`.
+- `image.dlink-r95` (aliases `dlink-r95`, `r95`, `m95`, `r36`, `m36`) —
+  R95/M95/R36/M36 camera firmware: OpenSSL `Salted__` at offset 0 or 512,
+  AES-256-CBC (SHA-256 EVP_BytesToKey) with 4 public delink passwords; the
+  decrypted DTB is exposed as `dtb`.
+- `image.dlink-tlv` (aliases `dlink-tlv`, `tlv-enc`, `dlink-tlv-enc`) — TLV
+  firmware (`64 80 19 40`): 0x74 header with model and board id, key =
+  HMAC-SHA1(board_id, model) lowercase hex, AES-256-CBC (MD5 EVP_BytesToKey),
+  decrypted payload exposed as `firmware`.
+- `image.dlink-dap1610` (aliases `dlink-dap1610`, `dap-1610`, `dap1610`) —
+  DAP-1610 B1: OpenSSL `Salted__` AES-256-CBC (SHA-256 EVP_BytesToKey) with
+  the public delink password; decrypted TAR (`ustar` at 0x101) exposed as
+  `firmware`.
+  These four camera crypto plugins are based on `devttys0/delink` (MIT) and
+  validated by synthetic OpenSSL round-trip tests (`DLinkCameraCryptoTests`);
+  no real MH01/R95/TLV/DAP-1610 vendor sample is available in the corpus yet.
 - `image.bdco` (aliases `bdco`, `bdcom`) — BDCOM build for DI-1750/DI-2630/
   DI-3660: big-endian header with payload/header sizes and a `1.3.1S` style
   version tag, the vendor-compressed body is exposed as `payload`. The codec is
@@ -104,4 +123,4 @@ The inventory is reproducible with `tools/dlink_survey.py` (listings plus 64 KiB
 
 ## Samples
 
-- D-Link firmware server `support.d-link.ru/pub/Router` (survey in `SURVEY.md`); reference keys/formats: https://github.com/devttys0/delink and https://dose.0wnz.at/ipcams/. Corpus: `private/vendor-raw/dlk6-*`, `bdco-*`; tests: `DLinkTests`, `DlkTests`, `BdcoTests`, `DLinkSeamaFpkgTests`.
+- D-Link firmware server `support.d-link.ru/pub/Router` (survey in `SURVEY.md`); reference keys/formats: https://github.com/devttys0/delink and https://dose.0wnz.at/ipcams/. Corpus: `private/vendor-raw/dlk6-*`, `bdco-*`; tests: `DLinkTests`, `DlkTests`, `BdcoTests`, `DLinkSeamaFpkgTests`, `DLinkCameraCryptoTests`.

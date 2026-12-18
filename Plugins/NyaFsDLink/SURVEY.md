@@ -30,7 +30,10 @@ but the body codec is still unknown.
 | `BDCO` | 13 | DI-1750, DI-2630, DI-3660 | `image.bdco` (container parsed, payload codec unknown) |
 | `encrpted_img` | — | DIR-X1560/X1870/X4860/X5460 | `image.dlink-encrpted` (new, round-trip tested) |
 | `encimg` | — | DIR-822/842, DIR-850L A1/B1, DAP-1665/2610, DIR-2610 | `image.dlink-encimg` (new, round-trip tested) |
-| `MH01` (AES, cameras) | — | E15/E30/R12/R15/R18/M18/M30/M32/M60 | algorithm + keys public (delink), no sample |
+| `MH01` (AES, cameras) | - | E15/E30/R12/R15/R18/M18/M30/M32/M60 | `image.dlink-mh01` (round-trip tested) |
+| `R95`/`M95`/`R36`/`M36` | - | cameras | `image.dlink-r95` (round-trip tested) |
+| TLV `64 80 19 40` | - | TLV models | `image.dlink-tlv` (round-trip tested) |
+| `DAP-1610 B1` | - | access point | `image.dlink-dap1610` (round-trip tested) |
 | `fa32 0080` | 8 | DGL-4100, DGL-4300, DIR-855, DIR-628, DIR-635 | not supported |
 | `D-Link_W` / `D-Link_D` / `D-Link_T` | 8 | DI-704UP, DI-714P+, DI-724P+, DI-804HV, DI-808HV | `image.dlink-legacy` (opaque raw code) |
 | legacy blobs | 19 | DI-514, DI-604/704/707, DI-614+, DI-774, DI-784, DI-LB604, DLB-1200, MTS_DIR-320, DIR-879 alpha | not supported |
@@ -185,19 +188,23 @@ obfuscated), `MTS0` (MTS_DIR-320 operator build), `28 d3 c0 72` (DIR-879 alpha),
 DI-774, DI-784: members `NML.ARJ`, `NML.MEM`). ARJ would need a real archive
 decoder (LZSS + Huffman); the models are from 2003–2004.
 
-## Public decryptors not implemented yet
+## Public decryptors: implemented camera crypto
 
-`devttys0/delink` (MIT, Rust) documents several more D-Link crypto containers
-with their keys. `encrpted_img` and `encimg` are implemented (above); the rest
-are unimplemented until a real sample shows up:
+`devttys0/delink` (MIT, Rust) documents several D-Link camera crypto
+containers with their keys. These are now implemented (read-only, synthetic
+round-trip tests because no real vendor samples are in the corpus):
 
-| Format | Models | Scheme |
-|---|---|---|
-| `MH01` | E15/E30/R12/R15/R18/M18/M30/M32/M60 cameras | AES-128-CBC, OpenSSL `Salted__`, 16 fixed passphrases; IV is ASCII hex in the header |
-| `R95`/`M95`/`R36`/`M36` | cameras | OpenSSL `Salted__` (offset 0 or 512) + fixed passphrase → DTB |
-| TLV `64 80 19 40` | unknown models | key = HMAC-SHA1(board id, model), OpenSSL MD5 KDF |
-| `DAP-1610 B1` | access point | OpenSSL `Salted__` + fixed passphrase → tar |
-| `DLK` (older) | DIR-850L B1 and friends | per-block AES-256-CBC, keys shared with MH01 |
+| Format | Plugin | Models | Scheme |
+|---|---|---|---|
+| `MH01` | `image.dlink-mh01` | E15/E30/R12/R15/R18/M18/M30/M32/M60 | AES-128-CBC, header IV, 16 public passwords -> `firmware` (`MH01...`) |
+| `R95`/`M95`/`R36`/`M36` | `image.dlink-r95` | cameras | OpenSSL `Salted__` at 0 or 512 + 4 public passwords -> `dtb` |
+| TLV `64 80 19 40` | `image.dlink-tlv` | D-Link TLV models | key = HMAC-SHA1(board id, model), OpenSSL MD5 KDF -> `firmware` |
+| `DAP-1610 B1` | `image.dlink-dap1610` | access point | OpenSSL `Salted__` + public password -> TAR -> `firmware` |
+
+Older per-block `DLK` crypto is not implemented (the `DLK6` section container
+above is unencrypted and supported by `image.dlink-dlk`). The DCS-8300LHV2
+`Salted__` sample on archive.org still does not decrypt with any public
+delink passphrase.
 
 Camera-side formats (D-Link DCS/Trendnet TV-IP) are catalogued at
 https://dose.0wnz.at/ipcams/ — Vernam cipher (`decode_fw.c`, DCS-2130 family),

@@ -223,6 +223,31 @@ still unreversed (see `Plugins/NyaFsDLink/BDCO.md`); the 2064-byte header block
 is `256×8` bytes + `"system"` and looks like a static dictionary/hash table.
 `tools/bdco_strings.py` extracts readable strings with gap tolerance.
 
+## D-Link camera crypto (`image.dlink-mh01`, `image.dlink-r95`, `image.dlink-tlv`, `image.dlink-dap1610`)
+
+Read-only decryptors ported from the public `devttys0/delink` (MIT) keys and
+algorithms:
+
+- `image.dlink-mh01` (aliases `dlink-mh01`, `mh01`): 0x41-byte `MH01` header
+  (encrypted size LE32 @0x18, ASCII-hex IV @0x20..0x3F, OpenSSL `Salted__`
+  ciphertext @0x41), AES-128-CBC with SHA-256 EVP_BytesToKey and 16 public
+  passwords; decrypted payload starts with `MH01` -> `firmware`.
+- `image.dlink-r95` (aliases `dlink-r95`, `r95`, `m95`, `r36`, `m36`): OpenSSL
+  `Salted__` at offset 0 or 512, AES-256-CBC (SHA-256 EVP_BytesToKey) with 4
+  public passwords; decrypted FDT (`D0 0D FE ED`) -> `dtb` (`ImageKind.Devtree`).
+- `image.dlink-tlv` (aliases `dlink-tlv`, `tlv-enc`, `dlink-tlv-enc`): magic
+  `64 80 19 40`, 0x74 header (model @4, board id @36, each 32-byte C string);
+  key = lowercase hex HMAC-SHA1(board_id, model), AES-256-CBC with MD5
+  EVP_BytesToKey -> `firmware`.
+- `image.dlink-dap1610` (aliases `dlink-dap1610`, `dap-1610`, `dap1610`):
+  OpenSSL `Salted__` AES-256-CBC (SHA-256 EVP_BytesToKey) with the public
+  password; decrypted TAR (`ustar` @0x101) -> `firmware`. Priority 118 so
+  `image.dlink-r95` (120) is tried first for the shared `Salted__` magic.
+
+Validation: synthetic OpenSSL round-trip tests (`DLinkCameraCryptoTests`,
+4 tests) covering all MH01/R95 keys, offset 512, TLV keygen and DAP-1610;
+no real vendor sample is available yet. Reference: `devttys0/delink` (MIT).
+
 ## AVM FRITZ!Box uimg (`image.avm-uimg`)
 
 Official FRITZ!Box `.image` updates are TAR archives containing
