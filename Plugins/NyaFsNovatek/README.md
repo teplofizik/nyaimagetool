@@ -9,6 +9,12 @@ Novatek camera firmware container (`BCL1`), used by older SJCAM SJ4000
   big-endian `u16 checksum`, `u16 algorithm`, `u32 uncompressed size`,
   `u32 compressed size`; payload at 0x10 compressed with the Novatek "Mona LZ"
   algorithm. The decompressed stream is exposed as `firmware.bin`.
+- `image.nvtpack` (aliases `novatek-nvtpack`, `nvtpack`, `novatek-fw`,
+  `nvt-fw`) — Novatek `NVTPACK_FW_HDR2` container used by Viofo A119 V3 /
+  A329S and 70mai A810S dashcams: GUID header, partition table at 0x80,
+  Novatek 16-bit file checksum, CKSM-wrapped partitions (header stripped so
+  `UBI#` / `BCL1` payloads detect recursively), lazy children `part<id>.bin`.
+  See `docs/dashcams.md`. Tests: `NvtPackTests`.
 
 The decompressed payload typically contains firmware code and embedded JPEG/AVI
 assets; those can be extracted with `extract`/`export` or the reference

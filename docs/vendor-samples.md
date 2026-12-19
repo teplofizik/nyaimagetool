@@ -6,6 +6,24 @@ search.
 
 ## Verified samples
 
+### Dashcams (Novatek NVTPACK)
+
+- Public downloads (2026-12-19):
+  - Viofo `A119V3` — `https://viofotech.com/download/firmware/A119V3/FWA119V3.bin`
+    (5,675,528 B; corpus `private/vendor-raw/dashcam-viofo-a119v3.bin`):
+    NVTPACK 4 partitions, BCL1/U-Boot children.
+  - Viofo `A329S` — `https://viofotech.com/download/firmware/A329S/FWA329S.bin`
+    (93,684,808 B, same NVTPACK layout; documented by
+    `ryjones/ViofoFirmwareThingy`).
+  - Viofo `A129` — `https://viofotech.com/download/firmware/A129/FWA129.bin`
+    (3,367,188 B; old BCL1 container).
+  - 70mai A810S — `350d/70Mai_A810S_Firmware` `FW98529A.zip`
+    (`FW98529A.bin`, 106,137,484 B; corpus
+    `private/vendor-raw/dashcam-70mai-a810s.bin`): NVTPACK 7 partitions, CKSM
+    rootfs/app payloads (UBI/BCL1).
+- Plugin `image.nvtpack` in `Plugins/NyaFsNovatek`; docs `docs/dashcams.md`;
+  tests `NvtPackTests`.
+
 ### SDR devices (PlutoSDR, HackRF, Airspy)
 
 - Public releases (2026-12-19):
