@@ -37,6 +37,7 @@ Formats:
 - [uboot-images.md](uboot-images.md) - i.MX, Marvell KWB, SoCFPGA, OMAP and TI Keystone GP `mkimage` boot images
 - [router-firmware.md](router-firmware.md) - TP-Link safeloader, Buffalo, DrayTek DrayBoot, Netgear/Sercomm ZIP, D-Link HONEYBEE/SEAMA, generic uImage+rootfs, Tenda AC15/AC10, Totolink `.web`, AVM `uimg`
 - [ebook-readers.md](ebook-readers.md) - Amazon Kindle update packages (`SP01`/`FB0x`/`FC0x`), Kobo/Tolino update ZIP, Onyx Boox `update.upx`, PocketBook and Nook notes
+- [goldshell.md](goldshell.md) - Goldshell miner `.cpb`/`.ius` firmware containers
 - [imx8.md](imx8.md) - NXP i.MX8QM/QXP HAB boot containers (`image.imx8`) and i.MX8M `imx8mimage` IVT V3
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),
   [jffs2.md](jffs2.md), [yaffs2.md](yaffs2.md), [erofs.md](erofs.md),
