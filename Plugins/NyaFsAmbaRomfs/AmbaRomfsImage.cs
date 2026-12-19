@@ -44,6 +44,9 @@ namespace NyaFsAmbaRomfs
         public const int H22EntrySize = 76;
         public const int H22NameSize = 64;
 
+        public const int Sj10EntrySize = 268;
+        public const int Sj10NameSize = 256;
+
         public const int Padding = 2048;
         public const uint HeaderMagic = 0x66FC328A;
         public const uint EntryMagic = 0x2387AB76;
@@ -68,7 +71,10 @@ namespace NyaFsAmbaRomfs
             if (Data == null)
                 return null;
             if (Data.Length >= 8 && ReadLe32(Data, 0) == HeaderMagic)
-                return ParseH22(Data);
+            {
+                return ParseH22(Data, H22NameSize, "h22")
+                    ?? ParseH22(Data, Sj10NameSize, "sj10");
+            }
             if (Data.Length < HeaderSize)
                 return null;
             if (ReadLe32(Data, 4) != HeaderMagic)
@@ -104,25 +110,26 @@ namespace NyaFsAmbaRomfs
             return new AmbaRomfsImage(Data, "legacy", Count, Files.ToArray());
         }
 
-        private static AmbaRomfsImage ParseH22(byte[] Data)
+        private static AmbaRomfsImage ParseH22(byte[] Data, int NameLen, string Layout)
         {
-            if (Data.Length < 8 + H22EntrySize)
+            int EntrySize = NameLen + 12;
+            if (Data.Length < 8 + EntrySize)
                 return null;
             var Count = ReadLe32(Data, 4);
             if (Count == 0 || Count > 0x10000u)
                 return null;
-            if ((ulong)8 + (ulong)Count * H22EntrySize > (ulong)Data.Length)
+            if ((ulong)8 + (ulong)Count * (ulong)EntrySize > (ulong)Data.Length)
                 return null;
 
             var Files = new List<AmbaRomfsFile>();
             for (uint I = 0; I < Count; I++)
             {
-                var Base = 8 + (int)I * H22EntrySize;
-                var Name = ReadName(Data, Base, H22NameSize);
-                var Length = ReadLe32(Data, Base + H22NameSize);
-                var Offset = ReadLe32(Data, Base + H22NameSize + 4);
-                var Crc = ReadLe32(Data, Base + H22NameSize + 8);
-                if ((Name.Length == 0) || (Offset < 8 + Count * H22EntrySize) ||
+                var Base = 8 + (int)I * EntrySize;
+                var Name = ReadName(Data, Base, NameLen);
+                var Length = ReadLe32(Data, Base + NameLen);
+                var Offset = ReadLe32(Data, Base + NameLen + 4);
+                var Crc = ReadLe32(Data, Base + NameLen + 8);
+                if ((Name.Length == 0) || (Offset < 8 + Count * (uint)EntrySize) ||
                     (Offset > (uint)Data.Length) || (Length > (uint)Data.Length) ||
                     ((ulong)Offset + Length > (ulong)Data.Length))
                     return null;
@@ -134,7 +141,24 @@ namespace NyaFsAmbaRomfs
                 Files.Add(new AmbaRomfsFile(Name, (int)Offset, (int)Length, true, Crc, Valid));
             }
 
-            return new AmbaRomfsImage(Data, "h22", Count, Files.ToArray());
+            return new AmbaRomfsImage(Data, Layout, Count, Files.ToArray());
+        }
+
+        private static bool DetectH22(byte[] Data, int NameLen)
+        {
+            int EntrySize = NameLen + 12;
+            if (Data.Length < 8 + EntrySize || ReadLe32(Data, 0) != HeaderMagic)
+                return false;
+            var Count = ReadLe32(Data, 4);
+            if (Count == 0 || Count > 0x10000u ||
+                (ulong)8 + (ulong)Count * (ulong)EntrySize > (ulong)Data.Length)
+                return false;
+            var Name = ReadName(Data, 8, NameLen);
+            var Length = ReadLe32(Data, 8 + NameLen);
+            var Offset = ReadLe32(Data, 8 + NameLen + 4);
+            return Name.Length > 0 && Offset >= 8 + Count * (uint)EntrySize &&
+                   Offset <= (uint)Data.Length && Length <= (uint)Data.Length &&
+                   (ulong)Offset + Length <= (ulong)Data.Length;
         }
 
         public static bool Detect(byte[] Data)
@@ -142,20 +166,8 @@ namespace NyaFsAmbaRomfs
             if (Data == null)
                 return false;
 
-            // H22 layout: magic at +0, count at +4.
-            if (Data.Length >= 8 + H22EntrySize && ReadLe32(Data, 0) == HeaderMagic)
-            {
-                var Count = ReadLe32(Data, 4);
-                if (Count == 0 || Count > 0x10000u || (ulong)8 + (ulong)Count * H22EntrySize > (ulong)Data.Length)
-                    return false;
-                var Base = 8;
-                var Name = ReadName(Data, Base, H22NameSize);
-                var Length = ReadLe32(Data, Base + H22NameSize);
-                var Offset = ReadLe32(Data, Base + H22NameSize + 4);
-                return Name.Length > 0 && Offset >= 8 + Count * H22EntrySize &&
-                       Offset <= (uint)Data.Length && Length <= (uint)Data.Length &&
-                       (ulong)Offset + Length <= (ulong)Data.Length;
-            }
+            if (Data.Length >= 8 && ReadLe32(Data, 0) == HeaderMagic)
+                return DetectH22(Data, H22NameSize) || DetectH22(Data, Sj10NameSize);
 
             // Legacy layout: count at +0, magic at +4.
             if (Data.Length < HeaderSize + EntrySize)

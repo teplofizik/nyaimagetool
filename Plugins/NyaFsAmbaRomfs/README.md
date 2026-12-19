@@ -12,7 +12,7 @@ used by Ambarella A7/A9/A12 (and related) firmware for DSP uCode and tuning data
 
 - Flat namespace: no directories, symlinks, devices, permissions or timestamps.
 
-Two on-disk layouts are supported:
+Two/three on-disk layouts are supported:
 
 - `layout=legacy` (A7/A9/A12): 2048-byte header with `file_count` at +0, magic
   `0x66FC328A` at +4, 128-byte entries (`name[116]`, offset, length, magic
@@ -21,6 +21,8 @@ Two on-disk layouts are supported:
   at +4, 76-byte entries (`name[64]`, length, offset, crc32), header padded to
   6144 bytes, files padded to 2048 bytes. Per-file CRC32 is checked and exposed
   as `AmbaRomfsFile.CrcValid`.
+- `layout=sj10` (SJ10 Pro): magic/count same as H22, 268-byte entries
+  (`name[256]`, length, offset, crc32), header padded to `0x22000` (2048×68).
 
 The reader exposes all files under `/` with mode `0644` and reports them as a flat
 filesystem (`FsType.Unknown`).

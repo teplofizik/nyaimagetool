@@ -30,6 +30,24 @@ search.
 - Plugin `image.nvtpack` in `Plugins/NyaFsNovatek`; docs `docs/dashcams.md`;
   tests `NvtPackTests`.
 
+### SJCAM SJ8 Pro / SJ10 Pro (Ambarella H22)
+
+- Local archives `G:\TEMP\sjcam` (2025-07 releases):
+  - `SJ8Pro_V1.5.2APW_20250513-cfn.zip` → `SJ8_FWUPDATE.bin` (53,441,848 B;
+    corpus `private/vendor-raw/sjcam-sj8pro-cfn-1.5.2.bin`)
+  - `SJ8Pro_V1.5.2APW_20250513-RTW.zip` → `SJ8RTW_FWUPDATE.bin` (corpus
+    `sjcam-sj8pro-rtw-1.5.2.bin`)
+  - `SJ10Pro_DualScreen_RTL_V1_1_V1.1.8_20250703.zip` →
+    `SJ10PRO_RTL_FWUPDATE_V1_1.bin` (52,630,392 B; corpus
+    `sjcam-sj10pro-rtl-1.1.8.bin`)
+- All are Ambarella FwMod/AmbaSysFW images (magic `0x8732DFE6`, 5 sections):
+  ROMFS H22 (`layout=h22`) for SJ8 Pro and `layout=sj10` (256-byte names,
+  268-byte entries, header `0x22000`) for SJ10 Pro, plus SquashFS. Each zip
+  also has a 16-byte `.ch` MD5 sidecar.
+- Extended `fs.ambarella-romfs` with `sj10` auto-detection; plugin
+  `image.ambarella-fw` already parses all three. Tests `AmbaFirmwareTests`
+  (real SJCAM section + ROMFS CRC checks).
+
 ### Ambarella H22 (AKASO Brave 8 / SJCAM SJ8 Pro)
 
 - Public repo `Fexiven/ambarella-firmware-tools` (GPLv3) ships

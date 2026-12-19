@@ -201,6 +201,76 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Real_SJCAM_H22_Samples_IfAvailable()
+        {
+            var Sj8Path = Sample("sjcam-sj8pro-rtw-1.5.2.bin");
+            if (Sj8Path != null)
+            {
+                var Raw = File.ReadAllBytes(Sj8Path);
+                var Fw = AmbaFirmwareImage.TryParse(Raw);
+                Assert.NotNull(Fw);
+                Assert.Equal(0x230, Fw.HeaderSize);
+                Assert.Equal(0xF42E70F8u, Fw.FileCrcStored);
+                Assert.Equal(5, Fw.Sections.Length);
+                Assert.Equal("Ambarella ROMFS", Fw.Sections[1].Kind);
+                Assert.Equal("Ambarella ROMFS", Fw.Sections[2].Kind);
+                Assert.Equal("SquashFS", Fw.Sections[4].Kind);
+                Assert.All(Fw.Sections, S => Assert.True(S.CrcValid));
+
+                var Plugin = new NyaFsAmbarellaPlugin();
+                var Children = Plugin.GetImages(new ImageData(Raw));
+                Assert.Equal(5, Children.Length);
+                var R1 = AmbaRomfsImage.TryParse(Children[1].Open().Materialize());
+                Assert.NotNull(R1);
+                Assert.Equal("h22", R1.Layout);
+                Assert.Equal(3u, R1.FileCount);
+                Assert.All(R1.Files, F => Assert.True(F.CrcValid));
+                var R2 = AmbaRomfsImage.TryParse(Children[2].Open().Materialize());
+                Assert.NotNull(R2);
+                Assert.Equal("h22", R2.Layout);
+                Assert.True(R2.FileCount > 50);
+                Assert.All(R2.Files, F => Assert.True(F.CrcValid));
+            }
+
+            var Sj10Path = Sample("sjcam-sj10pro-rtl-1.1.8.bin");
+            if (Sj10Path != null)
+            {
+                var Raw = File.ReadAllBytes(Sj10Path);
+                var Fw = AmbaFirmwareImage.TryParse(Raw);
+                Assert.NotNull(Fw);
+                Assert.Equal(0x230, Fw.HeaderSize);
+                Assert.Equal(0x808C08B4u, Fw.FileCrcStored);
+                Assert.Equal(5, Fw.Sections.Length);
+                var Plugin = new NyaFsAmbarellaPlugin();
+                var Children = Plugin.GetImages(new ImageData(Raw));
+                Assert.Equal(5, Children.Length);
+                Assert.Equal("section1.bin", Children[1].Name);
+
+                var R1 = AmbaRomfsImage.TryParse(Children[1].Open().Materialize());
+                Assert.NotNull(R1);
+                Assert.Equal("sj10", R1.Layout);
+                Assert.Equal(3u, R1.FileCount);
+                Assert.Equal(new[] { "orccode.bin", "orcme.bin", "default_binary.bin" },
+                    R1.Files.Select(F => F.Name).ToArray());
+                Assert.All(R1.Files, F => Assert.True(F.CrcValid));
+                Assert.Equal(3008292, R1.Find("orccode.bin").Length);
+
+                var R2 = AmbaRomfsImage.TryParse(Children[2].Open().Materialize());
+                Assert.NotNull(R2);
+                Assert.Equal("sj10", R2.Layout);
+                Assert.Equal(55u, R2.FileCount);
+                Assert.All(R2.Files, F => Assert.True(F.CrcValid));
+                Assert.NotNull(R2.Find("bitmaps.bin"));
+
+                var Node = Inspect("SJ10PRO_RTL_FWUPDATE_V1_1.bin", Raw, Plugin, new AmbaRomfsFilesystemPlugin());
+                Assert.Equal("ambarella-fw", Node.Format);
+                Assert.Equal("ambarella-romfs", Node.Children[1].Format);
+                Assert.Equal("ambarella-romfs", Node.Children[2].Format);
+                Assert.Equal("squashfs", Node.Children[4].Format);
+            }
+        }
+
+        [Fact]
         public void Real_AmbaSysFW_Samples_IfAvailable()
         {
             var Path31 = Sample("ambarella-akaso-brave8-3.1.bin");
