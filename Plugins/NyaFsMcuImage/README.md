@@ -12,6 +12,13 @@ Read-only readers for MCU firmware containers:
   and start address records (03/05). The data records are assembled into
   `firmware.bin`; gaps are filled with `0xFF`. Options: `records`, `base`,
   `size`, `entry`.
+- `image.esp32` (aliases `esp32`/`espressif`/`esp32-image`/`esp-idf`) — ESP32
+  firmware image (`0xE9` magic, 24-byte extended header, 8-byte segment
+  headers, checksum byte, optional 16-byte-aligned SHA-256). Segments are
+  exposed as lazy children (`segment0_0x3c130020.bin`); merged flash dumps get
+  the 4 KiB-aligned nested app as `image@0x10000`. Options: entry, chip-id,
+  SPI fields, SHA-256, segment table. Validated on InkTavla ESP32-S3 e-ink
+  calendar firmware (v1.2.0) and its merged `firmware-full.bin`.
 
 `tohex` is a command plugin for producing Intel HEX from any raw image
 (handy after `store ... ramfs mpfs2|smartfs`).
