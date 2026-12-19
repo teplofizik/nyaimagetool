@@ -10,11 +10,17 @@ used by Ambarella A7/A9/A12 (and related) firmware for DSP uCode and tuning data
 
 `fs.ambarella-romfs` (aliases `amba-romfs`, `ambaroms`), read-only.
 
-- 2048-byte header: `uint32 file_count`, `uint32 magic = 0x66FC328A`, `0xFF` padding.
-- 128-byte file entries: `char name[116]`, `uint32 offset`, `uint32 length`,
-  `uint32 magic = 0x2387AB76`.
-- Entry area and every file are padded to 2048 bytes (even exact multiples).
 - Flat namespace: no directories, symlinks, devices, permissions or timestamps.
+
+Two on-disk layouts are supported:
+
+- `layout=legacy` (A7/A9/A12): 2048-byte header with `file_count` at +0, magic
+  `0x66FC328A` at +4, 128-byte entries (`name[116]`, offset, length, magic
+  `0x2387AB76`).
+- `layout=h22` (H22 / SJ8 Pro / Brave8): magic `0x66FC328A` at +0, `file_count`
+  at +4, 76-byte entries (`name[64]`, length, offset, crc32), header padded to
+  6144 bytes, files padded to 2048 bytes. Per-file CRC32 is checked and exposed
+  as `AmbaRomfsFile.CrcValid`.
 
 The reader exposes all files under `/` with mode `0644` and reports them as a flat
 filesystem (`FsType.Unknown`).

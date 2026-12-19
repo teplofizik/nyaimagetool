@@ -30,6 +30,17 @@ search.
 - Plugin `image.nvtpack` in `Plugins/NyaFsNovatek`; docs `docs/dashcams.md`;
   tests `NvtPackTests`.
 
+### Ambarella H22 (AKASO Brave 8 / SJCAM SJ8 Pro)
+
+- Public repo `Fexiven/ambarella-firmware-tools` (GPLv3) ships
+  `AmbaSysFW_2.4.bin` (49,485,007 B) and `AmbaSysFW_3.1.bin` (49,622,031 B);
+  copied to corpus `private/vendor-raw/ambarella-akaso-brave8-2.4.bin` and
+  `ambarella-akaso-brave8-3.1.bin`. They are Ambarella FwMod/AmbaSysFW images
+  with 6 sections (ROMFS H22, SquashFS, DTB, raw ARM/DSP).
+- Plugin `image.ambarella-fw` in new project `Plugins/NyaFsAmbarella`;
+  `fs.ambarella-romfs` extended for the H22 ROMFS layout (magic-first, 76-byte
+  entries with CRC32). Docs `docs/ambarella.md`; tests `AmbaFirmwareTests`.
+
 ### SDR devices (PlutoSDR, HackRF, Airspy)
 
 - Public releases (2026-12-19):

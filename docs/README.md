@@ -42,6 +42,7 @@ Formats:
 - [actions-firmware.md](actions-firmware.md) - Actions EZTool / LFI / FWU firmware for digital photo frames (Micca)
 - [sdr.md](sdr.md) - SDR firmware: HackRF/Airspy/PlutoSDR DFU, FIT, Zynq, raw ARM
 - [dashcams.md](dashcams.md) - Dashcam firmware: Novatek NVTPACK/CKSM (Viofo/70mai), BCL1, MStar PackTime
+- [ambarella.md](ambarella.md) - Ambarella FwMod/AmbaSysFW firmware (AKASO Brave 8, SJCAM SJ8, ...) and H22 ROMFS
 - [wearables.md](wearables.md) - Garmin GCD smartwatch firmware and ESP32 calendar/IoT images
 - [imx8.md](imx8.md) - NXP i.MX8QM/QXP HAB boot containers (`image.imx8`) and i.MX8M `imx8mimage` IVT V3
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),

@@ -117,6 +117,10 @@ It exposes `script.txt` and named partitions as lazy windows; `inspect` shows
   decompresses Mona LZ and exposes `firmware.bin`; the decompressor now
   validates match source bounds and `GetImages` catches malformed streams so
   inspecting an unusual firmware does not crash the inspector.
+- **Ambarella FwMod / AmbaSysFW** (H22 action cameras/dashcams: AKASO Brave 8,
+  SJCAM SJ8 Pro, Firefly X) — `image.ambarella-fw` in `Plugins/NyaFsAmbarella`;
+  H22 ROMFS payloads supported by `fs.ambarella-romfs` (`layout=h22`). See
+  `docs/ambarella.md`.
 - **Garmin Dash Cam** `.gcd` / `.rgn` — already handled by `Plugins/NyaFsGarmin`.
 - **70mai A800S** `FW_DR2800.bin` starts with a plain U-Boot text script
   (`#PackTime ...`) followed by MStar CIS/IPL/uImage/SquashFS/UBIFS data —

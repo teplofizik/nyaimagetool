@@ -65,6 +65,7 @@
     <ProjectReference Include="..\Plugins\NyaFsGarmin\NyaFsGarmin.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsActions\NyaFsActions.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsMStar\NyaFsMStar.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAmbarella\NyaFsAmbarella.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBflt\NyaFsBflt.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsPx4\NyaFsPx4.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsSercomm\NyaFsSercomm.csproj" />
