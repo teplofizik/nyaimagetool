@@ -162,6 +162,19 @@ store <out> <type> <format>
 export <dir>
 ```
 
+### Desktop GUI
+
+`NyaImageTool.Gui` (Avalonia 11, .NET 10) is included in `NyaImageTool.sln`:
+
+```powershell
+dotnet run --project NyaImageTool.Gui -c Release -- F:\TEMP\sample.itb
+```
+
+Or start `NyaImageTool.Gui.exe` from the published folder. It loads plugins from
+`plugins` next to the executable (or `NYAIMAGETOOL_PLUGINS`). See
+[`gui.md`](gui.md) for features, shortcuts, file properties, services (SFTP/NFS/TFTP)
+and limitations.
+
 See [`loading_examples.md`](loading_examples.md) for details.
 
 ### Path gotcha
@@ -194,6 +207,7 @@ Framework-dependent publish (target machine needs the .NET 10 runtime):
 
 ```powershell
 dotnet publish NyaImageTool\NyaImageTool.csproj -c Release -r win-x64 --self-contained false -o dist\win-x64
+dotnet publish NyaImageTool.Gui\NyaImageTool.Gui.csproj -c Release -r win-x64 --self-contained false -o dist\win-x64
 ```
 
 ```bash
@@ -207,7 +221,8 @@ dotnet publish NyaImageTool/NyaImageTool.csproj -c Release -r linux-x64 --self-c
 ```
 
 `dotnet publish` of the app project does not build the plugin projects. After
-publishing, copy the plugin folder built by the solution:
+publishing, copy the plugin folder built by the solution (the GUI uses the same
+`plugins` folder):
 
 ```powershell
 Copy-Item -Recurse NyaImageTool\bin\Release\net10.0\plugins dist\win-x64\plugins

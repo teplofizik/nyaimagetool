@@ -3,6 +3,20 @@
 There is a tool for editing and converting uboot images in different formats: cpio, gz, legacy, FIT etc.
 There is possible to add or update files in ramfs image.
 
+## What's new in 1.5.0
+
+Cross-platform **Avalonia GUI** (`NyaImageTool.Gui`) backed by a UI-independent
+workspace/action layer (`NyaImageTool.Ui.Core`): automatic or forced image
+detection, typed content tree, raw export/replace/drop of nodes, kernel inspector,
+Device Tree editor with dtc-style values and overlays, two-panel filesystem editor
+with drag-and-drop and FAR/Total Commander shortcuts, file properties (12-bit
+permissions including SUID/SGID/Sticky, uid/gid, UTC timestamps, xattrs — limited
+to what the active filesystem writer can preserve), and SFTP/NFS/TFTP services for
+the loaded image. The release also includes disk layout/virtual disk work
+(NyaFs 1.28–1.34), router/camera/dashcam/e-reader/wearable plugins, QCOW2/VHDX
+writers and many format fixes. See [docs/release-1.5.0.md](docs/release-1.5.0.md)
+and [docs/gui.md](docs/gui.md).
+
 ## What's new in 1.4.0
 
 Major filesystem release (`NyaFs` 1.27.0): hardlink identity across all main

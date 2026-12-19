@@ -2,6 +2,9 @@
 
 Start here:
 
+- [release-1.5.0.md](release-1.5.0.md) - what is new in NyaImageTool 1.5.0
+  (NyaFs 1.34.0): Avalonia GUI, file properties, format plugins
+- [gui.md](gui.md) - desktop GUI: features, shortcuts, architecture, services and limits
 - [release-1.4.0.md](release-1.4.0.md) - what is new in NyaImageTool 1.4.0
   (NyaFs 1.27.0), upgrade notes, limitations
 - [release-1.1.0.md](release-1.1.0.md) - what is new, upgrade notes, limitations
