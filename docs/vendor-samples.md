@@ -21,6 +21,12 @@ search.
     (`FW98529A.bin`, 106,137,484 B; corpus
     `private/vendor-raw/dashcam-70mai-a810s.bin`): NVTPACK 7 partitions, CKSM
     rootfs/app payloads (UBI/BCL1).
+  - 70mai A800S — `350d/70Mai_A800S_Firmware` `FW_DR2800_2.2.31ww.zip`
+    (`FW_DR2800.bin`, 55,636,051 B; corpus
+    `private/vendor-raw/dashcam-70mai-a800s.bin`): MStar PackTime script +
+    10 partitions (CIS/IPL/uImage/initramfs/SquashFS/UBIFS); plugin
+    `image.packtime` in new project `Plugins/NyaFsMStar`; tests
+    `MStarPackTests`.
 - Plugin `image.nvtpack` in `Plugins/NyaFsNovatek`; docs `docs/dashcams.md`;
   tests `NvtPackTests`.
 

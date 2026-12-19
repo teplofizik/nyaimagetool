@@ -72,6 +72,45 @@ is the actual payload (often `UBI#` or `BCL1`) and nested plugins (`image.ubi`
 - **Older Viofo A129** `FWA129.bin` is a plain `BCL1` container and is already
   handled by `image.bcl1`.
 
+## 70mai A800S / MStar PackTime (`image.packtime`)
+
+`FW_DR2800.bin` (55,636,051 B, `350d/70Mai_A800S_Firmware` release
+`2.2.31ww`) is a different 70mai/MStar format:
+
+- text U-Boot upgrade script at offset 0:
+  `#PackTime 20260824145138,spinand`, `# File Partition: cis.es` ... and
+  `% <- this is end of script symbol` (script is 2,696 bytes, padded 0xFF
+  up to 0x4000);
+- the script's `fatload ... $(SdUpgradeImage) <size> <offset>` arguments
+  locate the partitions (70mai generator writes size first, then offset);
+- actual layout:
+
+| Child | Offset | Size | Kind |
+|---|---|---|---|
+| `script.txt` | 0x0 | 2,696 | U-Boot script |
+| `cis.bin` | 0x4000 | 0x5200 | 40× `MSTARSEMIUSFDCIS` CIS records + 0x200 trailer |
+| `ipl.bin` | 0xa000 | 0x4dd0 | ARM IPL (`IPL_`) |
+| `ipl_cust.bin` | 0xf000 | 0x5120 | ARM IPL (`IPLN`) |
+| `uboot.bin` | 0x15000 | 0x34954 | uImage (compressed U-Boot) |
+| `kernel.bin` | 0x4a000 | 0x215217 | uImage Linux (`KL_LX409`) |
+| `rootfs.bin` | 0x260000 | 0x6f0a78 | gzip cpio initramfs (14,892,544 B unpacked) |
+| `misc.bin` | 0x951000 | 0x160000 | misc data |
+| `customer.bin` | 0xab1000 | 0x2738000 | SquashFS 4.0 (41,123,840 B, padded) |
+| `edog.bin` | 0x31e9000 | 0x193000 | raw UBIFS (`31 18 10 06`) |
+| `miservice.bin` | 0x337c000 | 0x193000 | raw UBIFS |
+
+The file ends with a plain-text footer
+`12345678#PackTime 202608 MYMD5=c495544e3b33663820a85e2ad0129b46 FILE_SIZE=55635992`.
+
+Plugin project `Plugins/NyaFsMStar` (`MStarPackImage.cs` +
+`NyaFsPackTimePlugin.cs`), format `image.packtime`, aliases `packtime`,
+`mstar-pack`, `70mai-fw`, `70mai-firmware`, `sd-upgrade`, Priority 110.
+It exposes `script.txt` and named partitions as lazy windows; `inspect` shows
+`uboot.bin`/`kernel.bin` as legacy uImage, `rootfs.bin` as gzip cpio,
+`customer.bin` as SquashFS and `edog.bin`/`miservice.bin` as UBIFS. Options:
+`format=70mai-pack`, `pack-time`, `storage`, `partitions`, `script-size`,
+`my-md5`, `file-size`, `partitionN=name=... offset=... size=... type=...`.
+
 ## Other dashcam formats
 
 - **Novatek BCL1** (older SJCAM/Viofo A129/etc.) — existing `image.bcl1`
@@ -80,8 +119,8 @@ is the actual payload (often `UBI#` or `BCL1`) and nested plugins (`image.ubi`
   inspecting an unusual firmware does not crash the inspector.
 - **Garmin Dash Cam** `.gcd` / `.rgn` — already handled by `Plugins/NyaFsGarmin`.
 - **70mai A800S** `FW_DR2800.bin` starts with a plain U-Boot text script
-  (`#PackTime ...`) followed by image data — not NVTPACK; not implemented yet
-  (future package/script format).
+  (`#PackTime ...`) followed by MStar CIS/IPL/uImage/SquashFS/UBIFS data —
+  now supported by `image.packtime` (`docs/dashcams.md`).
 - **CCTV DVR/NVR** (separate from car dashcams): Hikvision (`image.dav`),
   Dahua, Reolink `.pak` and generic disk/NAND/UBI/SquashFS images are already
   covered by existing plugins; Xiongmai/generic NVR firmware remains
