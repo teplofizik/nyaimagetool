@@ -21,6 +21,7 @@
   <ItemGroup>
     <PackageReference Include="NyaFs" Version="1.34.0" />
     <PackageReference Include="NyaLZO" Version="1.0.4" />
+    <ProjectReference Include="..\NyaImageTool.Ui.Core\NyaImageTool.Ui.Core.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLinux\NyaFsLinux.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBmu\NyaFsBmu.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsMcuFs\NyaFsMcuFs.csproj" />
