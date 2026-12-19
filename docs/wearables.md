@@ -23,13 +23,14 @@ exposed lazily and nested RGN payloads (region 14 `fw_all.bin`) are detected
 recursively. Real sample `garmin-d2rgn.rgn` (app 2.00, 1999-10-25) has outer
 RGN → nested RGN → 2,093,056-byte regional firmware. Reference: `jack898/rgntool`.
 
-### Amazfit Bip (old, notes)
+### Amazfit Bip (old)
 
-Public Amazfit Bip `.fw` images (e.g. `ES_11516A_MrPostman.fw`) are raw ARM
-Cortex-M code mapped at `0x8008000` (first word initial SP `0x20009800`, reset
-vector `0x200004a5`); no container header. `.res` starts with `NERES*` and
-`.ft` with `NEZK` (offset-table resource packages). Not implemented as
-plugins yet.
+Public Amazfit Bip `.fw` images (e.g. `ES_11516A_MrPostman.fw`,
+`private/vendor-raw/amazfit-bip-mrpostman.fw`) are raw ARM Cortex-M code
+loaded at `0x20000000` (initial SP `0x20009800`, reset `0x200004a5`); no
+container header. They are detected by `image.cpu-firmware` as
+`arm-cortex-m` / `ram-resident`. `.res` starts with `NERES*` and `.ft` with
+`NEZK` (offset-table resource packages); those are not parsed yet.
 
 ## ESP32 calendar/IoT devices — `image.esp32`
 

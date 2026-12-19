@@ -19,6 +19,16 @@ Read-only readers for MCU firmware containers:
   the 4 KiB-aligned nested app as `image@0x10000`. Options: entry, chip-id,
   SPI fields, SHA-256, segment table. Validated on InkTavla ESP32-S3 e-ink
   calendar firmware (v1.2.0) and its merged `firmware-full.bin`.
+- `image.cpu-firmware` (aliases `cpu`/`cpu-firmware`/`baremetal`/`firmware-arch`)
+  — heuristic detector for headerless CPU firmware. Recognizes ARM Cortex-M
+  exception vector tables (`stm32-compatible`, `rp2040`, RAM-resident,
+  flash-at-zero), classic ARM32 vectors, AArch64 entry branch + prologue,
+  RISC-V reset jumps / SP setup, MIPS SP setup (LE/BE), PowerPC reset branch +
+  prologue (LE/BE) and AVR JMP vectors. Reports `arch`, `family`, `endian`,
+  `load`, `entry`/`entry-offset`, `stack`, `thumb`, `vectors` in `inspect`.
+  Detection-only (no children); low priority so real containers win. Validated
+  on Amazfit Bip `.fw` (RAM-resident Cortex-M) and Allwinner B5300 RISC-V
+  bootstrap; see `docs/cpu-firmware.md`. Tests: `CpuFirmwareTests`.
 
 `tohex` is a command plugin for producing Intel HEX from any raw image
 (handy after `store ... ramfs mpfs2|smartfs`).
