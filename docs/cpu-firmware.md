@@ -8,9 +8,9 @@ stack-pointer setup and reports architecture, load/entry/SP hints and
 endianness in `inspect`.
 
 It is a detection-only container plugin: it exposes no children, is read-only
-(the original file still passes through `store` unchanged) and runs with low
-priority (`5`) so all magic-based containers are tried first. Format selection
-can be forced with `load firmware.bin all cpu`.
+(the original file still passes through `store` unchanged) and runs below all
+other plugins (`Priority = -10`) so every magic-based container is tried first.
+Format selection can be forced with `load firmware.bin all cpu`.
 
 ```text
 inspect firmware.fw
@@ -39,10 +39,23 @@ Cortex-M family classification by reset-vector address range:
 - `0x00000000..0x003FFFFF` → `family=flash-zero` (Nordic/LPC/SAM/TI-style
   flash at zero).
 
-The detector is deliberately conservative: a non-zero vector entry must be
-odd (Thumb) and point inside the image; reset/NMI/HardFault are mandatory and
-at least four core vectors must be present. Random data, zero/0xFF fill, text
-and resource containers (`NERES*`, `NEZK`) are rejected.
+The detector has two tiers:
+
+- **strong** (`confidence=strong`): the full validated vector table / reset
+  stub described above;
+- **weak** (`confidence=weak`): a *candidate* when only part of the signature
+  matches — for example a plausible Cortex-M `SP` + reset address range with
+  missing/invalid extra vectors or an even reset bit, an ARM32/ARM64/PowerPC
+  reset branch to non-blank code without the full exception table/prologue,
+  a RISC-V reset `JAL` or SP setup with incomplete startup code, a single MIPS
+  SP setup, or an AVR `JMP` whose target is outside the supplied dump.
+
+`inspect` prefixes weak results with `Candidate (weak heuristics): ...` and
+always emits the `confidence=strong|weak` option, so raw firmware is shown as
+a possible architecture instead of plain `Unknown`. Weak matching is
+deliberately loose; random bytes, zero/0xFF fill, text and resource containers
+(`NERES*`, `NEZK`) are still rejected. The strong tier additionally requires
+all present Cortex-M vectors to be valid, Thumb reset/NMI/HardFault, etc.
 
 ## Examples
 
@@ -66,5 +79,6 @@ parsed by this plugin.
 `NyaFsTests/CpuFirmwareTests.cs`: synthetic STM32 vector table + options/tree,
 RAM-resident table and malformed tables (SP alignment, even reset, NMI,
 out-of-range vectors), RISC-V reset jump / direct stack setup and corrupted
-code, ARM32/ARM64/MIPS/PowerPC/AVR signatures, plain-data negatives, and the
-real Amazfit Bip sample when present in the corpus.
+code, ARM32/ARM64/MIPS/PowerPC/AVR signatures, weak candidates for each
+architecture, plain-data negatives, and the real Amazfit Bip sample when
+present in the corpus.

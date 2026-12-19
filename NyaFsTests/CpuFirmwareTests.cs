@@ -95,6 +95,7 @@ namespace NyaFsTests
 
             var Firmware = CpuFirmwareImage.TryParse(Image);
             Assert.NotNull(Firmware);
+            Assert.Equal("strong", Firmware.Confidence);
             Assert.Equal("arm-cortex-m", Firmware.Architecture);
             Assert.Equal("stm32-compatible", Firmware.FamilyTag);
             Assert.Equal("little", Firmware.Endianness);
@@ -110,6 +111,7 @@ namespace NyaFsTests
             Assert.Empty(Plugin.GetImages(new ImageData(Image)));
 
             var Opt = Options(Plugin, Image);
+            Assert.Equal("strong", Opt["confidence"]);
             Assert.Equal("arm-cortex-m", Opt["arch"]);
             Assert.Equal("stm32-compatible", Opt["family"]);
             Assert.Equal("0x8000000", Opt["load"]);
@@ -147,30 +149,40 @@ namespace NyaFsTests
             Assert.Equal(0x20009800ul, Firmware.StackPointer);
             Assert.Equal(6, Firmware.Vectors);
 
-            // Misaligned SP
+            // Misaligned SP: not even a weak candidate.
             var Bad = (byte[])Image.Clone();
             WriteLe32(Bad, 0, 0x20009802);
             Assert.Null(CpuFirmwareImage.TryParse(Bad));
 
-            // Reset vector without Thumb bit
+            // Reset vector without Thumb bit: weak candidate.
             Bad = (byte[])Image.Clone();
             WriteLe32(Bad, 4, 0x200004A4);
-            Assert.Null(CpuFirmwareImage.TryParse(Bad));
+            var WeakReset = CpuFirmwareImage.TryParse(Bad);
+            Assert.NotNull(WeakReset);
+            Assert.Equal("weak", WeakReset.Confidence);
+            Assert.False(WeakReset.Thumb);
 
-            // Reset target outside the image
+            // Reset target outside the image: still a weak candidate.
             Bad = (byte[])Image.Clone();
             WriteLe32(Bad, 4, 0x200104A5);
-            Assert.Null(CpuFirmwareImage.TryParse(Bad));
+            var WeakTarget = CpuFirmwareImage.TryParse(Bad);
+            Assert.NotNull(WeakTarget);
+            Assert.Equal("weak", WeakTarget.Confidence);
+            Assert.Equal(0x104A4, WeakTarget.EntryOffset);
 
-            // Missing mandatory NMI vector
+            // Missing mandatory NMI vector: weak candidate.
             Bad = (byte[])Image.Clone();
             WriteLe32(Bad, 8, 0);
-            Assert.Null(CpuFirmwareImage.TryParse(Bad));
+            var WeakNmi = CpuFirmwareImage.TryParse(Bad);
+            Assert.NotNull(WeakNmi);
+            Assert.Equal("weak", WeakNmi.Confidence);
 
-            // Present vector pointing outside the image
+            // Present vector pointing outside the image: weak candidate.
             Bad = (byte[])Image.Clone();
             WriteLe32(Bad, 0x2C, 0x200704DD);
-            Assert.Null(CpuFirmwareImage.TryParse(Bad));
+            var WeakVector = CpuFirmwareImage.TryParse(Bad);
+            Assert.NotNull(WeakVector);
+            Assert.Equal("weak", WeakVector.Confidence);
         }
 
         [Fact]
@@ -304,6 +316,79 @@ namespace NyaFsTests
 
             var Plugin = new NyaFsCpuFirmwarePlugin();
             Assert.False(Plugin.DetectImage(new ImageData(new byte[0x200])));
+        }
+
+        [Fact]
+        public void Weak_Candidates_Are_Reported_With_Low_Confidence()
+        {
+            var Plugin = new NyaFsCpuFirmwarePlugin();
+
+            // Cortex-M: valid SP + reset target, but mandatory NMI vector is missing.
+            var CortexM = new byte[0x400];
+            WriteLe32(CortexM, 0, 0x20001000);
+            WriteLe32(CortexM, 4, 0x08000101);
+            WriteLe32(CortexM, 0x2C, 0x08000131);
+            CortexM[0x100] = 0x70;
+            CortexM[0x101] = 0x47;
+            var WeakCortexM = CpuFirmwareImage.TryParse(CortexM);
+            Assert.NotNull(WeakCortexM);
+            Assert.Equal("weak", WeakCortexM.Confidence);
+            Assert.Equal("arm-cortex-m", WeakCortexM.Architecture);
+            Assert.Equal("stm32-compatible", WeakCortexM.FamilyTag);
+            Assert.Equal(0x08000101ul, WeakCortexM.EntryPoint);
+
+            var WeakOpt = Options(Plugin, CortexM);
+            Assert.Equal("weak", WeakOpt["confidence"]);
+            Assert.Equal("arm-cortex-m", WeakOpt["arch"]);
+            var WeakNode = Inspect("candidate.bin", CortexM, Plugin);
+            Assert.Equal("cpu-firmware", WeakNode.Format);
+            Assert.Contains("Candidate", WeakNode.Description);
+
+            // RISC-V: JAL x0 to a target whose code is not a valid startup block.
+            var RiscV = new byte[0x100];
+            WriteLe32(RiscV, 0, 0x0400006Fu);
+            WriteLe16(RiscV, 0x40, 0x0001);
+            var WeakRiscV = CpuFirmwareImage.TryParse(RiscV);
+            Assert.NotNull(WeakRiscV);
+            Assert.Equal("weak", WeakRiscV.Confidence);
+            Assert.Equal("riscv", WeakRiscV.Architecture);
+            Assert.Equal(0x40, WeakRiscV.EntryOffset);
+
+            // AArch64: reset branch to plausible code without a recognized prologue.
+            var Arm64 = new byte[0x100];
+            WriteLe32(Arm64, 0, 0x14000010u);
+            WriteLe32(Arm64, 0x40, 0x12345678u);
+            var WeakArm64 = CpuFirmwareImage.TryParse(Arm64);
+            Assert.NotNull(WeakArm64);
+            Assert.Equal("weak", WeakArm64.Confidence);
+            Assert.Equal("arm64", WeakArm64.Architecture);
+
+            // MIPS: only one SP setup instruction (strong requires two).
+            var Mips = new byte[0x100];
+            WriteBe32(Mips, 0, 0x3C1D2000u);
+            var WeakMips = CpuFirmwareImage.TryParse(Mips);
+            Assert.NotNull(WeakMips);
+            Assert.Equal("weak", WeakMips.Confidence);
+            Assert.Equal("mips", WeakMips.Architecture);
+
+            // PowerPC: reset branch to code without a recognized prologue.
+            var Ppc = new byte[0x100];
+            WriteBe32(Ppc, 0, 0x48000040u);
+            WriteBe32(Ppc, 0x40, 0x60000000u);
+            var WeakPpc = CpuFirmwareImage.TryParse(Ppc);
+            Assert.NotNull(WeakPpc);
+            Assert.Equal("weak", WeakPpc.Confidence);
+            Assert.Equal("powerpc", WeakPpc.Architecture);
+
+            // AVR: JMP vector pointing outside the supplied file.
+            var Avr = new byte[0x100];
+            WriteLe16(Avr, 0, 0x940C);
+            WriteLe16(Avr, 2, 0x2000);
+            var WeakAvr = CpuFirmwareImage.TryParse(Avr);
+            Assert.NotNull(WeakAvr);
+            Assert.Equal("weak", WeakAvr.Confidence);
+            Assert.Equal("avr", WeakAvr.Architecture);
+            Assert.Equal(0x4000, WeakAvr.EntryOffset);
         }
 
         [Fact]

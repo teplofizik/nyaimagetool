@@ -23,8 +23,8 @@ namespace NyaFsMcuImage
         public override DetectionCapabilities DetectCapabilities =>
             DetectionCapabilities.Magic | DetectionCapabilities.ExplicitFormat;
 
-        // Low priority: real containers/magic formats are always tried first.
-        public override int Priority => 5;
+        // Low priority: weak heuristics must never shadow real containers/magic formats.
+        public override int Priority => -10;
 
         public override bool SupportWrite => false;
 
@@ -79,6 +79,7 @@ namespace NyaFsMcuImage
             if (Firmware == null)
                 yield break;
 
+            yield return new KeyValuePair<string, string>("confidence", Firmware.Confidence);
             yield return new KeyValuePair<string, string>("arch", Firmware.Architecture);
             yield return new KeyValuePair<string, string>("family", Firmware.FamilyTag);
             yield return new KeyValuePair<string, string>("endian", Firmware.Endianness);
@@ -111,6 +112,8 @@ namespace NyaFsMcuImage
                 return null;
 
             var Sb = new StringBuilder();
+            if (Firmware.IsWeak)
+                Sb.Append("Candidate (weak heuristics): ");
             Sb.Append(Firmware.Cpu);
             if (!String.IsNullOrEmpty(Firmware.Family))
                 Sb.Append(" (").Append(Firmware.Family).Append(')');

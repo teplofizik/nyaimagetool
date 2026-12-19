@@ -21,6 +21,10 @@ namespace NyaFsMcuImage
         public string Endianness { get; private set; }
         public string Evidence { get; private set; }
 
+        /// <summary>"strong" for a validated vector table/stub, "weak" for a candidate guess.</summary>
+        public string Confidence { get; private set; }
+        public bool IsWeak => Confidence == "weak";
+
         /// <summary>Suggested load address, or -1 when it cannot be inferred.</summary>
         public long LoadAddress { get; private set; } = -1;
 
@@ -36,7 +40,7 @@ namespace NyaFsMcuImage
         public int Vectors { get; private set; }
 
         private CpuFirmwareImage(string Architecture, string Cpu, string Family, string FamilyTag,
-            string Endianness, string Evidence)
+            string Endianness, string Evidence, string Confidence = "strong")
         {
             this.Architecture = Architecture;
             this.Cpu = Cpu;
@@ -44,6 +48,7 @@ namespace NyaFsMcuImage
             this.FamilyTag = FamilyTag;
             this.Endianness = Endianness;
             this.Evidence = Evidence;
+            this.Confidence = Confidence;
         }
 
         public static bool Detect(byte[] Data) => TryParse(Data) != null;
@@ -64,13 +69,62 @@ namespace NyaFsMcuImage
                     ?? TryRiscV(Image)
                     ?? TryMips(Image)
                     ?? TryPowerPc(Image)
-                    ?? TryAvr(Image);
+                    ?? TryAvr(Image)
+                    ?? TryArmCortexMWeak(Image)
+                    ?? TryArm32Weak(Image)
+                    ?? TryArm64Weak(Image)
+                    ?? TryRiscVWeak(Image)
+                    ?? TryMipsWeak(Image)
+                    ?? TryPowerPcWeak(Image)
+                    ?? TryAvrWeak(Image);
             }
             catch
             {
                 return null;
             }
         }
+
+        private static bool ClassifyCortexMBase(uint Reset, out uint Base, out string Family, out string FamilyTag)
+        {
+            if (Reset >= 0x08000000u && Reset < 0x09000000u)
+            {
+                Base = 0x08000000u;
+                Family = "STM32-compatible flash @0x08000000 (GD32/AT32/APM32/CH32F)";
+                FamilyTag = "stm32-compatible";
+                return true;
+            }
+            if (Reset >= 0x10000000u && Reset < 0x14000000u)
+            {
+                Base = 0x10000000u;
+                Family = "RP2040/XIP flash @0x10000000";
+                FamilyTag = "rp2040";
+                return true;
+            }
+            if (Reset >= 0x20000000u && Reset < 0x40000000u)
+            {
+                Base = 0x20000000u;
+                Family = "RAM-resident Cortex-M @0x20000000";
+                FamilyTag = "ram-resident";
+                return true;
+            }
+            if (Reset < 0x00400000u)
+            {
+                Base = 0;
+                Family = "Cortex-M flash @0x00000000 (Nordic/LPC/SAM/TI-compatible)";
+                FamilyTag = "flash-zero";
+                return true;
+            }
+
+            Base = 0;
+            Family = null;
+            FamilyTag = null;
+            return false;
+        }
+
+        private static bool IsCortexMSp(uint Sp) =>
+            ((Sp & 3) == 0) &&
+            ((Sp >= 0x20000000u && Sp <= 0x3FFFFFFCu) ||
+             (Sp >= 0x10000000u && Sp <= 0x100FFFFCu));
 
         private static CpuFirmwareImage TryArmCortexM(ImageData Image)
         {
@@ -80,45 +134,13 @@ namespace NyaFsMcuImage
 
             uint Sp = Image.ReadUInt32(0);
             uint Reset = Image.ReadUInt32(4);
-            if ((Sp & 3) != 0)
-                return null;
-
-            bool SpOk = (Sp >= 0x20000000u && Sp <= 0x3FFFFFFCu) ||
-                        (Sp >= 0x10000000u && Sp <= 0x100FFFFCu);
-            if (!SpOk)
+            if (!IsCortexMSp(Sp))
                 return null;
 
             if ((Reset & 1) == 0)
                 return null;
 
-            uint Base;
-            string Family;
-            string FamilyTag;
-            if (Reset >= 0x08000000u && Reset < 0x09000000u)
-            {
-                Base = 0x08000000u;
-                Family = "STM32-compatible flash @0x08000000 (GD32/AT32/APM32/CH32F)";
-                FamilyTag = "stm32-compatible";
-            }
-            else if (Reset >= 0x10000000u && Reset < 0x14000000u)
-            {
-                Base = 0x10000000u;
-                Family = "RP2040/XIP flash @0x10000000";
-                FamilyTag = "rp2040";
-            }
-            else if (Reset >= 0x20000000u && Reset < 0x40000000u)
-            {
-                Base = 0x20000000u;
-                Family = "RAM-resident Cortex-M @0x20000000";
-                FamilyTag = "ram-resident";
-            }
-            else if (Reset < 0x00400000u)
-            {
-                Base = 0;
-                Family = "Cortex-M flash @0x00000000 (Nordic/LPC/SAM/TI-compatible)";
-                FamilyTag = "flash-zero";
-            }
-            else
+            if (!ClassifyCortexMBase(Reset, out uint Base, out string Family, out string FamilyTag))
                 return null;
 
             long EntryOffset = (long)(Reset & ~1u) - Base;
@@ -663,6 +685,304 @@ namespace NyaFsMcuImage
 
             return new CpuFirmwareImage("avr", "AVR 8-bit", "AVR (ATmega/ATtiny)", "avr",
                 "little", "AVR reset JMP vector at offset 0")
+            {
+                LoadAddress = 0,
+                EntryOffset = Target,
+                EntryPoint = (ulong)Target
+            };
+        }
+
+        private static CpuFirmwareImage TryArmCortexMWeak(ImageData Image)
+        {
+            long Len = Image.Length;
+            if (Len < 0x20)
+                return null;
+
+            uint Sp = Image.ReadUInt32(0);
+            uint Reset = Image.ReadUInt32(4);
+            if (!IsCortexMSp(Sp))
+                return null;
+
+            if (!ClassifyCortexMBase(Reset, out uint Base, out string Family, out string FamilyTag))
+                return null;
+
+            if (Reset < 0x20)
+                return null;
+
+            long EntryOffset = (long)(Reset & ~1u) - Base;
+            bool EntryInFile = EntryOffset >= 0x20 && EntryOffset + 2 <= Len;
+
+            int ValidVectors = 0;
+            int Words = (int)Math.Min(16, Len / 4);
+            for (int I = 1; I < Words; I++)
+            {
+                if (I == 7 || I == 8 || I == 9 || I == 10 || I == 12 || I == 13)
+                    continue;
+
+                uint Vector = Image.ReadUInt32(I * 4);
+                if (Vector == 0 || (Vector & 1) == 0)
+                    continue;
+
+                uint Target = Vector & ~1u;
+                if (Target < Base)
+                    continue;
+
+                long Offset = (long)Target - Base;
+                if (Offset >= 0 && Offset + 2 <= Len)
+                    ValidVectors++;
+            }
+
+            if (!EntryInFile && ValidVectors == 0)
+                return null;
+
+            return new CpuFirmwareImage("arm-cortex-m", "ARM Cortex-M (Thumb)", Family, FamilyTag,
+                "little", "weak ARM Cortex-M candidate (SP + reset address range)", "weak")
+            {
+                LoadAddress = Base,
+                EntryOffset = EntryOffset,
+                EntryPoint = Reset,
+                HasStackPointer = true,
+                StackPointer = Sp,
+                Thumb = (Reset & 1) != 0,
+                Vectors = ValidVectors
+            };
+        }
+
+        private static CpuFirmwareImage TryArm32Weak(ImageData Image)
+        {
+            long Len = Image.Length;
+            if (Len < 0x20)
+                return null;
+
+            foreach (var BigEndian in new[] { false, true })
+            {
+                uint W = Read32(Image, 0, BigEndian);
+                if ((W >> 24) != 0xEAu)
+                    continue;
+
+                int Imm = (int)(W & 0xFFFFFFu);
+                if ((Imm & 0x800000) != 0)
+                    Imm |= unchecked((int)0xFF000000);
+
+                long Target = (long)Imm * 4 + 8;
+                if (Target < 0x10 || Target + 4 > Len || (Target & 3) != 0)
+                    continue;
+
+                uint Code = Read32(Image, Target, BigEndian);
+                if (Code == 0 || Code == 0xFFFFFFFFu)
+                    continue;
+
+                return new CpuFirmwareImage("arm32", "ARM32 (A/R profile)", "Classic ARM exception vectors",
+                    "arm-classic", BigEndian ? "big" : "little",
+                    "weak ARM32 candidate (reset B to plausible code)", "weak")
+                {
+                    EntryOffset = Target
+                };
+            }
+
+            return null;
+        }
+
+        private static CpuFirmwareImage TryArm64Weak(ImageData Image)
+        {
+            long Len = Image.Length;
+            if (Len < 0x20)
+                return null;
+
+            uint W0 = Image.ReadUInt32(0);
+            if ((W0 & 0xFC000000u) != 0x14000000u)
+                return null;
+
+            int Imm = (int)(W0 & 0x03FFFFFFu);
+            if ((Imm & 0x02000000) != 0)
+                Imm |= unchecked((int)0xFC000000);
+
+            long Target = (long)Imm * 4;
+            if (Target < 0x10 || Target + 4 > Len || (Target & 3) != 0)
+                return null;
+
+            uint Code = Image.ReadUInt32(Target);
+            if (Code == 0 || Code == 0xFFFFFFFFu)
+                return null;
+
+            return new CpuFirmwareImage("arm64", "ARM64 (AArch64)", "AArch64 raw firmware",
+                "aarch64", "little", "weak AArch64 candidate (reset branch to plausible code)", "weak")
+            {
+                EntryOffset = Target
+            };
+        }
+
+        private static CpuFirmwareImage TryRiscVWeak(ImageData Image)
+        {
+            long Len = Image.Length;
+            if (Len < 0x20)
+                return null;
+
+            foreach (var BigEndian in new[] { false, true })
+            {
+                string Endian = BigEndian ? "big" : "little";
+                uint W0 = Read32(Image, 0, BigEndian);
+
+                if ((W0 & 0x7Fu) == 0x6Fu)
+                {
+                    uint Rd = (W0 >> 7) & 0x1Fu;
+                    if (Rd == 0 || Rd == 1)
+                    {
+                        int Imm = DecodeRiscVJImm(W0);
+                        if (Imm >= 4 && (Imm & 1) == 0 && Imm + 2 <= Len)
+                        {
+                            uint H = BigEndian ? Image.ReadUInt16BE(Imm) : Image.ReadUInt16(Imm);
+                            if ((H & 3u) != 0 && H != 0xFFFFu)
+                            {
+                                return new CpuFirmwareImage("riscv", "RISC-V", "RISC-V bare-metal",
+                                    "riscv-baremetal", Endian, "weak RISC-V candidate (JAL reset jump)", "weak")
+                                {
+                                    EntryOffset = Imm
+                                };
+                            }
+                        }
+                    }
+                }
+
+                if ((W0 & 0xFFFu) == 0x137u || (W0 & 0xFFFu) == 0x117u)
+                {
+                    uint H1 = BigEndian ? Image.ReadUInt16BE(4) : Image.ReadUInt16(4);
+                    if ((H1 & 3u) != 0 && H1 != 0xFFFFu)
+                    {
+                        var Result = new CpuFirmwareImage("riscv", "RISC-V", "RISC-V bare-metal",
+                            "riscv-baremetal", Endian, "weak RISC-V candidate (SP setup at offset 0)", "weak")
+                        {
+                            EntryOffset = 0
+                        };
+                        if (TryDecodeRiscVStack(Image, 0, BigEndian, out uint Sp))
+                        {
+                            Result.HasStackPointer = true;
+                            Result.StackPointer = Sp;
+                        }
+                        return Result;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static bool TryMipsEntryTarget(uint W0, long Len, out long Target)
+        {
+            Target = 0;
+            if ((W0 >> 26) == 2u || (W0 >> 26) == 3u)
+            {
+                Target = (long)((W0 & 0x03FFFFFFu) << 2);
+                return Target >= 0x10 && Target + 4 <= Len && (Target & 3) == 0;
+            }
+            if ((W0 & 0xFFFF0000u) == 0x10000000u)
+            {
+                int Off = (short)(W0 & 0xFFFFu);
+                Target = 4 + (long)Off * 4;
+                return Target >= 0x10 && Target + 4 <= Len && (Target & 3) == 0;
+            }
+            return false;
+        }
+
+        private static CpuFirmwareImage TryMipsWeak(ImageData Image)
+        {
+            long Len = Image.Length;
+            if (Len < 0x20)
+                return null;
+
+            foreach (var BigEndian in new[] { true, false })
+            {
+                long Start;
+                uint W0 = Read32(Image, 0, BigEndian);
+                if (IsMipsSpSetup(W0))
+                    Start = 0;
+                else if (!TryMipsEntryTarget(W0, Len, out Start))
+                    continue;
+
+                bool AnySp = false;
+                int Words = (int)Math.Min(8, (Len - Start) / 4);
+                for (int I = 0; I < Words; I++)
+                {
+                    if (IsMipsSpSetup(Read32(Image, Start + I * 4, BigEndian)))
+                    {
+                        AnySp = true;
+                        break;
+                    }
+                }
+                if (!AnySp)
+                    continue;
+
+                var Result = new CpuFirmwareImage("mips",
+                    BigEndian ? "MIPS (big-endian)" : "MIPS (little-endian)",
+                    "MIPS bare-metal", "mips-baremetal", BigEndian ? "big" : "little",
+                    "weak MIPS candidate (single SP setup or reset stub)", "weak")
+                {
+                    EntryOffset = Start
+                };
+
+                if (Start == 0 && TryDecodeMipsStack(Image, BigEndian, out uint Sp))
+                {
+                    Result.HasStackPointer = true;
+                    Result.StackPointer = Sp;
+                }
+                return Result;
+            }
+
+            return null;
+        }
+
+        private static CpuFirmwareImage TryPowerPcWeak(ImageData Image)
+        {
+            long Len = Image.Length;
+            if (Len < 0x20)
+                return null;
+
+            foreach (var BigEndian in new[] { true, false })
+            {
+                uint W0 = Read32(Image, 0, BigEndian);
+                if ((W0 >> 26) != 18u || (W0 & 2u) != 0)
+                    continue;
+
+                int Li = (int)(W0 & 0x03FFFFFCu);
+                if ((Li & 0x02000000) != 0)
+                    Li |= unchecked((int)0xFC000000);
+
+                long Target = Li;
+                if (Target < 0x10 || Target + 4 > Len || (Target & 3) != 0)
+                    continue;
+
+                uint Code = Read32(Image, Target, BigEndian);
+                if (Code == 0 || Code == 0xFFFFFFFFu)
+                    continue;
+
+                return new CpuFirmwareImage("powerpc",
+                    BigEndian ? "PowerPC (big-endian)" : "PowerPC (little-endian)",
+                    "PowerPC bare-metal", "powerpc-baremetal", BigEndian ? "big" : "little",
+                    "weak PowerPC candidate (reset branch to plausible code)", "weak")
+                {
+                    EntryOffset = Target
+                };
+            }
+
+            return null;
+        }
+
+        private static CpuFirmwareImage TryAvrWeak(ImageData Image)
+        {
+            long Len = Image.Length;
+            if (Len < 0x10)
+                return null;
+
+            uint W0 = Image.ReadUInt16(0);
+            if ((W0 & 0xFE0Eu) != 0x940Cu)
+                return null;
+
+            uint W1 = Image.ReadUInt16(2);
+            uint WordAddress = ((W0 & 0x1F0u) << 13) | ((W0 & 1u) << 16) | W1;
+            long Target = (long)WordAddress * 2;
+
+            return new CpuFirmwareImage("avr", "AVR 8-bit", "AVR (ATmega/ATtiny)", "avr",
+                "little", "weak AVR candidate (reset JMP vector)", "weak")
             {
                 LoadAddress = 0,
                 EntryOffset = Target,

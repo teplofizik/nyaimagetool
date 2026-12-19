@@ -24,11 +24,14 @@ Read-only readers for MCU firmware containers:
   exception vector tables (`stm32-compatible`, `rp2040`, RAM-resident,
   flash-at-zero), classic ARM32 vectors, AArch64 entry branch + prologue,
   RISC-V reset jumps / SP setup, MIPS SP setup (LE/BE), PowerPC reset branch +
-  prologue (LE/BE) and AVR JMP vectors. Reports `arch`, `family`, `endian`,
-  `load`, `entry`/`entry-offset`, `stack`, `thumb`, `vectors` in `inspect`.
-  Detection-only (no children); low priority so real containers win. Validated
-  on Amazfit Bip `.fw` (RAM-resident Cortex-M) and Allwinner B5300 RISC-V
-  bootstrap; see `docs/cpu-firmware.md`. Tests: `CpuFirmwareTests`.
+  prologue (LE/BE) and AVR JMP vectors. Reports `confidence` (`strong` or
+  `weak`), `arch`, `family`, `endian`, `load`, `entry`/`entry-offset`, `stack`,
+  `thumb`, `vectors` in `inspect`. Weak matches are prefixed
+  `Candidate (weak heuristics)` and show partial signatures as a possible
+  architecture instead of `Unknown`. Detection-only (no children); Priority -10
+  so real containers always win. Validated on Amazfit Bip `.fw` (strong,
+  RAM-resident Cortex-M) and Allwinner B5300 RISC-V bootstrap; see
+  `docs/cpu-firmware.md`. Tests: `CpuFirmwareTests`.
 
 `tohex` is a command plugin for producing Intel HEX from any raw image
 (handy after `store ... ramfs mpfs2|smartfs`).
