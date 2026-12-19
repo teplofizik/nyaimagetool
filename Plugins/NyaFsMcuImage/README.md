@@ -19,9 +19,17 @@ Read-only readers for MCU firmware containers:
   the 4 KiB-aligned nested app as `image@0x10000`. Options: entry, chip-id,
   SPI fields, SHA-256, segment table. Validated on InkTavla ESP32-S3 e-ink
   calendar firmware (v1.2.0) and its merged `firmware-full.bin`.
+- `image.dfu` (aliases `dfu-suffix`/`lpc-dfu`/`lpcdfu`) — DFU firmware
+  container: standard 16-byte DFU 1.1 suffix (`UFD`, VID/PID/bcdDevice/bcdDFU,
+  CRC32 without final XOR) and/or 16-byte LPC43xx DFU prefix (`1A 3F` or
+  `DA FF` + block count, block count = payload/512+1). Strips the wrapper and
+  exposes the payload as lazy child `firmware.bin`, so HackRF `.dfu` (raw
+  Cortex-M), Airspy `.bin.hdr`, PlutoSDR `.dfu` (FIT image) and U-Boot env
+  `.dfu` are detected recursively. Options: layout, payload offset/size, VID,
+  PID, bcd-device, bcd-dfu, CRC, LPC blocks. See `docs/sdr.md`.
 - `image.cpu-firmware` (aliases `cpu`/`cpu-firmware`/`baremetal`/`firmware-arch`)
   — heuristic detector for headerless CPU firmware. Recognizes ARM Cortex-M
-  exception vector tables (`stm32-compatible`, `rp2040`, RAM-resident,
+  exception vector tables (`stm32-compatible`, `xip-flash`, RAM-resident,
   flash-at-zero), classic ARM32 vectors, AArch64 entry branch + prologue,
   RISC-V reset jumps / SP setup, MIPS SP setup (LE/BE), PowerPC reset branch +
   prologue (LE/BE) and AVR JMP vectors. Reports `confidence` (`strong` or

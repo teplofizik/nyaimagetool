@@ -6,6 +6,19 @@ search.
 
 ## Verified samples
 
+### SDR devices (PlutoSDR, HackRF, Airspy)
+
+- Public releases (2026-12-19):
+  - `analogdevicesinc/plutosdr-fw` `v0.40`: `pluto.frm`, `pluto.dfu`,
+    `boot.frm`, `boot.dfu`, `uboot-env.dfu` (FIT/Zynq/U-Boot env; DFU suffix
+    now stripped by `image.dfu`).
+  - `greatscottgadgets/hackrf` `v2026.01.3`: `hackrf_one_usb.bin`/`.dfu`
+    (LPC DFU prefix + DFU suffix + raw Cortex-M), Pro/Jawbreaker/rad1o too.
+  - `airspy/airspyone_firmware` `v1.0.0-rc10`: `airspy_rom_to_ram.bin`,
+    `iram_dfu_util_spiflash.bin.hdr` (LPC DFU prefix + raw Cortex-M).
+- Corpus `private/vendor-raw/sdr-*`; plugin `image.dfu` in
+  `Plugins/NyaFsMcuImage`; docs `docs/sdr.md`; tests `DfuTests`.
+
 ### Micca digital photo frames (Actions)
 
 - Micca support downloads (`miccatron.com`, 2026-12-19):

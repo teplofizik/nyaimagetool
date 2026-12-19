@@ -96,8 +96,8 @@ namespace NyaFsMcuImage
             if (Reset >= 0x10000000u && Reset < 0x14000000u)
             {
                 Base = 0x10000000u;
-                Family = "RP2040/XIP flash @0x10000000";
-                FamilyTag = "rp2040";
+                Family = "XIP flash @0x10000000 (RP2040 / LPC43xx SPIFI)";
+                FamilyTag = "xip-flash";
                 return true;
             }
             if (Reset >= 0x20000000u && Reset < 0x40000000u)

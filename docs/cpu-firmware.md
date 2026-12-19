@@ -33,7 +33,8 @@ Cortex-M family classification by reset-vector address range:
 
 - `0x08000000..0x08FFFFFF` → `family=stm32-compatible` (STMs and register-level
   clones: GD32/AT32/APM32/CH32F);
-- `0x10000000..0x13FFFFFF` → `family=rp2040` (RP2040 XIP flash);
+- `0x10000000..0x13FFFFFF` → `family=xip-flash` (XIP flash @0x10000000:
+  RP2040 / LPC43xx SPIFI);
 - `0x20000000..0x3FFFFFFF` → `family=ram-resident` (execution from RAM, e.g.
   Amazfit Bip `.fw`);
 - `0x00000000..0x003FFFFF` → `family=flash-zero` (Nordic/LPC/SAM/TI-style
