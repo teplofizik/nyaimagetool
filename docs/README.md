@@ -39,6 +39,7 @@ Formats:
 - [ebook-readers.md](ebook-readers.md) - Amazon Kindle update packages (`SP01`/`FB0x`/`FC0x`), Kobo/Tolino update ZIP, Onyx Boox `update.upx`, PocketBook and Nook notes
 - [goldshell.md](goldshell.md) - Goldshell miner `.cpb`/`.ius` firmware containers
 - [cpu-firmware.md](cpu-firmware.md) - Raw (headerless) ARM/RISC-V/MIPS/PowerPC/AVR firmware detection
+- [actions-firmware.md](actions-firmware.md) - Actions EZTool / LFI / FWU firmware for digital photo frames (Micca)
 - [wearables.md](wearables.md) - Garmin GCD smartwatch firmware and ESP32 calendar/IoT images
 - [imx8.md](imx8.md) - NXP i.MX8QM/QXP HAB boot containers (`image.imx8`) and i.MX8M `imx8mimage` IVT V3
 - [iso9660.md](iso9660.md), [udf.md](udf.md), [ubifs.md](ubifs.md),

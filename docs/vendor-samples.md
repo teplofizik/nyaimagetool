@@ -6,6 +6,22 @@ search.
 
 ## Verified samples
 
+### Micca digital photo frames (Actions)
+
+- Micca support downloads (`miccatron.com`, 2026-12-19):
+  - `micca-classic-series-digital-photo-frames-n7-n8-n10` page ->
+    `micca-n7-firmware-180731.zip` (`fwimage.upg`, Actions FWU `0x7e`,
+    6,413,824 bytes) and N8/N10 zips;
+  - `micca-neo-series...m123a-m-m153a-m` -> `micca-m123am-firmware-170906.zip`
+    (`fwimage.upg`, 6,999,552 bytes);
+  - `micca-15-inch-...-m1503zm` -> `micca-m1503zm-firmware-20151111-1.zip`
+    (`AMAMUPUP.bin`, ActionsFirmware EZTool v1.06, 3,076,096 bytes);
+  - `micca-m1003z` -> `micca-m1003znk-firmware-20150428-1.zip`
+    (`AMAMUPUP.bin`, 3,270,144 bytes).
+- Corpus samples: `private/vendor-raw/micca-m1503zm-AMAMUPUP.bin` and
+  `private/vendor-raw/micca-n7-fwimage.upg`. Plugin project
+  `Plugins/NyaFsActions`; docs `docs/actions-firmware.md`.
+
 ### Sercomm
 
 - `github.com/k-marios/Gr_ISP_Router_Firmware` — `Cosmote/Sercomm/` holds real
