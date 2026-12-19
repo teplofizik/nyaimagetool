@@ -47,10 +47,16 @@ higher-priority plugin can override `archive.zip` for a matching layout.
 | `zip` | `archive.zip` | `.zip` |
 | `tar` | `archive.tar` | `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tbz`, `.tar.xz`, `.txz`, `.tar.zst`, `.tzst`, `.tar.lzma`, `.tlz` |
 | `google-factory` | `archive.google-factory` | — |
+| `android-ota-zip` | `archive.android-ota` | `.zip` (detected by `*.new.dat(.br)` + `*.transfer.list` pair) |
 
 `google-factory` detects Google Nexus/Pixel factory bundles by their layout
 (`flash-all.*` and a nested `image-*.zip`) and exposes the nested ZIP entries as
 `image-....zip/boot.img`, etc. It is an external plugin in `NyaFsAndroid`.
+
+`android-ota-zip` detects Android OTA ZIPs containing `*.new.dat`/`*.new.dat.br`
+plus a matching `*.transfer.list` and adds a synthetic `<base>.img` entry
+reconstructed on demand (`archive load update.zip system.img`). It is also in
+`NyaFsAndroid`; incremental transfer lists are skipped.
 
 ## Specialized archives and priority
 

@@ -32,6 +32,23 @@ exact multiple of 2048 is followed by another full 2048 bytes of padding.
 - No permissions, uid/gid, timestamps or xattrs.
 - Little-endian, unlike Linux romfs (big-endian, `-rom1fs-`).
 
+## H22 layout (`layout=h22`)
+
+Used by Ambarella H22 (SJCAM SJ8 Pro, AKASO Brave 8, Firefly X): magic
+`0x66FC328A` is at +0 and `file_count` at +4; entries are 76 bytes
+(`name[64]`, `length`, `offset`, `crc32`), the header area is padded to 6144
+bytes and file payloads are padded to 2048 bytes; offsets are absolute from the
+ROMFS start and CRC32 is checked.
+
+## SJ10 layout (`layout=sj10`)
+
+Used by SJCAM SJ10 Pro (`SJ10PRO_RTL_FWUPDATE_*.bin`): same magic/count first
+words as H22, but entries are 268 bytes (`name[256]`, `length`, `offset`,
+`crc32`) and the header area is padded to `0x22000` (2048 × 68) bytes; files
+are padded to 2048 bytes. Auto-detected when the 64-byte-name layout does not
+validate. The plugin exposes `AmbaRomfsImage.Layout` = `legacy`, `h22` or
+`sj10`.
+
 ## In firmware
 
 - Z-CAM E1: `part2` / `part3` (`DSP uCode`, fonts/warp tables).

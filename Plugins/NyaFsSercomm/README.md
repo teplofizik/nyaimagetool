@@ -75,6 +75,21 @@ authoritative.
 The same repository also holds `Speedport_Plus_1` (`09022001.*.img`, 18 images)
 and `Speedport_Plus_2` (`*.pkgtb`, a different, RDK-based format).
 
+## Netgear/Sercomm `sErCoMm` header + ZIP
+
+Some Netgear models made by Sercomm (e.g. WNDR3700 v5) use the OpenWrt
+`firmware-utils/mksercommfw` layout: a 512-byte `sErCoMm` header (magic at 0
+and `0x3F`, hwID/hwVer/swVer, checksum byte at `0x1FF` so the whole image sums
+to 0 mod 256) followed by a ZIP archive. The ZIP usually contains a raw flash
+image with a 71-byte Sercomm footer; the plugin unzips it, locates the uImage
+and SquashFS and exposes `kernel`/`rootfs` (or `firmware`).
+
+- `image.sercomm-netgear` (aliases `sercomm-netgear`, `netgear-sercomm`,
+  `netgear-zip`, Priority 112), read-only.
+- Validated on the real OpenWrt 23.05.5 WNDR3700 v5 factory image
+  (`AYB`/`A001`, ZIP entry `WNDR3700v5.bin`, uImage @`0x50000`, SquashFS
+  @`0x300000`; synthetic header/ZIP/footer test also in `SercommNetgearTests`).
+
 ## Samples
 
-- Real images: https://github.com/k-marios/Gr_ISP_Router_Firmware - `Cosmote/Sercomm/Speedport_W_724V_Type_Ci/09071601.00.033A.img`; format reference: https://github.com/Psychotropos/sercomm_fwutils. Corpus sample: `private/vendor-raw/sercomm-w724v-typec.img`. Tests: `SercommTests`.
+- Real images: https://github.com/k-marios/Gr_ISP_Router_Firmware - `Cosmote/Sercomm/Speedport_W_724V_Type_Ci/09071601.00.033A.img`; format reference: https://github.com/Psychotropos/sercomm_fwutils. Corpus sample: `private/vendor-raw/sercomm-w724v-typec.img`. Tests: `SercommTests`, `SercommNetgearTests`.

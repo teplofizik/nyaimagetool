@@ -36,7 +36,7 @@ The files area contains records followed by their data:
 | `0x10` | 4 | data length |
 | `0x14` | 4 | data offset, relative to the files area |
 | `0x18` | 4 | uncompressed length |
-| `0x1C` | 4 | compression: 0 = LZMA, 2 = raw, 4 = lzma_2014 (unsupported) |
+| `0x1C` | 4 | compression: 0 = LZMA, 2 = raw, 4 = lzma_2014 (compatibility decode, see below) |
 
 ## Version 3
 
@@ -74,6 +74,11 @@ separately).
 
 - Zero-length files are valid (inode length 0).
 - Version 2 has no paths: names are synthesized from the path MD5.
-- `lzma_2014` compression is rejected (not supported by the reference parser
-  either).
+- `lzma_2014` (compression value 4) is a compression type in v2, **not** a
+  MiniFS format version; MiniFS format versions 1/2/3 are the only known
+  layouts. No public image containing compression 4 has been located yet, and
+  the BANG reference parser also rejects it. NyaImageTool accepts a standard
+  LZMA-alone stream and falls back to raw LZMA1 (properties `0x5A`/`0x5D`,
+  8 MiB dictionary, output size from the v2 record); if neither decodes, the
+  image is rejected.
 - Read-only; no writer.

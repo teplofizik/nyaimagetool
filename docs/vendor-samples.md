@@ -6,6 +6,88 @@ search.
 
 ## Verified samples
 
+### Dashcams (Novatek NVTPACK)
+
+- Public downloads (2026-12-19):
+  - Viofo `A119V3` — `https://viofotech.com/download/firmware/A119V3/FWA119V3.bin`
+    (5,675,528 B; corpus `private/vendor-raw/dashcam-viofo-a119v3.bin`):
+    NVTPACK 4 partitions, BCL1/U-Boot children.
+  - Viofo `A329S` — `https://viofotech.com/download/firmware/A329S/FWA329S.bin`
+    (93,684,808 B, same NVTPACK layout; documented by
+    `ryjones/ViofoFirmwareThingy`).
+  - Viofo `A129` — `https://viofotech.com/download/firmware/A129/FWA129.bin`
+    (3,367,188 B; old BCL1 container).
+  - 70mai A810S — `350d/70Mai_A810S_Firmware` `FW98529A.zip`
+    (`FW98529A.bin`, 106,137,484 B; corpus
+    `private/vendor-raw/dashcam-70mai-a810s.bin`): NVTPACK 7 partitions, CKSM
+    rootfs/app payloads (UBI/BCL1).
+  - 70mai A800S — `350d/70Mai_A800S_Firmware` `FW_DR2800_2.2.31ww.zip`
+    (`FW_DR2800.bin`, 55,636,051 B; corpus
+    `private/vendor-raw/dashcam-70mai-a800s.bin`): MStar PackTime script +
+    10 partitions (CIS/IPL/uImage/initramfs/SquashFS/UBIFS); plugin
+    `image.packtime` in new project `Plugins/NyaFsMStar`; tests
+    `MStarPackTests`.
+- Plugin `image.nvtpack` in `Plugins/NyaFsNovatek`; docs `docs/dashcams.md`;
+  tests `NvtPackTests`.
+
+### SJCAM SJ8 Pro / SJ10 Pro (Ambarella H22)
+
+- Local archives `G:\TEMP\sjcam` (2025-07 releases):
+  - `SJ8Pro_V1.5.2APW_20250513-cfn.zip` → `SJ8_FWUPDATE.bin` (53,441,848 B;
+    corpus `private/vendor-raw/sjcam-sj8pro-cfn-1.5.2.bin`)
+  - `SJ8Pro_V1.5.2APW_20250513-RTW.zip` → `SJ8RTW_FWUPDATE.bin` (corpus
+    `sjcam-sj8pro-rtw-1.5.2.bin`)
+  - `SJ10Pro_DualScreen_RTL_V1_1_V1.1.8_20250703.zip` →
+    `SJ10PRO_RTL_FWUPDATE_V1_1.bin` (52,630,392 B; corpus
+    `sjcam-sj10pro-rtl-1.1.8.bin`)
+- All are Ambarella FwMod/AmbaSysFW images (magic `0x8732DFE6`, 5 sections):
+  ROMFS H22 (`layout=h22`) for SJ8 Pro and `layout=sj10` (256-byte names,
+  268-byte entries, header `0x22000`) for SJ10 Pro, plus SquashFS. Each zip
+  also has a 16-byte `.ch` MD5 sidecar.
+- Extended `fs.ambarella-romfs` with `sj10` auto-detection; plugin
+  `image.ambarella-fw` already parses all three. Tests `AmbaFirmwareTests`
+  (real SJCAM section + ROMFS CRC checks).
+
+### Ambarella H22 (AKASO Brave 8 / SJCAM SJ8 Pro)
+
+- Public repo `Fexiven/ambarella-firmware-tools` (GPLv3) ships
+  `AmbaSysFW_2.4.bin` (49,485,007 B) and `AmbaSysFW_3.1.bin` (49,622,031 B);
+  copied to corpus `private/vendor-raw/ambarella-akaso-brave8-2.4.bin` and
+  `ambarella-akaso-brave8-3.1.bin`. They are Ambarella FwMod/AmbaSysFW images
+  with 6 sections (ROMFS H22, SquashFS, DTB, raw ARM/DSP).
+- Plugin `image.ambarella-fw` in new project `Plugins/NyaFsAmbarella`;
+  `fs.ambarella-romfs` extended for the H22 ROMFS layout (magic-first, 76-byte
+  entries with CRC32). Docs `docs/ambarella.md`; tests `AmbaFirmwareTests`.
+
+### SDR devices (PlutoSDR, HackRF, Airspy)
+
+- Public releases (2026-12-19):
+  - `analogdevicesinc/plutosdr-fw` `v0.40`: `pluto.frm`, `pluto.dfu`,
+    `boot.frm`, `boot.dfu`, `uboot-env.dfu` (FIT/Zynq/U-Boot env; DFU suffix
+    now stripped by `image.dfu`).
+  - `greatscottgadgets/hackrf` `v2026.01.3`: `hackrf_one_usb.bin`/`.dfu`
+    (LPC DFU prefix + DFU suffix + raw Cortex-M), Pro/Jawbreaker/rad1o too.
+  - `airspy/airspyone_firmware` `v1.0.0-rc10`: `airspy_rom_to_ram.bin`,
+    `iram_dfu_util_spiflash.bin.hdr` (LPC DFU prefix + raw Cortex-M).
+- Corpus `private/vendor-raw/sdr-*`; plugin `image.dfu` in
+  `Plugins/NyaFsMcuImage`; docs `docs/sdr.md`; tests `DfuTests`.
+
+### Micca digital photo frames (Actions)
+
+- Micca support downloads (`miccatron.com`, 2026-12-19):
+  - `micca-classic-series-digital-photo-frames-n7-n8-n10` page ->
+    `micca-n7-firmware-180731.zip` (`fwimage.upg`, Actions FWU `0x7e`,
+    6,413,824 bytes) and N8/N10 zips;
+  - `micca-neo-series...m123a-m-m153a-m` -> `micca-m123am-firmware-170906.zip`
+    (`fwimage.upg`, 6,999,552 bytes);
+  - `micca-15-inch-...-m1503zm` -> `micca-m1503zm-firmware-20151111-1.zip`
+    (`AMAMUPUP.bin`, ActionsFirmware EZTool v1.06, 3,076,096 bytes);
+  - `micca-m1003z` -> `micca-m1003znk-firmware-20150428-1.zip`
+    (`AMAMUPUP.bin`, 3,270,144 bytes).
+- Corpus samples: `private/vendor-raw/micca-m1503zm-AMAMUPUP.bin` and
+  `private/vendor-raw/micca-n7-fwimage.upg`. Plugin project
+  `Plugins/NyaFsActions`; docs `docs/actions-firmware.md`.
+
 ### Sercomm
 
 - `github.com/k-marios/Gr_ISP_Router_Firmware` — `Cosmote/Sercomm/` holds real

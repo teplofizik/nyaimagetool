@@ -133,6 +133,41 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Parses_Synthetic_V2_Lzma2014_Alone()
+        {
+            var A = Encoding.ASCII.GetBytes("v2 lzma_2014 alone");
+            var Blob = NyaFs.ImageFormat.Compressors.Lzma.CompressWithHeader(A);
+
+            var Data = BuildV2(new[] { (Blob, A.Length, 4) });
+            var Image = MinifsImage.TryParse(Data);
+            Assert.NotNull(Image);
+            Assert.Equal(2, Image.Version);
+            Assert.Equal("v2 lzma_2014 alone", Encoding.ASCII.GetString(Image.Files[0].Data));
+        }
+
+        [Fact]
+        public void Parses_Synthetic_V2_Lzma2014_Raw()
+        {
+            var A = Encoding.ASCII.GetBytes("v2 lzma_2014 raw stream");
+            var WithHeader = NyaFs.ImageFormat.Compressors.Lzma.CompressWithHeader(A);
+            var Raw = new byte[WithHeader.Length - 13];
+            Buffer.BlockCopy(WithHeader, 13, Raw, 0, Raw.Length);
+
+            var Data = BuildV2(new[] { (Raw, A.Length, 4) });
+            var Image = MinifsImage.TryParse(Data);
+            Assert.NotNull(Image);
+            Assert.Equal("v2 lzma_2014 raw stream", Encoding.ASCII.GetString(Image.Files[0].Data));
+        }
+
+        [Fact]
+        public void Rejects_Invalid_V2_Lzma2014()
+        {
+            var Blob = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+            var Data = BuildV2(new[] { (Blob, 100, 4) });
+            Assert.Null(MinifsImage.TryParse(Data));
+        }
+
+        [Fact]
         public void Rejects_Random()
         {
             var Random = new byte[0x2000];

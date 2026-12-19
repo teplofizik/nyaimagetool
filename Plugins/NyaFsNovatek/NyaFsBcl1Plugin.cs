@@ -65,7 +65,15 @@ namespace NyaFsNovatek
             if (Firmware == null)
                 return Array.Empty<ContainedImage>();
 
-            var Content = Firmware.Decompress();
+            byte[] Content = null;
+            try
+            {
+                Content = Firmware.Decompress();
+            }
+            catch
+            {
+                Content = null;
+            }
             if (Content == null)
                 return Array.Empty<ContainedImage>();
 

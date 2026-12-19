@@ -74,6 +74,24 @@ namespace NyaFsDLink
                     continue;
 
                 Index++;
+                var RootOffset = FindSquashFs(Record.Image);
+                if (RootOffset > 0)
+                {
+                    var Kernel = new byte[RootOffset];
+                    var Root = new byte[Record.Image.Length - RootOffset];
+                    Buffer.BlockCopy(Record.Image, 0, Kernel, 0, Kernel.Length);
+                    Buffer.BlockCopy(Record.Image, RootOffset, Root, 0, Root.Length);
+                    Result.Add(new ContainedImage("kernel", ImageKind.Kernel, null,
+                        -1, Kernel.Length, Kernel,
+                        CompressionType.IH_COMP_NONE, null, "SEAMA kernel before rootfs", null,
+                        false, false));
+                    Result.Add(new ContainedImage("rootfs", ImageKind.Unknown, null,
+                        -1, Root.Length, Root,
+                        CompressionType.IH_COMP_NONE, null, "SEAMA rootfs", null,
+                        false, false));
+                    continue;
+                }
+
                 var Name = (Index == 1) ? "image" : "image" + Index;
                 var Description = String.IsNullOrEmpty(Record.Metadata)
                     ? "SEAMA image"
@@ -87,6 +105,51 @@ namespace NyaFsDLink
 
             return Result.ToArray();
         }
+
+        private static int FindSquashFs(byte[] Data)
+        {
+            for (var I = 4; I + 96 <= Data.Length; I++)
+            {
+                var Le = Data[I] == (byte)'h' && Data[I + 1] == (byte)'s' && Data[I + 2] == (byte)'q' && Data[I + 3] == (byte)'s';
+                var Be = Data[I] == (byte)'s' && Data[I + 1] == (byte)'q' && Data[I + 2] == (byte)'s' && Data[I + 3] == (byte)'h';
+                var BeLzma = Data[I] == (byte)'q' && Data[I + 1] == (byte)'s' && Data[I + 2] == (byte)'h' && Data[I + 3] == (byte)'s';
+                var LeLzma = Data[I] == (byte)'s' && Data[I + 1] == (byte)'h' && Data[I + 2] == (byte)'s' && Data[I + 3] == (byte)'q';
+                if (!Le && !Be && !BeLzma && !LeLzma)
+                    continue;
+                if (!LooksLikeSquashFs(Data, I, Be || BeLzma))
+                    continue;
+                return I;
+            }
+            return -1;
+        }
+
+        private static bool LooksLikeSquashFs(byte[] Data, int Offset, bool BigEndian)
+        {
+            if (Offset + 96 > Data.Length)
+                return false;
+            var Block = BigEndian ? ReadBe32(Data, Offset + 12) : ReadLe32(Data, Offset + 12);
+            var Major = BigEndian ? ReadBe16(Data, Offset + 28) : ReadLe16(Data, Offset + 28);
+            var Minor = BigEndian ? ReadBe16(Data, Offset + 30) : ReadLe16(Data, Offset + 30);
+            if (Major == 4)
+            {
+                if ((Block < 4096) || (Block > 1048576) || ((Block & (Block - 1)) != 0))
+                    return false;
+                return (Minor == 0);
+            }
+            if ((Major >= 1) && (Major <= 3) && (Minor == 0))
+            {
+                var Used = BigEndian ? ReadBe32(Data, Offset + 8) : ReadLe32(Data, Offset + 8);
+                return (Used >= 0x1000) && ((long)Offset + Used <= Data.Length);
+            }
+            return false;
+        }
+
+        private static ushort ReadBe16(byte[] Data, int Offset) => (ushort)((Data[Offset] << 8) | Data[Offset + 1]);
+        private static ushort ReadLe16(byte[] Data, int Offset) => (ushort)(Data[Offset] | (Data[Offset + 1] << 8));
+        private static uint ReadBe32(byte[] Data, int Offset) =>
+            ((uint)Data[Offset] << 24) | ((uint)Data[Offset + 1] << 16) | ((uint)Data[Offset + 2] << 8) | Data[Offset + 3];
+        private static uint ReadLe32(byte[] Data, int Offset) =>
+            (uint)(Data[Offset] | (Data[Offset + 1] << 8) | (Data[Offset + 2] << 16) | (Data[Offset + 3] << 24));
 
         public override IEnumerable<KeyValuePair<string, string>> ReadOptions(ImageData Image)
         {

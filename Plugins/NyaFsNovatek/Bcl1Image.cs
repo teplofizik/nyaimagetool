@@ -104,7 +104,7 @@ namespace NyaFsNovatek
                         for (var I = 0; (I < MatchLength) && (Dst < Output.Length); I++)
                         {
                             var Source = Dst - MatchDistance;
-                            Output[Dst++] = (Source >= 0) ? Output[Source] : (byte)0;
+                            Output[Dst++] = (Source >= 0 && Source < Dst) ? Output[Source] : (byte)0;
                         }
                     }
                     else

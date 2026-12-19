@@ -149,9 +149,17 @@ namespace NyaFsTpLinkMinifs
                 {
                     Content = Slice(Data, (int)Start, (int)DataLength);
                 }
+                else if (Compression == 4)
+                {
+                    // 4 = lzma_2014 (not a MiniFS format version). No public sample
+                    // has been located yet: accept a standard LZMA-alone stream and,
+                    // as a fallback, a raw LZMA1 stream using the v2 default
+                    // properties (lc=0/3, lp=0, pb=2) and the record's output size.
+                    if (!TryDecompressLzma2014(Data, (int)Start, (int)DataLength, UncompressedLength, out Content))
+                        return null;
+                }
                 else
                 {
-                    // 4 = lzma_2014 (unsupported), like the BANG parser.
                     return null;
                 }
 
@@ -366,6 +374,66 @@ namespace NyaFsTpLinkMinifs
             }
 
             return (Stack.Count == 0) ? "/" : "/" + String.Join("/", Stack);
+        }
+
+        private static bool TryDecompressLzma2014(byte[] Data, int Offset, int Length, uint UncompressedLength, out byte[] Content)
+        {
+            Content = null;
+
+            // Standard LZMA-alone stream (13-byte properties/size header), like v1/v3
+            // and v2 compression 0 streams. Validate the header first so a raw stream
+            // is not misread as an enormous declared output size.
+            if ((Length >= 13) && IsPlausibleLzmaAloneHeader(Data, Offset, UncompressedLength))
+            {
+                if (TryDecompress(Data, Offset, Length, out Content))
+                    return true;
+                Content = null;
+            }
+
+            if ((UncompressedLength == 0) || (UncompressedLength > 0x20000000u))
+                return false;
+
+            // Raw LZMA1 fallback: synthesize an LZMA-alone header with an 8 MiB
+            // dictionary and the known output length. MiniFS v2 "lzma" streams use
+            // 0x5A (lc=0, lp=0, pb=2); v3 streams use 0x5D (lc=3, lp=0, pb=2).
+            foreach (var Properties in new byte[] { 0x5A, 0x5D })
+            {
+                var Stream = new byte[13 + Length];
+                Stream[0] = Properties;
+                Stream[3] = 0x80; // dictionary size 0x00800000 (LE at offset 1)
+                var Size = (ulong)UncompressedLength;
+                for (var I = 0; I < 8; I++)
+                    Stream[5 + I] = (byte)(Size >> (8 * I));
+                Buffer.BlockCopy(Data, Offset, Stream, 13, Length);
+
+                if (TryDecompress(Stream, 0, Stream.Length, out Content))
+                    return true;
+                Content = null;
+            }
+
+            return false;
+        }
+
+        private static bool IsPlausibleLzmaAloneHeader(byte[] Data, int Offset, uint UncompressedLength)
+        {
+            if ((Offset < 0) || (Offset + 13 > Data.Length))
+                return false;
+
+            if (Data[Offset] > 224)
+                return false;
+
+            var Dictionary = (uint)(Data[Offset + 1] | (Data[Offset + 2] << 8) | (Data[Offset + 3] << 16) | (Data[Offset + 4] << 24));
+            if ((Dictionary < 4096) || (Dictionary > 0x40000000u))
+                return false;
+
+            var Size = ReadLe64(Data, Offset + 5);
+            if ((Size == 0xFFFF_FFFF_FFFF_FFFFUL) || (Size == 0))
+                return true;
+
+            if (Size > 0x20000000UL)
+                return false;
+
+            return (UncompressedLength == 0) || (Size == UncompressedLength) || (Size <= 0x20000000UL);
         }
 
         private static bool TryDecompress(byte[] Data, int Offset, int Length, out byte[] Content)

@@ -22,6 +22,8 @@ namespace NyaFsTpLinkFw
 
         private static readonly byte[] SquashFsMagic = { 0x68, 0x73, 0x71, 0x73 };   // "hsqs" (LE)
         private static readonly byte[] SquashFsMagicBe = { 0x73, 0x71, 0x73, 0x68 }; // "sqsh" (BE)
+        private static readonly byte[] SquashFs3LzmaMagic = { 0x71, 0x73, 0x68, 0x73 }; // "qshs" (BE LZMA)
+        private static readonly byte[] SquashFs3LzmaMagic2 = { 0x73, 0x68, 0x73, 0x71 }; // "shsq"
         private static readonly byte[] UbiMagic = System.Text.Encoding.ASCII.GetBytes("UBI#");
         private static readonly byte[] RomFsMagic = System.Text.Encoding.ASCII.GetBytes("-rom1fs-");
 
@@ -122,6 +124,39 @@ namespace NyaFsTpLinkFw
                 return null;
 
             var Parts = new System.Collections.Generic.List<Partition>();
+
+            // DD-WRT full-flash images wrap the firmware part in a second TP-Link v1
+            // header after the bootloader area (e.g. WR1043ND: header @0x0,
+            // bootloader @0x200, header @0x20200, kernel @0x20400, rootfs @0x120200).
+            // The outer header carries the bootloader length and total size; the inner
+            // header offsets are relative to the inner header start.
+            if ((BootLength > 0) && (KernelOffset < HeaderSize + BootLength) &&
+                TryFindV1SecondHeader(Data, HeaderSize + BootLength, out var SecondOffset, out var SecondHeader))
+            {
+                long BootOffset = HeaderSize;
+                long BootSize = Math.Min(BootLength, Data.Length - BootOffset);
+                var InnerKernelOffset = ReadBe32(SecondHeader, 0x80);
+                var InnerKernelLength = ReadBe32(SecondHeader, 0x84);
+                var InnerRootfsOffset = ReadBe32(SecondHeader, 0x88);
+                var InnerRootfsLength = ReadBe32(SecondHeader, 0x8C);
+                long Kernel = SecondOffset + (long)InnerKernelOffset;
+                long KernelSize = InnerKernelLength;
+                long Rootfs = SecondOffset + (long)InnerRootfsOffset;
+                long RootfsSize = InnerRootfsLength;
+                if ((BootSize > 0) &&
+                    ValidRange(Data, Kernel, KernelSize, SecondOffset + HeaderSize) &&
+                    ((RootfsSize == 0) || ValidRange(Data, Rootfs, RootfsSize, Kernel)))
+                {
+                    Parts.Add(new Partition("bootloader", BootOffset, BootSize, "bootloader", ImageKind.Unknown));
+                    Parts.Add(new Partition("kernel", Kernel, KernelSize, "kernel", ImageKind.Kernel));
+                    if (RootfsSize > 0)
+                    {
+                        ResolveRootfs(Data, Kernel + KernelSize, Rootfs, RootfsSize, out var InnerRootOffset, out var InnerRootSize);
+                        Parts.Add(new Partition("rootfs", InnerRootOffset, InnerRootSize, "filesystem", ImageKind.Unknown));
+                    }
+                    return new TpLinkFirmwareImage(Data, 1, Vendor, FwVersion, HwId, HwRev, Region, Md5, FwLength, Parts.ToArray());
+                }
+            }
 
             // The v1 header stores only the bootloader length; the bundled bootloader (if
             // any) sits between the header and the kernel.
@@ -275,6 +310,41 @@ namespace NyaFsTpLinkFw
             }
         }
 
+        private static bool TryFindV1SecondHeader(ImageData Data, long Start, out long Offset, out byte[] Header)
+        {
+            Offset = -1;
+            Header = null;
+            long Pos = (Start + HeaderSize - 1) & ~(long)(HeaderSize - 1);
+            long Limit = Math.Min(Data.Length - HeaderSize, Start + (1L << 20));
+            for (; Pos <= Limit; Pos += HeaderSize)
+            {
+                var H = Data.ReadArray(Pos, HeaderSize);
+                if (ReadLe32(H, 0) != 1)
+                    continue;
+                var Vendor = ReadString(H, 0x04, 24);
+                var FwVersion = ReadString(H, 0x1C, 36);
+                if ((Vendor == null) || (FwVersion == null) || (Vendor.Length < 3) || (FwVersion.Length < 2))
+                    continue;
+                var FwLength = ReadBe32(H, 0x7C);
+                if ((FwLength < HeaderSize) || (Pos + (long)FwLength != Data.Length))
+                    continue;
+                var KernelOffset = ReadBe32(H, 0x80);
+                var KernelLength = ReadBe32(H, 0x84);
+                var RootfsOffset = ReadBe32(H, 0x88);
+                var RootfsLength = ReadBe32(H, 0x8C);
+                if ((KernelLength == 0) || (KernelOffset < HeaderSize) ||
+                    (Pos + (long)KernelOffset + KernelLength > Data.Length))
+                    continue;
+                if ((RootfsLength > 0) &&
+                    (Pos + (long)RootfsOffset + RootfsLength > Data.Length))
+                    continue;
+                Offset = Pos;
+                Header = H;
+                return true;
+            }
+            return false;
+        }
+
         private static bool LooksLikeFilesystem(ImageData Data, long Offset)
         {
             if ((Offset < 0) || (Offset + 4 > Data.Length))
@@ -282,7 +352,8 @@ namespace NyaFsTpLinkFw
 
             var M = Data.ReadArray(Offset, 4);
 
-            if (IsMagic(M, 0, SquashFsMagic) || IsMagic(M, 0, SquashFsMagicBe))
+            if (IsMagic(M, 0, SquashFsMagic) || IsMagic(M, 0, SquashFsMagicBe) ||
+                IsMagic(M, 0, SquashFs3LzmaMagic) || IsMagic(M, 0, SquashFs3LzmaMagic2))
                 return true;
             if (IsMagic(M, 0, UbiMagic) || IsMagic(M, 0, RomFsMagic))
                 return true;

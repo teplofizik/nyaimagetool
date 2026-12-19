@@ -3,6 +3,20 @@
 There is a tool for editing and converting uboot images in different formats: cpio, gz, legacy, FIT etc.
 There is possible to add or update files in ramfs image.
 
+## What's new in 1.5.0
+
+Cross-platform **Avalonia GUI** (`NyaImageTool.Gui`) backed by a UI-independent
+workspace/action layer (`NyaImageTool.Ui.Core`): automatic or forced image
+detection, typed content tree, raw export/replace/drop of nodes, kernel inspector,
+Device Tree editor with dtc-style values and overlays, two-panel filesystem editor
+with drag-and-drop and FAR/Total Commander shortcuts, file properties (12-bit
+permissions including SUID/SGID/Sticky, uid/gid, UTC timestamps, xattrs — limited
+to what the active filesystem writer can preserve), and SFTP/NFS/TFTP services for
+the loaded image. The release also includes disk layout/virtual disk work
+(NyaFs 1.28–1.34), router/camera/dashcam/e-reader/wearable plugins, QCOW2/VHDX
+writers and many format fixes. See [docs/release-1.5.0.md](docs/release-1.5.0.md)
+and [docs/gui.md](docs/gui.md).
+
 ## What's new in 1.4.0
 
 Major filesystem release (`NyaFs` 1.27.0): hardlink identity across all main
@@ -96,6 +110,17 @@ Manual/live testing checklist: [docs/manual-testing.md](docs/manual-testing.md).
 45. Anjvision/Anjoy firmware (`image.anjoy`: `ANJOY888` header, uImage kernel + SquashFS rootfs as lazy children, kernel CRC32 verified; read-only).
 46. Parrot PLF firmware (`fs.plf`: `PLF!` entries as a read-only filesystem, partitions as `part_*` files).
 47. Sony Ericsson BABE firmware (`image.babe`: `.mbn`/`.fbn` blocks as `blk_<address>`; read-only).
+48. TP-Link safeloader factory images (`image.tplink-safeloader`: MD5 preamble, 0x1000 vendor block, `fwup-ptn` text table, `os-image`→`kernel`, `file-system`→`rootfs`; `soft-version`/`support-list` decoded; read-only).
+49. Buffalo router firmware (`image.buffalo`: 0xA0 tag + `start`/`asar1` encrypted blob, published `Buffalo` key, checksum verified; uImage+SquashFS split; read-only).
+50. DrayTek DrayBoot firmware (`image.draytek-drayboot`: BE total length, `rDkmfaaryTedecz` signature, word-sum checksum, payload/uImage+rootfs; read-only).
+51. Netgear/Sercomm `sErCoMm` ZIP factory images (`image.sercomm-netgear`: 512-byte header + checksum + ZIP + inner raw uImage/SquashFS; read-only).
+52. D-Link HONEYBEE images in `image.dlink` (`HONEYBEE-FIRMWARE-...` header + uImage/SquashFS, `de ad c0 de` trailer) and SEAMA kernel+rootfs splitting in `image.seama`; read-only.
+53. Generic uImage + trailing SquashFS (`image.uimage-rootfs`, low-priority fallback; exposes `kernel`/`rootfs`; OpenWrt D-Link DIR-825 C1 and raw uImage+SquashFS images). See `docs/router-firmware.md`.
+54. Netgear router firmware (`image.netgear`: CHK `*#$^` header + kernel/rootfs, text `IMG` header + rootfs/uImage; read-only). See `docs/router-firmware.md`.
+55. Tenda router firmware (`image.tenda`: uImage+TRX AC15, Realtek `cr6c`/`cs6c` kernel+SquashFS AC10, Tenda trx2 uImage wrapper; read-only; AC10 stock custom-XZ rootfs limitation).
+56. Totolink `.web` firmware (`image.totolink`: `USERDATABIN`/`COMPDS` wrapper + Realtek `cr6c`/`cs6c` kernel + SquashFS rootfs + config trailer; read-only).
+57. AVM FRITZ!Box uimg (`image.avm-uimg`: `VER3` 252-byte header, header/data CRC32, up to 20 named partitions as lazy children; read-only; official `.image` is TAR containing `./var/firmware-update.uimg`).
+58. D-Link legacy opaque images (`image.dlink-legacy`: Ubicom `fa32 0080`, `D-Link_W/D/T`, old `bb 59/d9 ef f9`/`DLA50`/`MfbeGmz`/`MTS0` signatures, ARJ `NML.ARJ`/`NML.MEM`; payload extracted verbatim). BDCOM `BDCO` (`image.bdco`) container and version tags parsed; vendor payload codec still unresolved (`Plugins/NyaFsDLink/BDCO.md`).
 
 ## Supported filesystems
 Supported at now:

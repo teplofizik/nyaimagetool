@@ -19,8 +19,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NyaFs" Version="1.27.0" />
+    <PackageReference Include="NyaFs" Version="1.34.0" />
     <PackageReference Include="NyaLZO" Version="1.0.4" />
+    <ProjectReference Include="..\NyaImageTool.Ui.Core\NyaImageTool.Ui.Core.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLinux\NyaFsLinux.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBmu\NyaFsBmu.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsMcuFs\NyaFsMcuFs.csproj" />
@@ -38,6 +39,7 @@
     <ProjectReference Include="..\Plugins\NyaFsMcuImage\NyaFsMcuImage.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsWhatsMiner\NyaFsWhatsMiner.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsUboot\NyaFsUboot.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsUefi\NyaFsUefi.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTvip\NyaFsTvip.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsFiles\NyaFsFiles.csproj" />
 
@@ -54,14 +56,27 @@
     <ProjectReference Include="..\Plugins\NyaFsAmlogic\NyaFsAmlogic.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNovatek\NyaFsNovatek.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTpLinkFw\NyaFsTpLinkFw.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTrx\NyaFsTrx.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsFlashLayout\NyaFsFlashLayout.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTpLinkEn75xx\NyaFsTpLinkEn75xx.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTpLinkMinifs\NyaFsTpLinkMinifs.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsDLink\NyaFsDLink.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsEBook\NyaFsEBook.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsGoldshell\NyaFsGoldshell.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsGarmin\NyaFsGarmin.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsActions\NyaFsActions.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsMStar\NyaFsMStar.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAmbarella\NyaFsAmbarella.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBflt\NyaFsBflt.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsPx4\NyaFsPx4.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsSercomm\NyaFsSercomm.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLuxul\NyaFsLuxul.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsNetgear\NyaFsNetgear.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTenda\NyaFsTenda.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsTotolink\NyaFsTotolink.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsAvm\NyaFsAvm.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsBuffalo\NyaFsBuffalo.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsDraytek\NyaFsDraytek.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsBdl\NyaFsBdl.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsSonyEricsson\NyaFsSonyEricsson.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsParrot\NyaFsParrot.csproj" />
@@ -69,6 +84,8 @@
     <ProjectReference Include="..\Plugins\NyaFsInstar\NyaFsInstar.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsPak\NyaFsPak.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsLuks\NyaFsLuks.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsQcow2\NyaFsQcow2.csproj" />
+    <ProjectReference Include="..\Plugins\NyaFsVmDisks\NyaFsVmDisks.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsMotorola\NyaFsMotorola.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsNokia\NyaFsNokia.csproj" />
     <ProjectReference Include="..\Plugins\NyaFsTeegris\NyaFsTeegris.csproj" />
