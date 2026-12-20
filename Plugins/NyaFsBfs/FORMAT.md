@@ -155,3 +155,57 @@ Node (1024 bytes): `left_link`, `right_link`, `overflow_link` (int64 each),
   left/right links.
 - Regular directories include `"."` (own inode) and `".."` (parent inode).
   Attribute directories have no `.`/`..` entries.
+
+## Haiku package (.hpkg)
+
+Big-endian format 2.1. Header (80 bytes, offsets):
+
+| Offset | Size | Meaning |
+|-------:|-----:|---------|
+| 0x00 | 4 | magic `"hpkg"` |
+| 0x04 | 2 | `header_size` (80) |
+| 0x06 | 2 | `version` (2) |
+| 0x08 | 8 | `total_size` (header_size + compressed heap size) |
+| 0x10 | 2 | `minor_version` (1) |
+| 0x12 | 2 | `heap_compression` (0 none, 1 zlib, 2 zstd) |
+| 0x14 | 4 | `heap_chunk_size` (65536) |
+| 0x18 | 8 | `heap_size_compressed` |
+| 0x20 | 8 | `heap_size_uncompressed` |
+| 0x28 | 4 | `attributes_length` |
+| 0x2C | 4 | `attributes_strings_length` |
+| 0x30 | 4 | `attributes_strings_count` |
+| 0x34 | 4 | reserved |
+| 0x38 | 8 | `toc_length` |
+| 0x40 | 8 | `toc_strings_length` |
+| 0x48 | 8 | `toc_strings_count` |
+
+Heap: compressed bytes after the header. Chunks are `heap_chunk_size` bytes of
+uncompressed data compressed independently; when the decompressed chunk size
+differs from its stored size, the compression applies, otherwise the chunk is
+stored raw. For compressed heaps the last `(chunk_count - 1) * 2` bytes of the
+compressed heap hold big-endian `uint16` values `chunk_size - 1` for every chunk
+except the last (its size is implied). The uncompressed heap layout is:
+`file/xattr data ... | TOC section | package attributes section`, where
+`toc_offset = U - attributes_length - toc_length` and
+`attributes_offset = U - attributes_length`. Both sections start with their
+NUL-separated string table (string bytes + NUL per string + one final NUL) and
+then the attribute tree.
+
+Attribute tree encoding: LEB128 tag; `tag == 0` terminates the current child
+list/root. For non-zero tags: `x = tag - 1`, `id = x & 0x7F`,
+`type = (x >> 7) & 7` (1 int, 2 uint, 3 string, 4 raw),
+`has_children = (x >> 10) & 1`, `encoding = (x >> 11) & 3`.
+Integer encodings 0..3 are 8/16/32/64-bit big-endian; string encodings 0 inline
+(NUL-terminated) / 1 string-table index (LEB128); raw encodings 0 inline
+(`size` LEB, then ≤8 bytes) / 1 heap (`size` LEB, `offset` LEB into the
+uncompressed heap).
+
+TOC tree: root children are `dir:entry` (id 0) strings; entry attributes:
+`file:type` (id 1: 0 file, 1 dir, 2 symlink), `file:permissions` (id 2),
+`file:atime/mtime/crtime` (ids 5/6/7 seconds) and `:nanos` (8/9/10),
+`file:attribute` (id 11 string name with children `file:attribute:type` id 12
+and `data` id 13), `data` (id 13), `symlink:path` (id 14). Package attributes
+section uses ids 15+ (`package:name` 15, summary 16, description 17, vendor 18,
+packager 19, flags 20, architecture 21, version major 22 / minor 23 / micro 24 /
+revision 25, copyright 26, license 27, provides 28, pre-release 36,
+install-path 40).

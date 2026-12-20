@@ -102,3 +102,58 @@ store fresh.bfs ramfs bfs
   https://github.com/haiku/haiku — MIT licence.
 
 See `FORMAT.md` for the on-disk layout.
+
+# Haiku package (HPKG)
+
+The same `NyaFsBfs` assembly also provides `fs.hpkg` (aliases `haiku-hpkg`,
+`haiku-package`, `hpkg-package`), a reader and writer for Haiku package files
+(`.hpkg`, HPKG format 2.1). See `docs/hpkg.md` for usage and details.
+
+## Reading
+
+- Header (80 B, big-endian), heap compression `none`/`zlib`/`zstd` in 64 KiB
+  chunks (chunk size table at the end of the compressed heap).
+- Package attributes section (`package:name`, version, summary, description,
+  vendor, packager, flags, architecture, license, install-path, provides, ...);
+  exposed as `HpkgReader.Package*` properties.
+- TOC attribute tree: files, directories, symlinks, 12-bit permissions,
+  create/modify timestamps with nanoseconds, and extended attributes
+  (`file:attribute` with type and raw data).
+- Universal filesystem integration: read-only tree via `fs.hpkg`; root is
+  0:0 with mode 0755; uid/gid are 0 (HPKG stores optional name strings).
+
+## Writing
+
+Options (`set ramfs hpkg.<name> <value>`):
+
+| Option | Default | Meaning |
+|---|---|---|
+| `name` | `nyafs` | Package name (`package:name`) |
+| `version` | `1.0.0` | `major[.minor[.micro]][-prerelease]` |
+| `revision` | `1` | Version revision (0 omits the attribute) |
+| `arch` | `x86_64` | `any`/`x86`/`x86_gcc2`/`source`/`x86_64`/`ppc`/`arm`/`m68k`/`sparc`/`arm64`/`riscv64` |
+| `summary` | package name | Summary |
+| `description` | empty | Description |
+| `vendor` | `NyaImageTool` | Vendor |
+| `packager` | `NyaImageTool` | Packager |
+| `license` | empty | License string |
+| `install-path` | empty | Optional install path |
+| `compression` | `zlib` | Heap compression: `none`, `zlib`, `zstd` |
+
+The writer builds a clean format 2.1 package: compressed heap chunks, package
+attributes section (including `package:provides`), TOC tree, inline raw data for
+≤ 8 bytes / heap data otherwise. Only files, directories and symlinks are
+supported. Package metadata is generated from options on write (not carried by
+the universal model across `load` → `store`); xattr type codes are mapped for
+common `BEOS:*`/`META:*` names and default to `CSTR`; uid/gid are not stored.
+
+## Verification
+
+- Real HaikuDepot fixtures in `NyaFsTests/Fixtures/hpkg/`:
+  `2048-1.1.1-1-x86_64.hpkg` (zlib) and `2048-1.1.1-1-riscv64.hpkg` (zstd);
+  metadata, 3 root entries, `/apps/2048` (mode 0755, SHA-256 verified on
+  x86_64), `.PackageInfo`, deskbar symlink, MIME xattrs — `HpkgTests` 7/7.
+- CLI `load 2048-1.1.1-1-x86_64.hpkg; ls /` works; `store` with default zlib,
+  zstd and none was verified by an independent Python parser comparing all
+  11 entries, contents, permissions and xattrs with the original (11/11 match
+  for every compression).
