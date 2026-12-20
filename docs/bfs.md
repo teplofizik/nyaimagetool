@@ -42,12 +42,17 @@ Only little-endian volumes are written.
 ## Verification
 
 - `NyaFsTests/BfsTests.cs` covers the plugin detector, writer round-trips for
-  all block sizes, multi-level B+trees (200 files), short/long symlinks, empty
-  files, Unicode and long names, device/FIFO/socket nodes, small and external
-  attributes, create/modify times, double-indirect files and a multi-allocation
-  group volume with a 9 MiB file.
-- The reader was validated against a real Haiku R1 alpha4 anyboot image BFS
-  partition (728 760 320 bytes, 2048-byte blocks): root entries
+  all block sizes, multi-level B+trees (200 files and 2500 files / 3 levels),
+  short/long symlinks, empty files, Unicode and long names, device/FIFO/socket
+  nodes, small and external attributes, create/modify times, double-indirect
+  files and a multi-allocation group volume with a 9 MiB file.
+- Committed real fixture `NyaFsTests/Fixtures/bfs/bfs_tools_sample.img.gz`
+  (8 MiB, created with Haiku's own `bfs_shell --initialize` + `mkdir`/`cp`/
+  `ln`/`chmod`): read by `Reader_Reads_HaikuBfsShellFixture` (label `TESTFIX`,
+  6 root entries, nested directory, 9000-byte file, empty file, mode 0640,
+  short and long symlinks, timestamps).
+- The reader was also validated against a real Haiku R1 alpha4 anyboot image
+  BFS partition (728 760 320 bytes, 2048-byte blocks): root entries
   (`apps`, `common`, `develop`, `home`, `optional`, `system`), a 1280-entry
   multi-level directory, a 24 919 749-byte ELF file, short symlinks, root
   `be:volume_id`, `BEOS:TYPE`, and external attributes (`BEOS:FILE_TYPES`,
@@ -58,3 +63,15 @@ Only little-endian volumes are written.
   allocation, no leaked used blocks, bitmap count equals `used_blocks`), B+tree
   ordering/links/key bounds, inode fields, data-stream pointer structures,
   attributes, symlinks, devices and file contents.
+- Haiku `bfs_shell`/`checkfs` (compiled in WSL from the Haiku sources: sparse
+  checkout of `src/tools/bfs_shell`, `src/tools/fs_shell`,
+  `src/add-ons/kernel/file_systems/bfs`, `headers` + `src/build/libroot`) mounted
+  the generated images and reported clean volumes:
+  - 5 MiB / 1024-byte blocks: 216 nodes checked, `0 blocks not allocated`,
+    `0 blocks already set`, `0 blocks could be freed`, 512 indirect runs in 4
+    array blocks and 245 double-indirect runs; `ls` of the 200-file directory
+    and `cat` of `hello.txt` matched; the long symlink target and all node types
+    were visible;
+  - 12 MiB / two allocation groups: 2 nodes checked, clean (`direct block runs
+    3 (9440256)` for the 9 MiB file);
+  - the committed `bfs_shell` fixture is itself produced by the same tool.

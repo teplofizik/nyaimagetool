@@ -519,3 +519,22 @@ Done in 1.26: mke2fs default profile (flex_bg, sparse_super, resize_inode, orpha
 - [ ] **bigalloc, fscrypt, fsverity, casefold, project quotas** (value: low) - rare corporate/encrypted images; fscrypt also needs keys. Only if a real sample appears.
 
 Priority if revisited: metadata_csum verification -> sparse/unwritten (separate plan) -> ea_inode; the rest as samples appear.
+
+## 2026-12-20: Journal replay for dirty volumes — second priority
+
+Journals/logs are currently read as-is; writers emit clean volumes. That covers normal firmware images, but live snapshots or crash-unmounted volumes (DIRTY, log_start != log_end, etc.) may have inconsistent metadata. Deferred to the second queue until real dirty samples appear.
+
+- [ ] **BFS (BeOS/Haiku)**: `flags=DIRT` / `log_start != log_end`; replay run_array transactions from the log ring (`Journal.cpp`: committed blocks -> target blocks, then `CLEN` and `log_start = log_end`). Reader applies replay to a copy/overlay; writer already emits a clean zeroed log.
+- [ ] **ext2/3/4 (JBD2)**: journal in inode 8 (descriptor/tag/revoke/commit, checksums); replay in memory before reading, never modify the source file.
+- [ ] **NTFS**: `$LogFile` (restart area + LSN, redo/undo, pages); reader currently reads as-is.
+- [ ] **XFS**: internal/external log, record replay; writer emits the mkfs-style clean-unmount record, reader doesn't replay it.
+- [ ] **Btrfs**: log tree (tree log root) for fsync transactions; writer emits a clean first snapshot, reader doesn't replay the log tree.
+- [ ] **F2FS**: roll-forward recovery (node/data/dentry fsync logs) in addition to checkpoint/SSA.
+- [ ] **JFS/JFS2**: journal (inline/external log), replay aggregate/file metadata.
+- [ ] **ReiserFS 3.6**: journal (8193 blocks), replay transactions on a dirty volume.
+- [ ] **OCFS2**: per-slot JBD2 journals; reader doesn't replay.
+- [ ] **GFS2**: node journal (`journal0`); only clean volumes are supported now.
+- [ ] **HFS+**: journal (`kHFSPlusJrnlInfo` / journal extent), replay when unmount state != clean.
+- [ ] **UBIFS**: replay journal heads (main area) on dirty master/log; log-structured JFFS2/YAFFS2/UBI are scanned and need no separate replay.
+
+General approach: prefer applying committed records to an in-memory copy/overlay (don't modify the file), report `journal=dirty / not replayed` and `IsComplete=false` when replay is missing or fails; for `store` either reject dirty volumes explicitly or replay before building. Tests: synthetic dirty images with one transaction + fixtures, oracles (`e2fsck -p`, `ntfsfix`, `xfs_repair`, `bfs_shell checkfs`, etc.).

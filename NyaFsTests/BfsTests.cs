@@ -7,6 +7,7 @@ using NyaFsBfs;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using Xunit;
@@ -232,6 +233,47 @@ namespace NyaFsTests
             var ImportedHello = (FFile)Image.Fs.Root.Items.Single(I => I.ShortFilename == "hello.txt");
             Assert.Equal(Pattern(3000), ImportedHello.Xattrs["user.large"]);
             Assert.Equal("hello bfs", Encoding.UTF8.GetString(ImportedHello.Content));
+        }
+
+        [Fact]
+        public void Reader_Reads_HaikuBfsShellFixture()
+        {
+            string FilePath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "bfs", "bfs_tools_sample.img.gz");
+            Assert.True(System.IO.File.Exists(FilePath));
+
+            byte[] Data;
+            using (var Stream = System.IO.File.OpenRead(FilePath))
+            using (var Gzip = new GZipStream(Stream, CompressionMode.Decompress))
+            using (var Output = new MemoryStream())
+            {
+                Gzip.CopyTo(Output);
+                Data = Output.ToArray();
+            }
+
+            Assert.True(BfsReader.IsBfs(Data));
+            var Reader = new BfsReader(Data);
+            Assert.Equal("TESTFIX", Reader.Label);
+            Assert.Equal(2048u, Reader.BlockSize);
+            Assert.True(Reader.TryGetRootFsItem(out uint RootUser, out uint RootGroup, out uint RootMode));
+            Assert.Equal(0u, RootUser);
+            Assert.Equal(0u, RootGroup);
+            Assert.Equal(0x1EDu, RootMode);
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(6, Root.Length);
+            var Hello = Root.Single(E => E.ShortName == "hello.txt");
+            Assert.Equal(FilesystemItemType.File, Hello.NodeType);
+            Assert.Equal(0x1A0u, Hello.Mode); // 0640
+            Assert.Equal(18u, Hello.Size);
+            Assert.Equal("hello bfs fixture\n", Encoding.UTF8.GetString(Reader.Read("/hello.txt")));
+            Assert.Contains(Root, E => E.ShortName == "dir" && E.NodeType == FilesystemItemType.Directory);
+            Assert.Equal("nested data\n", Encoding.UTF8.GetString(Reader.Read("/dir/nested.txt")));
+            Assert.Empty(Reader.Read("/empty"));
+            var BigExpected = Enumerable.Range(0, 9000).Select(I => (byte)((I * 31 + 7) & 0xFF)).ToArray();
+            Assert.Equal(BigExpected, Reader.Read("/big.bin"));
+            Assert.Equal("../hello.txt", Reader.ReadLink("/link"));
+            Assert.Equal("/" + new string('a', 220), Reader.ReadLink("/longlink"));
+            Assert.True(Reader.IsComplete);
         }
 
         [Fact]
