@@ -437,7 +437,10 @@ namespace NyaFsAncientFs
                 return false;
             if ((Cluster & (Cluster - 1)) != 0)
                 return false;
-            if ((long)MapBytes * 8 < ((long)Total + Cluster - 1) / Cluster)
+            // Real OS-9 disks round DD.MAP down to whole bytes (for example
+            // 630 sectors with 78 map bytes on a 35T/18S CoCo disk), so the
+            // last partial byte of 8 sectors may be omitted.
+            if ((long)MapBytes * 8L * Cluster + 8L < Total)
                 return false;
             uint MapLsn = ReadBe32(Data, Base + 0x64);
             if ((MapLsn != 0) && (MapLsn != 1))
