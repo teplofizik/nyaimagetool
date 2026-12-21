@@ -6,7 +6,7 @@ ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
 PFS3/PFS2/AFS/muAF/muPF and RDB partitioning (`.hdf`), SGI IRIX EFS
 (raw/volume-header disks and CD images), Amstrad CPC AMSDOS/DSK, AtheOS /
-Syllable AFS (B+tree directories, journal replay), Macintosh
+Syllable AFS (B+tree directories, journal replay), Plan 9 kfs and Fossil, Macintosh
 File System (MFS, 1984), UNIX V6, OS-9 RBF (6809/68k/OS-9000), RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
 ANDOS, MicroDOS and NORD (Elektronika BK-0010/0011), Disk Copy 4.2 images and
 StuffIt 1.x/3.x archives.
@@ -385,6 +385,20 @@ by the plugin format `cpm`.
 - Reader: superblock at byte 1024 (fallback byte 0), magic `AFS1`/`0xdd121031`/`0x15b6830e`, little/big-endian, 1024..8192-byte blocks, allocation bitmaps, 2048-block journal replay in memory, 240-byte inodes, direct/indirect/double-indirect streams, B+tree directories (multi-level, linked leaves), SmallData and attribute-directory xattrs, symlinks/FIFO mode bits, UID/GID/mode/timestamps (µs).
 - Writer: fresh 1024-byte-block AFS volume (root/index/deleted inodes sequential below 65540 blocks, group-8 blocks 0..2 above), clean journal, allocation bitmaps, balanced multi-level directory B+trees, direct data runs (split across groups), SmallData or attribute-directory xattrs, root xattrs, symlinks/FIFO; options `afs.name` (≤31 UTF-8 bytes), `afs.blocks` (default 4096, min 3000, max 98304, auto-grows); `FsSize` exact/multiple of 1024. Supports full directory trees; rejects devices/sockets, invalid names/xattrs, >2^31-1 IDs, depth >64.
 - Fixtures: `afs-blank.img.gz` (official Syllable `afs_initialize` layout, 4096 blocks) and `afs-sample.img.gz` (writer output validated byte-for-byte with an independent GRUB Legacy `fsys_afs` extractor; 3300-file 3-level tree also oracle-validated).
+
+## Plan 9 kfs
+
+- `fs.kfs` (aliases `kfs`, `plan9-kfs`, `plan9`, `p9-kfs`), read/write, in `KfsFormat.cs`, `KfsReader.cs`, `KfsWriter.cs`, `KfsFilesystemPlugin.cs`; docs: `docs/kfs.md`.
+- Reader: block 0 `kfs wren device` note with RBUFSIZE (512..16384, multiple of 512), block 1 `Superb` (fstart/fsize/tfree/qidgen/fsok and `Fbuf` free-list cache with `Tfree` continuation blocks), block 2 root `Dentry`, 88-byte `Dentry` records, `Tdir`/`Tfile`/`Tind1`/`Tind2` tags with qid paths, directories scanned until a zero block, direct + single/double indirect streams with sparse holes, UID/GID (16-bit, `0xFFFF` = -1), permission bits and atime/mtime.
+- Writer: fresh dense kfs volumes (clean `fsok=1`), block 0 note, root in block 2, directory data blocks, 88-byte `Dentry` entries (no `.`/`..`), single/double indirect blocks, descending free-list builder matching `superream`/`addfree` including continuation blocks, `qidgen` covering assigned qids; options `kfs.bufsize` (default 4096) and `kfs.blocks` (`0` = from `FsSize` or content+slack; auto minimum 256 blocks); files/directories only, names <=27 UTF-8 bytes with bytes >0x20 (no `/`), IDs 0..65534 plus `uint.MaxValue` sentinel; rejects symlinks/devices/FIFO/socket, invalid names/owners, depth >64 and too-small volumes.
+- Fixture: `kfs-sample.img.gz` (independently built by `F:\NYAFS\temp\plan9\kfs_tool.py`: 1024x1024 bytes, nested tree, 300000-byte double-indirect file, free-list continuation chain); the same Python checker validates writer output at 4096-byte (single indirect) and 512-byte (double indirect) blocks with exact SHA-256 and block accounting.
+
+## Plan 9 Fossil
+
+- `fs.fossil` (aliases `fossil`, `plan9-fossil`, `p9-fossil`, `plan9`, `venti-fossil`), read/write, in `FossilFormat.cs`, `FossilReader.cs`, `FossilWriter.cs`, `FossilFilesystemPlugin.cs`; docs: `docs/fossil.md`.
+- Reader: 128 KiB disk header, single superblock, 14-byte block labels (state/type/epoch/close/tag), 512..57344-byte blocks, local 40-byte entries with score pointer trees (depth 0..7, `vtZeroScore` padding), 12-byte MetaBlocks with sorted version-9 DirEntry records, root holder/wrapper streams, directory source slot validation, uid/gid string parsing, mode/timestamps, active-tree completeness.
+- Writer: fresh epoch-1 Fossil volume in `flfmt` layout (header/super/label/data partition formula, local BtData/BtDir blocks with unique tags >=32, root holder tagged `RootTag`, root wrapper with source/meta/root-meta entries, MetaBlocks with version-9 DirEntry records sorted by UTF-8 bytes, pointer blocks padded with `vtZeroScore`); options `fossil.blocksize` (default 8192), `fossil.blocks` (`0` = from FsSize or auto-grow), `fossil.label` (default `vfs`); files/directories only, names <=4096 UTF-8 bytes (no `/`/NUL, spaces allowed), any 32-bit owners stored as decimal strings; rejects symlinks/devices/FIFO/socket, invalid names/options, depth >64 and too-small volumes.
+- Fixture: `fossil-sample.img.gz` (independently built by `F:\NYAFS\temp\plan9\fossil_tool.py`: 400x4096, depth-2 900000-byte file, nested dirs, 3 MetaBlock groups, 233 used/130 free data blocks); the independent Python `check.c`-style walker validates both the fixture and C# writer outputs (4096/8192 blocks, depth-2 file, 500-entry multi-MetaBlock directory) with exact SHA-256 and leak/accounting checks.
 
 ## SGI IRIX EFS
 
