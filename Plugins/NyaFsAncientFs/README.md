@@ -347,3 +347,10 @@ by the plugin format `cpm`.
 - `fs.qnxefs` (aliases `qnx-efs`, `qnxefs`, `f3s`, `qnx-flash-efs`) and `fs.qnxetfs` (aliases `qnx-etfs`, `qnxetfs`, `etfs`), read/write, in `QnxEfsReader/Writer/FilesystemPlugin.cs` and `QnxEtfsReader/Writer/FilesystemPlugin.cs`; docs: `docs/qnxefs.md`, `docs/qnxetfs.md`.
 - EFS: raw NOR flash, little/big-endian, multi-partition scan, unit/logical mapping, COW supersede chains, extents; ETFS: page+16-byte transaction replay, `.filetable`, extension names, reserved fids hidden.
 - Fixtures: real QNX EFS image + tar, synthetic LE/BE multi-partition EFS, real QNX ETFS image + tar, transaction replay image. Writers validated with qnxmount parsers and CLI round-trips.
+
+## OS/2 HPFS
+
+- `fs.hpfs` (aliases `os2-hpfs`, `os2hpfs`, `ibm-hpfs`, `hpfs2`), read/write, in `HpfsFormat.cs`, `HpfsReader.cs`, `HpfsWriter.cs`, `HpfsFilesystemPlugin.cs`; docs: `docs/hpfs.md`.
+- Reader: boot/super/spare blocks, hotfix remapping, band allocation bitmaps, resident and external EAs (UID/GID/MODE/DEV/SYMLINK and extra xattrs), FNODE/ALSEC extent trees, multi-level directory B+trees, CP437/UTF-8 names.
+- Writer: fresh v2 volume with valid checksums, bitmaps, hotfix map/spares, CP437 code page, directory band, balanced directory B-trees, contiguous file extents and explicit EAs; options `hpfs.label` and `hpfs.blocks`.
+- Fixture: `hpfsutils-sample.img.gz` (32 MiB image made with `hpfsutils` `mkhpfs` + `hpfsimg`); writer images validated with `fst 0.5b check` (0 errors) and `inspect`.
