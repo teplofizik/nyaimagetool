@@ -341,3 +341,9 @@ by the plugin format `cpm`.
 - `fs.qnx6` (aliases `qnx6fs`, `qnx-6`, `power-safe`, `qnx-neutrino`), read/write, in `Qnx6Reader.cs`, `Qnx6Writer.cs`, `Qnx6FilesystemPlugin.cs`; docs: `docs/qnx6.md`.
 - Reader supports LE/BE, standard and MMI profiles, 512..4096 byte blocks and indirect trees up to 5 levels; writer emits standard-profile fresh images with selectable blocksize/endianness.
 - Fixtures: `qnx6-le.img.gz` and `qnx6-be.img.gz` (real big/little-endian images with long names, symlinks and nested directories); validated with `dissect.qnxfs`, an independent Python structural verifier and `qnx6ro` `gen_qnx6.py`.
+
+## QNX EFS / ETFS
+
+- `fs.qnxefs` (aliases `qnx-efs`, `qnxefs`, `f3s`, `qnx-flash-efs`) and `fs.qnxetfs` (aliases `qnx-etfs`, `qnxetfs`, `etfs`), read/write, in `QnxEfsReader/Writer/FilesystemPlugin.cs` and `QnxEtfsReader/Writer/FilesystemPlugin.cs`; docs: `docs/qnxefs.md`, `docs/qnxetfs.md`.
+- EFS: raw NOR flash, little/big-endian, multi-partition scan, unit/logical mapping, COW supersede chains, extents; ETFS: page+16-byte transaction replay, `.filetable`, extension names, reserved fids hidden.
+- Fixtures: real QNX EFS image + tar, synthetic LE/BE multi-partition EFS, real QNX ETFS image + tar, transaction replay image. Writers validated with qnxmount parsers and CLI round-trips.
