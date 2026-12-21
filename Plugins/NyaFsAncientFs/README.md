@@ -5,7 +5,8 @@ CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
 PFS3/PFS2/AFS/muAF/muPF and RDB partitioning (`.hdf`), SGI IRIX EFS
-(raw/volume-header disks and CD images), Amstrad CPC AMSDOS/DSK, Macintosh
+(raw/volume-header disks and CD images), Amstrad CPC AMSDOS/DSK, AtheOS /
+Syllable AFS (B+tree directories, journal replay), Macintosh
 File System (MFS, 1984), UNIX V6, OS-9 RBF (6809/68k/OS-9000), RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
 ANDOS, MicroDOS and NORD (Elektronika BK-0010/0011), Disk Copy 4.2 images and
 StuffIt 1.x/3.x archives.
@@ -377,6 +378,13 @@ by the plugin format `cpm`.
 - Reader: CPCEMU standard/Extended DSK containers (sector-ID lookup, interleaved tracks, mixed sizes), raw 40T x 1S x 9S x 512B DATA/SYSTEM disks and logical volumes; DATA (`C1..C9`, 180 blocks) and SYSTEM (`41..49`, 2 reserved tracks, 171 blocks) layouts; 64-entry CP/M directory with 16 KiB extents; 8.3 names, user areas `uNN`, read-only/hidden attributes; 128-byte AMSDOS header validation/stripping with type/load/exec/hidden xattrs (`user.amsdos.*`).
 - Writer: fresh Extended DSK (194,816 bytes, 40T/1S/9S x 512B, interleaved IDs like real CPC disks) with DATA or SYSTEM layout (`amsdos.format`), raw files padded with `0x1A` to 128-byte records, regenerated AMSDOS headers from `user.amsdos.type`/`load`/`exec`, hidden attribute and mode-derived read-only flag; up to 64 directory entries and 178/169 data blocks; flat root, uppercase 8.3 names, non-empty files only.
 - Fixtures: real `robot.dsk.gz` (DATA, 10 files) and `cpm22.dsk.gz` (SYSTEM, 24 files); validated against the independent Python CPC-DISK `cpc_dsk` reader/writer (`list`/`read`, exact payload SHA-256 for all files and `cpc-dsk write` compatibility).
+
+## AtheOS / Syllable AFS
+
+- `fs.afs` (aliases `afs`, `atheos-afs`, `syllable-afs`, `atheos`, `syllable`), read/write, in `AfsFormat.cs`, `AfsBTree.cs`, `AfsReader.cs`, `AfsWriter.cs`, `AfsFilesystemPlugin.cs`; docs: `docs/afs.md`.
+- Reader: superblock at byte 1024 (fallback byte 0), magic `AFS1`/`0xdd121031`/`0x15b6830e`, little/big-endian, 1024..8192-byte blocks, allocation bitmaps, 2048-block journal replay in memory, 240-byte inodes, direct/indirect/double-indirect streams, B+tree directories (multi-level, linked leaves), SmallData and attribute-directory xattrs, symlinks/FIFO mode bits, UID/GID/mode/timestamps (µs).
+- Writer: fresh 1024-byte-block AFS volume (root/index/deleted inodes sequential below 65540 blocks, group-8 blocks 0..2 above), clean journal, allocation bitmaps, balanced multi-level directory B+trees, direct data runs (split across groups), SmallData or attribute-directory xattrs, root xattrs, symlinks/FIFO; options `afs.name` (≤31 UTF-8 bytes), `afs.blocks` (default 4096, min 3000, max 98304, auto-grows); `FsSize` exact/multiple of 1024. Supports full directory trees; rejects devices/sockets, invalid names/xattrs, >2^31-1 IDs, depth >64.
+- Fixtures: `afs-blank.img.gz` (official Syllable `afs_initialize` layout, 4096 blocks) and `afs-sample.img.gz` (writer output validated byte-for-byte with an independent GRUB Legacy `fsys_afs` extractor; 3300-file 3-level tree also oracle-validated).
 
 ## SGI IRIX EFS
 
