@@ -330,3 +330,8 @@ by the plugin format `cpm`.
 ## Samples
 
 - Validation disks: cpmtools test image `CPM QC.dmk` (CP/M), TRS-80/CoCo dumps (e.g. `Robert Rhythm`), ImageDisk `DISKUTIL IMPORTANT.imd`, WOZ/SCP ProDOS images, RT-11 v5.3 `rtv53_rl.dsk`, ZX Spectrum TR-DOS `.trd`, ANDOS `ANDOS.IMG`, MicroDOS/MKDOS `bk-mkdos-chekit.img`, NORTON `norton-102.bkd`, NORD 3.5 `nord-1.bkd` and NORD 2.11 `nord-bk10-v211.bkd`. Each format has its own test (`DmkCpmTests`, `CocoDosTests`, `WozTests`, `ScpTests`, `Rt11Tests`, `TrDosTests`, `AndosTests`, `MicrodosTests`, `NordTests`, ...).
+
+## QNX4
+
+- `fs.qnx4` (aliases `qnx4fs`, `qnx-4`, `qnx`), read/write, in `Qnx4Reader.cs`, `Qnx4Writer.cs`, `Qnx4FilesystemPlugin.cs`; docs: `docs/qnx4.md`.
+- Fixtures: `qnx4-sample.img.gz` (long names, symlinks) and `qnx4-floppy.img.gz` (hard links, long directory); validated with `chkfs` 0.3b and `dissect.qnxfs`.
