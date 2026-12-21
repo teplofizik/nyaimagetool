@@ -4,7 +4,8 @@ External plugin for legacy filesystems and wrappers. Supported formats:
 CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
-PFS3/PFS2/AFS/muAF/muPF and RDB partitioning (`.hdf`), Macintosh File System
+PFS3/PFS2/AFS/muAF/muPF and RDB partitioning (`.hdf`), SGI IRIX EFS
+(raw/volume-header disks and CD images), Macintosh File System
 (MFS, 1984), UNIX V6, OS-9 RBF (6809/68k/OS-9000), RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
 ANDOS, MicroDOS and NORD (Elektronika BK-0010/0011), Disk Copy 4.2 images and
 StuffIt 1.x/3.x archives.
@@ -369,3 +370,10 @@ by the plugin format `cpm`.
 - `fs.os9` (aliases `rbf`, `os9rbf`, `os-9`, `coco-os9`, `os9-68k`, `os-9000`, `os9k`), read/write (writer is 6809 layout; reader supports all listed variants), in `Os9Rbf{Reader,Writer,FilesystemPlugin}.cs`; docs: `docs/os9.md`.
 - Reader: OS-9/6809 (256-byte sectors, Config/CoCo half-sector layout), OS-9/68k (256..4096-byte sectors, 28-byte names + 32-bit FD LSNs, `DD_LSNSIZE`/sync), OS-9000 big/little-endian (ID block, FD rings, small files, 43-char names), PC boot sector and MBR partitions; RDB partitions can be passed directly or through `image.amiga-rdb`.
 - Fixtures: `os9-test.os9` (ToolShed), `os9-68k-512.img.gz`, `os9k-le-512.img.gz`, `os9k-be-1024.img.gz` (generated with `os9-rbf-handler` `rbftool`/`rbfcheck`, all `no errors`).
+
+## SGI IRIX EFS
+
+- `fs.sgi-efs` (aliases `irix-efs`, `irix`, `sgi`, `efs-irix`, `irix5-efs`; separate from rCore `fs.efs`), read/write, in `SgiEfs{Format,Reader,Writer,FilesystemPlugin}.cs`; docs: `docs/sgi-efs.md`.
+- Reader: raw EFS partitions and SGI volume-header images (partition types 5/7), 512-byte blocks, old/new superblock magic + SGI checksum, block bitmap, multi-cylinder-group inode tables, direct and indirect extent trees, multi-block directories, inline/remote symlinks, char/block devices (old/new dev), FIFO/socket, UID/GID/mode/times/hardlink identity.
+- Writer: fresh one-CG volume (superblock at block 1, bitmap at block 2, inode table, contiguous extents split at 248 blocks, automatic indirect extents above 12, multi-block directories, UTF-8 names to 255 bytes, all item types); options `efs.name`/`pack`/`blocks`/`sectors`/`heads`.
+- Fixture: `cobalt-webservers.img.gz` (real SGI CD, 23,465,984 bytes, 5 CGs, 40032 blocks, nested `pcp_web` tree); validated with `efsextract` (real CD list/extract and writer images wrapped in a synthetic SGI volume header; exact SHA-256 for 300,000-byte and 2,000,000-byte indirect files).
