@@ -3,8 +3,9 @@
 External plugin for legacy filesystems and wrappers. Supported formats:
 CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
-(`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Macintosh File System
-(MFS, 1984), UNIX V6, RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
+(`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
+PFS3/PFS2/AFS/muAF/muPF and RDB partitioning (`.hdf`), Macintosh File System
+(MFS, 1984), UNIX V6, OS-9 RBF (6809/68k/OS-9000), RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
 ANDOS, MicroDOS and NORD (Elektronika BK-0010/0011), Disk Copy 4.2 images and
 StuffIt 1.x/3.x archives.
 
@@ -354,3 +355,17 @@ by the plugin format `cpm`.
 - Reader: boot/super/spare blocks, hotfix remapping, band allocation bitmaps, resident and external EAs (UID/GID/MODE/DEV/SYMLINK and extra xattrs), FNODE/ALSEC extent trees, multi-level directory B+trees, CP437/UTF-8 names.
 - Writer: fresh v2 volume with valid checksums, bitmaps, hotfix map/spares, CP437 code page, directory band, balanced directory B-trees, contiguous file extents and explicit EAs; options `hpfs.label` and `hpfs.blocks`.
 - Fixture: `hpfsutils-sample.img.gz` (32 MiB image made with `hpfsutils` `mkhpfs` + `hpfsimg`); writer images validated with `fst 0.5b check` (0 errors) and `inspect`.
+
+## Amiga PFS3 / PFS2 and RDB
+
+- `fs.pfs3` (aliases `pfs`, `pfs2`, `pfs-3`, `amiga-pfs`, `professional-file-system`), read/write, in `Pfs3Format.cs`, `Pfs3Reader.cs`, `Pfs3Writer.cs`, `Pfs3FilesystemPlugin.cs`; `image.amiga-rdb` (aliases `rdb`, `amiga-rdb`, `amigahdd`, `amiga-partition-table`) in `AmigaRdb.cs`, `AmigaRdbImagePlugin.cs`; docs: `docs/pfs3.md`.
+- Reader: `PFS\1`, `PFS\2`, `AFS\1`, `muAF`, `muPF`; 512-byte data sectors with 1024/2048/4096 reserved blocks; small and `MODE_SUPERINDEX` anode indexes; split/non-split anodes; directory extension fields (UID/GID/fsizex), long names up to 107 bytes, soft/hard links, timestamps and protection bits; raw partitions and RDB/HDF containers.
+- RDB plugin exposes `PART` partitions lazily as child images (offset/size/DOS type/geometry), leaving nested detection to PFS3, OS-9 and FFS/OFS plugins.
+- Writer: fresh volume with boot block, rootblock + reserved bitmap, rootblock extension, bitmap/anode indexes and blocks, directory blocks, contiguous file extents, options `pfs3.name`, `pfs3.type` (`pfs1`/`pfs2`/`afs`/`muaf`/`mupfs`), `pfs3.reserved-blksize`, `pfs3.blocks`.
+- Fixtures: `small.hdf.gz` (320 KiB `TestVol`, `DH0`) and `pfs.hdf.gz` (8 MiB real PFS3AIO volume, `PDH0`); validated with the Rust `pfs3` CLI from `metaneutrons/pfs3` (`info`/`ls`/`cat`/`check`).
+
+## OS-9 RBF (6809 / 68k / OS-9000)
+
+- `fs.os9` (aliases `rbf`, `os9rbf`, `os-9`, `coco-os9`, `os9-68k`, `os-9000`, `os9k`), read/write (writer is 6809 layout; reader supports all listed variants), in `Os9Rbf{Reader,Writer,FilesystemPlugin}.cs`; docs: `docs/os9.md`.
+- Reader: OS-9/6809 (256-byte sectors, Config/CoCo half-sector layout), OS-9/68k (256..4096-byte sectors, 28-byte names + 32-bit FD LSNs, `DD_LSNSIZE`/sync), OS-9000 big/little-endian (ID block, FD rings, small files, 43-char names), PC boot sector and MBR partitions; RDB partitions can be passed directly or through `image.amiga-rdb`.
+- Fixtures: `os9-test.os9` (ToolShed), `os9-68k-512.img.gz`, `os9k-le-512.img.gz`, `os9k-be-1024.img.gz` (generated with `os9-rbf-handler` `rbftool`/`rbfcheck`, all `no errors`).

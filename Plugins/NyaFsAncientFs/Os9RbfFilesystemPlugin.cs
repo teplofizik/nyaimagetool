@@ -7,13 +7,14 @@ namespace NyaFsAncientFs
     /// <summary>OS-9 RBF (CoCo OS-9 Level 1/2) filesystem plugin.</summary>
     public class Os9RbfFilesystemPlugin : FilesystemPlugin
     {
+
         public Os9RbfFilesystemPlugin() : base("fs.os9", "os9", true, true, false)
         {
         }
 
         public override string DisplayName => "OS-9 RBF";
 
-        public override string[] Aliases => new[] { "rbf", "os9rbf", "os-9", "coco-os9" };
+        public override string[] Aliases => new[] { "rbf", "os9rbf", "os-9", "coco-os9", "os9-68k", "os-9000", "os9k" };
 
         public override string[] Extensions => new[] { "os9" };
 
