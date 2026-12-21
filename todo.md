@@ -538,3 +538,11 @@ Journals/logs are currently read as-is; writers emit clean volumes. That covers 
 - [ ] **UBIFS**: replay journal heads (main area) on dirty master/log; log-structured JFFS2/YAFFS2/UBI are scanned and need no separate replay.
 
 General approach: prefer applying committed records to an in-memory copy/overlay (don't modify the file), report `journal=dirty / not replayed` and `IsComplete=false` when replay is missing or fails; for `store` either reject dirty volumes explicitly or replay before building. Tests: synthetic dirty images with one transaction + fixtures, oracles (`e2fsck -p`, `ntfsfix`, `xfs_repair`, `bfs_shell checkfs`, etc.).
+
+## 2026-12-21: Deleted-file recovery for QNX EFS/ETFS — TODO (not implemented)
+
+The `fs.qnxefs` and `fs.qnxetfs` readers currently expose only the live namespace; superseded/deleted records and older COW/transaction versions are not collected. Future work:
+
+- [ ] **QNX EFS (F3S)**: scan blocks/slots from all generations (including old copies left by COW supersede) and expose deleted/overwritten files through a separate recovery mode (e.g. a `/lost+found` view or a `recover` option), keeping it out of the live tree; use generation/seq numbers to skip stale duplicates and live versions.
+- [ ] **QNX ETFS**: collect deleted files from freed `.filetable` entries/pages after transaction replay; mark recovered data as incomplete when its block chain was partially reused.
+- [ ] Tests: synthetic images with deleted/overwritten files plus real fixtures; verify that plain `load/ls` is unchanged without the recovery option and that the recovery mode returns the expected names/contents.
