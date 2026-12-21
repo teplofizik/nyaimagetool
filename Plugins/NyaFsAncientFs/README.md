@@ -5,8 +5,8 @@ CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
 PFS3/PFS2/AFS/muAF/muPF and RDB partitioning (`.hdf`), SGI IRIX EFS
-(raw/volume-header disks and CD images), Macintosh File System
-(MFS, 1984), UNIX V6, OS-9 RBF (6809/68k/OS-9000), RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
+(raw/volume-header disks and CD images), Amstrad CPC AMSDOS/DSK, Macintosh
+File System (MFS, 1984), UNIX V6, OS-9 RBF (6809/68k/OS-9000), RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
 ANDOS, MicroDOS and NORD (Elektronika BK-0010/0011), Disk Copy 4.2 images and
 StuffIt 1.x/3.x archives.
 
@@ -370,6 +370,13 @@ by the plugin format `cpm`.
 - `fs.os9` (aliases `rbf`, `os9rbf`, `os-9`, `coco-os9`, `os9-68k`, `os-9000`, `os9k`), read/write (writer is 6809 layout; reader supports all listed variants), in `Os9Rbf{Reader,Writer,FilesystemPlugin}.cs`; docs: `docs/os9.md`.
 - Reader: OS-9/6809 (256-byte sectors, Config/CoCo half-sector layout), OS-9/68k (256..4096-byte sectors, 28-byte names + 32-bit FD LSNs, `DD_LSNSIZE`/sync), OS-9000 big/little-endian (ID block, FD rings, small files, 43-char names), PC boot sector and MBR partitions; RDB partitions can be passed directly or through `image.amiga-rdb`.
 - Fixtures: `os9-test.os9` (ToolShed), `os9-68k-512.img.gz`, `os9k-le-512.img.gz`, `os9k-be-1024.img.gz` (generated with `os9-rbf-handler` `rbftool`/`rbfcheck`, all `no errors`).
+
+## Amstrad CPC AMSDOS / DSK
+
+- `fs.amsdos` (aliases `amsdos`, `cpc`, `cpc-amsdos`, `amsdos-dsk`, `cpc-dsk`), read/write, in `CpcDskImage.cs`, `AmsdosFormat.cs`, `AmsdosReader.cs`, `AmsdosWriter.cs`, `AmsdosFilesystemPlugin.cs`; docs: `docs/amsdos.md`.
+- Reader: CPCEMU standard/Extended DSK containers (sector-ID lookup, interleaved tracks, mixed sizes), raw 40T x 1S x 9S x 512B DATA/SYSTEM disks and logical volumes; DATA (`C1..C9`, 180 blocks) and SYSTEM (`41..49`, 2 reserved tracks, 171 blocks) layouts; 64-entry CP/M directory with 16 KiB extents; 8.3 names, user areas `uNN`, read-only/hidden attributes; 128-byte AMSDOS header validation/stripping with type/load/exec/hidden xattrs (`user.amsdos.*`).
+- Writer: fresh Extended DSK (194,816 bytes, 40T/1S/9S x 512B, interleaved IDs like real CPC disks) with DATA or SYSTEM layout (`amsdos.format`), raw files padded with `0x1A` to 128-byte records, regenerated AMSDOS headers from `user.amsdos.type`/`load`/`exec`, hidden attribute and mode-derived read-only flag; up to 64 directory entries and 178/169 data blocks; flat root, uppercase 8.3 names, non-empty files only.
+- Fixtures: real `robot.dsk.gz` (DATA, 10 files) and `cpm22.dsk.gz` (SYSTEM, 24 files); validated against the independent Python CPC-DISK `cpc_dsk` reader/writer (`list`/`read`, exact payload SHA-256 for all files and `cpc-dsk write` compatibility).
 
 ## SGI IRIX EFS
 
