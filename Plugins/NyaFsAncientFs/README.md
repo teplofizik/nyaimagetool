@@ -335,3 +335,9 @@ by the plugin format `cpm`.
 
 - `fs.qnx4` (aliases `qnx4fs`, `qnx-4`, `qnx`), read/write, in `Qnx4Reader.cs`, `Qnx4Writer.cs`, `Qnx4FilesystemPlugin.cs`; docs: `docs/qnx4.md`.
 - Fixtures: `qnx4-sample.img.gz` (long names, symlinks) and `qnx4-floppy.img.gz` (hard links, long directory); validated with `chkfs` 0.3b and `dissect.qnxfs`.
+
+## QNX6
+
+- `fs.qnx6` (aliases `qnx6fs`, `qnx-6`, `power-safe`, `qnx-neutrino`), read/write, in `Qnx6Reader.cs`, `Qnx6Writer.cs`, `Qnx6FilesystemPlugin.cs`; docs: `docs/qnx6.md`.
+- Reader supports LE/BE, standard and MMI profiles, 512..4096 byte blocks and indirect trees up to 5 levels; writer emits standard-profile fresh images with selectable blocksize/endianness.
+- Fixtures: `qnx6-le.img.gz` and `qnx6-be.img.gz` (real big/little-endian images with long names, symlinks and nested directories); validated with `dissect.qnxfs`, an independent Python structural verifier and `qnx6ro` `gen_qnx6.py`.
