@@ -4,7 +4,7 @@ External plugin for legacy filesystems and wrappers. Supported formats:
 CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
-PFS3/PFS2/AFS/muAF/muPF, Amiga Smart File System SFS\0/SFS\2, RedoxFS (Redox OS), NILFS2 and RDB
+PFS3/PFS2/AFS/muAF/muPF, Amiga Smart File System SFS\0/SFS\2, RedoxFS (Redox OS), NILFS2, OpenVMS ODS-5/VMS EFS and RDB
 partitioning (`.hdf`), SGI IRIX EFS
 (raw/volume-header disks and CD images), Amstrad CPC AMSDOS/DSK, AtheOS /
 Syllable AFS (B+tree directories, journal replay), Plan 9 kfs and Fossil, Macintosh
@@ -435,6 +435,13 @@ by the plugin format `cpm`.
 - Reader: 512-byte blocks, primary/secondary home blocks with additive checksums (`DECFILE11B`), backup index header, index file bitmap, file headers with checksum, offsets, ident (20+66-byte name fields), VMS time and formats 1-3 retrieval pointers, extension-header chain, packed variable-length directory records with version collapse, storage bitmap; files 1..5 hidden in root.
 - Writer: fresh ODS-2 volume (boot, home/backup, backup index header, index bitmap, header table starting at file #1, `BITMAP.SYS` SCB + free bitmap, MFD + packed directories, contiguous extents in format-3 pointers); options `ods2.name`, `ods2.blocks`, `ods2.maxfiles`; ASCII names `[A-Za-z0-9$_-]` with one optional dot, 16-bit owner member/group, VMS protection nibbles and times, files/directories only; rejects symlinks/devices/FIFO/socket, reserved names, duplicates, invalid options/names and depth >64.
 - Fixture: `ods2-sample.img.gz` (independently built by `tools/checkers/ods2/ods2_tool.py`: 512x512 bytes, 64 maxfiles, nested `DEEP/SUB`, read-only file and 100000-byte file); checker validates fixture and C# writer output; WSL `ods2` 1.3 mounted/listed both and copied LF-terminated text.
+
+## OpenVMS ODS-5 / VMS EFS
+
+- `fs.ods5` (format `ods5`, aliases `ods-5`, `files-11-ods5`, `vms-ods5`, `openvms-ods5`, `vms-efs`, `openvms-efs`, `efs-vms`; extension `ods5`), read/write, in `Ods5Format.cs`, `Ods5Reader.cs`, `Ods5Writer.cs`, `Ods5FilesystemPlugin.cs`; docs: `docs/ods5.md`. VMS EFS = Extended File Specifications built on ODS-5 (not a separate filesystem; unrelated to easy-fs/SGI EFS).
+- Reader: ODS-5 level-5 home blocks (`0x0501`), level-5 file headers with 324-byte FI5 ident records (`control` ODS-2/ISO Latin-1/UCS-2, `namelen`, dates), FI5 at word 40 and map at word 202, level-2 header fallback, directory flags name types (`0/1/3`) and case-insensitive version collapse, names up to 236 bytes, deep dirs, hardlinks via `HARDLINKS` volume characteristic and header `linkcount`, symbolic link special files (`fileorg=4`, `rattrib=5`, Latin-1 target), format 1-3 extents, extension-header chains, storage/index bitmaps, VMS timestamps; unsupported specials/malformed records mark `IsComplete=false`; secondary home fallback.
+- Writer: fresh ODS-5 volume (boot, primary/backup level-5 home/backup index header, index bitmap, header table, `BITMAP.SYS` level-5 SCB, MFD/user dirs, contiguous format-3 extents); options `ods5.name`, `ods5.blocks`, `ods5.maxfiles`; names encoded as ODS-2 when fitting 39.39 grammar, else ISO Latin-1 or UCS-2, preserving case; supports files, directories, symlinks (Latin-1 targets <=512 KiB) and hardlinks (`HARDLINKS` characteristic + linkcount); rejects devices/FIFO/socket, xattrs, invalid characters/names/duplicates, reserved root names, bad options/sizes/label and depth >64.
+- Fixture: `NyaFsTests/Fixtures/ods5/ods5-sample.img.gz` (1 MiB, `ODS5FIX`, 128 maxfiles) independently built/checked by `tools/checkers/ods5/ods5_tool.py` (mixed/long/Latin-1/UCS-2 names, symlink, hardlinks, dotted/deep dirs, 60-entry dir, 200000-byte file); C# writer output also passes the Python checker. Structures cross-checked against Linux `linux-ods5` headers (`ods5_fs.h`); no real OpenVMS/ODS-5 disk or mount oracle was available. `Ods5Tests.cs` 6 tests.
 
 ## RSX-11M Files-11 ODS-1
 
