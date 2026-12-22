@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>D-Link DWR-921 uImage + raw SquashFS release. Read-only.</summary>
     public sealed class NyaFsDwr921Plugin : CompositeImagePlugin
     {
+        public override string Description => "D-Link DWR-921 uImage + raw SquashFS release. Read-only.";
+
         public NyaFsDwr921Plugin() : base("image.dlink-dwr921", "dlink-dwr921")
         {
         }

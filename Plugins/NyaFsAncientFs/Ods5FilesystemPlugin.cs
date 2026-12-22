@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>OpenVMS Files-11 ODS-5 (VMS Extended File Specifications) plugin (read/write).</summary>
     public class Ods5FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "OpenVMS Files-11 ODS-5 / VMS Extended File Specifications filesystem plugin (read/write): 512-byte blocks, ODS-5 home and level-5 file headers with FI5 ident records, ISO Latin-1 and UCS-2 names up to 236 bytes, case preservation, deep directories, hardlinks, symbolic links, storage/index bitmaps and contiguous format-3 extents.";
+
         public Ods5FilesystemPlugin() : base("fs.ods5", "ods5", true, true, false)
         {
         }

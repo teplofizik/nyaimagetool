@@ -13,6 +13,10 @@ namespace NyaFsGoldshell
     /// </summary>
     public sealed class NyaFsGoldshellPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Goldshell `.cpb` and `.ius` firmware reader. Read-only; CPB unwraps the gzip tar (`firmware.ius` + " +
+            "signature), IUS exposes its sections (bootloaders, uImages, SquashFS rootfs, boot scripts).";
+
         public NyaFsGoldshellPlugin() : base("image.goldshell", "goldshell")
         {
         }

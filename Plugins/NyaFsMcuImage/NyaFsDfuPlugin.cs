@@ -14,6 +14,11 @@ namespace NyaFsMcuImage
     /// </summary>
     public sealed class NyaFsDfuPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "DFU firmware reader: standard DFU 1.1 suffix and/or 16-byte LPC43xx DFU prefix. Exposes the stripped " +
+            "payload as a lazy child `firmware.bin` so nested formats (FIT, Zynq boot image, U-Boot env, raw ARM " +
+            "firmware) are detected normally.";
+
         public NyaFsDfuPlugin() : base("image.dfu", "dfu")
         {
         }

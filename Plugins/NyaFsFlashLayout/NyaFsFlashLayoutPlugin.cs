@@ -14,6 +14,11 @@ namespace NyaFsFlashLayout
     /// </summary>
     public class NyaFsFlashLayoutPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Raw SPI-NOR flash dump found on IP cameras (Ingenic T-series, Anyka, Goke, Rockchip RV1103, Allwinner " +
+            "V837S, ...). Partitions are exposed as Unknown elements so the regular pipeline detects the kernel / " +
+            "SquashFS / JFFS / JFFS2 / ROMFS inside each one.";
+
         public NyaFsFlashLayoutPlugin() : base("image.flash", "flash")
         {
         }

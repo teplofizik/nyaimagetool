@@ -8,6 +8,8 @@ namespace NyaFsMcuImage
     /// <summary>UF2 (USB Flashing Format) container. Read-only.</summary>
     public class NyaFsUf2Plugin : CompositeImagePlugin
     {
+        public override string Description => "UF2 (USB Flashing Format) container. Read-only.";
+
         public NyaFsUf2Plugin() : base("image.uf2", "uf2")
         {
         }

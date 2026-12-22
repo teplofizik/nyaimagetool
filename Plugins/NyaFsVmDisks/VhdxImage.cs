@@ -468,6 +468,8 @@ namespace NyaFsVmDisks
     /// <summary>Hyper-V VHDX virtual disk container (image.vhdx, read-only).</summary>
     public class VhdxImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "Hyper-V VHDX virtual disk container (image.vhdx, read-only).";
+
         public VhdxImagePlugin() : base("image.vhdx", "vhdx")
         {
         }

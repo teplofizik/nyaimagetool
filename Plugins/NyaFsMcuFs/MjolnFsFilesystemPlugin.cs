@@ -17,6 +17,10 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class MjolnFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "MjolnFS (styropyr0/MjolnFS) — flat filesystem for AT24C04..AT24C512 EEPROMs. Read/write. Reference: " +
+            "https://github.com/styropyr0/MjolnFS .";
+
         public MjolnFsFilesystemPlugin() : base("fs.mjolnfs", "mjolnfs", true, true, false)
         {
         }

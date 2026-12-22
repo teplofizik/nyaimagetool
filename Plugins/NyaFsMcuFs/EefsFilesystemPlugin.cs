@@ -18,6 +18,10 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class EefsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "NASA EEFS filesystem (also feilipu/avr_eefs). Read/write, flat namespace, up to 32 files. Format " +
+            "reference: https://github.com/nasa/EEFS and https://github.com/feilipu/avr_eefs.";
+
         private const string OptionFormat = "eefs";
         private const string OptionSpare = "spare";
         private const string OptionBigEndian = "bigendian";

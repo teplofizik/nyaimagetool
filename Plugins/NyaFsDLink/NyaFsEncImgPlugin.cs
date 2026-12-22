@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsEncImgPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link \"encimg\" firmware (DIR-822, DIR-842, DIR-850L A1/B1, DAP-1665, DAP-2610, DIR-2610): AES-256-CBC" +
+            "with a key derived from the image signature and a vendor seed. Read-only.";
+
         public NyaFsEncImgPlugin() : base("image.dlink-encimg", "dlink-encimg")
         {
         }

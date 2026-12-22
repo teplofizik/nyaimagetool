@@ -12,6 +12,11 @@ namespace NyaFsAncientFs
     /// </summary>
     public class MicrodosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "MicroDOS block filesystem plugin (Elektronika BK-0010/0011). The same catalog layout is used by the " +
+            "MicroDOS family, so NORTON and MKDOS disks are readable too; NORD and the AO-DOS extended format are left " +
+            "to their own readers.";
+
         public MicrodosFilesystemPlugin() : base("fs.microdos", "microdos", true, true, false)
         {
         }

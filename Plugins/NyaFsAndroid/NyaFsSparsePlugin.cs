@@ -12,6 +12,10 @@ namespace NyaFsAndroid
     /// </summary>
     public class NyaFsSparsePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Android sparse image. Expands the chunks and exposes `disk.img` so the usual filesystem detection can " +
+            "run. Read-only.";
+
         public NyaFsSparsePlugin() : base("image.sparse", "sparse")
         {
         }

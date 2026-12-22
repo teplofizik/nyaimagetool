@@ -13,6 +13,10 @@ namespace NyaFsEBook
     /// </summary>
     public sealed class NyaFsKoboPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Kobo / Tolino firmware update ZIP reader. Read-only; every archive entry is exposed as a child and " +
+            "inspected by the standard pipeline (KoboRoot.tgz is a gzip tar, upgrade/*/uImage is a uImage, etc.).";
+
         public NyaFsKoboPlugin() : base("image.kobo", "kobo")
         {
         }

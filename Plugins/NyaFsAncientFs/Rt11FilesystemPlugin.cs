@@ -9,6 +9,8 @@ namespace NyaFsAncientFs
     /// </summary>
     public class Rt11FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "RT-11 filesystem plugin (PDP-11, DVK, UKNC, SM EVM).";
+
         public Rt11FilesystemPlugin() : base("fs.rt11", "rt11", true, true, false)
         {
         }

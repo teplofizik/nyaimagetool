@@ -11,6 +11,10 @@ namespace NyaFsVxWorks
     /// </summary>
     public sealed class MemFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "VxWorks MemFS (\"OWFS\") read-only filesystem. Used by old TP-Link VxWorks firmwares (TL-WR543G and" +
+            "similar).";
+
         public MemFsFilesystemPlugin() : base("fs.memfs", "memfs", true, false, false)
         {
         }

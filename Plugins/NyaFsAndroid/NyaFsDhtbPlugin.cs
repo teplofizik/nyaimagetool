@@ -12,6 +12,10 @@ namespace NyaFsAndroid
     /// </summary>
     public sealed class NyaFsDhtbPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Samsung DHTB boot image (SM-T280 and similar). The `ANDROID!` payload is exposed as `boot` for the " +
+            "regular Android boot reader. Read-only.";
+
         public NyaFsDhtbPlugin() : base("image.dhtb", "dhtb")
         {
         }

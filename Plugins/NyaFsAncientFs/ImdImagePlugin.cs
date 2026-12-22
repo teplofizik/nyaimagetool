@@ -10,6 +10,10 @@ namespace NyaFsAncientFs
     /// </summary>
     public class ImdImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "ImageDisk wrapper. Uniform-geometry .imd images are exposed as a raw sector image so the normal " +
+            "filesystem detectors can inspect them.";
+
         public ImdImagePlugin() : base("image.imd", "imd")
         {
         }

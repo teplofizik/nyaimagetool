@@ -9,6 +9,8 @@ namespace NyaFsDLink
     /// <summary>D-Link FPKG archive. Read-only.</summary>
     public class NyaFsFpkgPlugin : CompositeImagePlugin
     {
+        public override string Description => "D-Link FPKG archive. Read-only.";
+
         public NyaFsFpkgPlugin() : base("image.dlink-fpkg", "dlink-fpkg")
         {
         }

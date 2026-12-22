@@ -8,6 +8,9 @@ namespace NyaFsAncientFs
     /// <summary>QNX6 (Power-Safe / qnx6fs) filesystem plugin for QNX Neutrino images.</summary>
     public class Qnx6FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "QNX6 (Power-Safe / qnx6fs) filesystem plugin (QNX Neutrino, standard and MMI images).";
+
         public Qnx6FilesystemPlugin() : base("fs.qnx6", "qnx6", true, true, false)
         {
         }

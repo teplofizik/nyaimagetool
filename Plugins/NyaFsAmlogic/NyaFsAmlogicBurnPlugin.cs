@@ -13,6 +13,10 @@ namespace NyaFsAmlogic
     /// </summary>
     public class NyaFsAmlogicBurnPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Amlogic SD burn firmware image (`*.burn.img`, `aml_sdc_burn`). Exposes all items; `boot`/`rootfs` are " +
+            "typically Android sparse images and `resource` is an `AML_RES!` image. Read-only.";
+
         public NyaFsAmlogicBurnPlugin() : base("image.amlogic-burn", "amlogic-burn")
         {
         }

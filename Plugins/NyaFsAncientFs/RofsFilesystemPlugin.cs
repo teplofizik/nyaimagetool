@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>Symbian OS / EPOC ROFS filesystem plugin (read/write).</summary>
     public class RofsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Symbian OS / EPOC ROFS read-only filesystem plugin (read/write): ROFS format 0x200 (also reads legacy ROFL entries), 48-byte image header with Symbian timestamp/version, directory tree with 16-byte TRofsDir headers, sorted offset tables, 16-byte UID/header cache in each 30-byte entry header, UTF-16LE names, 4-byte aligned files, empty files and directories.";
+
         public RofsFilesystemPlugin() : base("fs.rofs", "rofs", true, true, false)
         {
         }

@@ -12,6 +12,10 @@ namespace NyaFsBdl
     /// </summary>
     public sealed class NyaFsBdlPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "BDL firmware package (`ibdl` container, `ipkg` packages): package files are exposed as lazy children. " +
+            "Read-only.";
+
         public NyaFsBdlPlugin() : base("image.bdl", "bdl")
         {
         }

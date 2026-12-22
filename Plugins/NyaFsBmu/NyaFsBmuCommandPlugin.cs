@@ -5,6 +5,8 @@ namespace NyaFsBmu
 {
     public class NyaFsBmuCommandPlugin : NyaFs.Processor.Scripting.Plugins.CommandPlugin
     {
+        public override string Description => "Bitmain BMU commands: loadbmu and verifybmu for inspecting and verifying BMU firmware.";
+
         public NyaFsBmuCommandPlugin() : base("bmu")
         {
 

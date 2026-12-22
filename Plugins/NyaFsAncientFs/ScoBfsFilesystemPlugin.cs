@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>SCO UnixWare / OpenServer BFS filesystem plugin (read/write).</summary>
     public class ScoBfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "SCO UnixWare/OpenServer BFS filesystem plugin (read/write): 512-byte blocks, superblock magic 0x1BADFACE with two 6-byte labels, 64-byte inodes, flat root directory with 14-byte names and '.'/'..', contiguous files, empty files, Unix permissions/uid/gid/32-bit times and hardlinks.";
+
         public ScoBfsFilesystemPlugin() : base("fs.sco-bfs", "sco-bfs", true, true, false)
         {
         }

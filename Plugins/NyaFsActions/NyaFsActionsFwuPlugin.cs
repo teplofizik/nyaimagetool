@@ -12,6 +12,10 @@ namespace NyaFsActions
     /// </summary>
     public sealed class NyaFsActionsFwuPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Actions FWU firmware update container (`fwimage.upg`, e.g. Micca N7 / N8 / N10 / M123A-M photo frames). " +
+            "The update body is vendor-encrypted; this plugin validates the header and reports its metadata.";
+
         public NyaFsActionsFwuPlugin() : base("image.actions-fwu", "actions-fwu")
         {
         }

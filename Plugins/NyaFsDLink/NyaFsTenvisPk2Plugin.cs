@@ -12,6 +12,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsTenvisPk2Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Tenvis PK2 camera firmware (GM812x/Hi351x/DM365). Read-only; FILE sections are exposed by their stored " +
+            "paths, CMD sections in options.";
+
         public NyaFsTenvisPk2Plugin() : base("image.tenvis-pk2", "tenvis-pk2")
         {
         }

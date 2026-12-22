@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>MediaTek LK partition image. Read-only.</summary>
     public sealed class NyaFsMtkPlugin : CompositeImagePlugin
     {
+        public override string Description => "MediaTek LK partition image. Read-only.";
+
         public NyaFsMtkPlugin() : base("image.mtk", "mtk")
         {
         }

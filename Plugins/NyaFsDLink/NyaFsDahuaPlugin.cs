@@ -12,6 +12,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsDahuaPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Dahua IP camera/NVR firmware (\"DH\" + ZIP) read-only plugin. Entries are exposed as children (uImages" +
+            "are detected recursively by the pipeline).";
+
         public NyaFsDahuaPlugin() : base("image.dahua", "dahua")
         {
         }

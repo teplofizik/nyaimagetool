@@ -13,6 +13,10 @@ namespace NyaFsAvm
     /// </summary>
     public sealed class NyaFsAvmUimgPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "AVM uimg firmware container (\"VER3\", used by FRITZ!Box firmware update files, e.g. 6591/6660 Cable)." +
+            "Exposes its partitions as lazy children. Read-only.";
+
         public NyaFsAvmUimgPlugin() : base("image.avm-uimg", "avm-uimg")
         {
         }

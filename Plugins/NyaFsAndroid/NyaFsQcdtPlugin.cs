@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>Qualcomm QCDT device-tree table (old MSM boot/dt images). Read-only.</summary>
     public sealed class NyaFsQcdtPlugin : CompositeImagePlugin
     {
+        public override string Description => "Qualcomm QCDT device-tree table (old MSM boot/dt images). Read-only.";
+
         public NyaFsQcdtPlugin() : base("image.qcdt", "qcdt")
         {
         }

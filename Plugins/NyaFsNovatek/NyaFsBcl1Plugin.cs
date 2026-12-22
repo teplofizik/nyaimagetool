@@ -12,6 +12,10 @@ namespace NyaFsNovatek
     /// </summary>
     public class NyaFsBcl1Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Novatek BCL1 camera firmware. Decompresses the Mona LZ payload and exposes it as `firmware.bin`. " +
+            "Read-only.";
+
         public NyaFsBcl1Plugin() : base("image.bcl1", "bcl1")
         {
         }

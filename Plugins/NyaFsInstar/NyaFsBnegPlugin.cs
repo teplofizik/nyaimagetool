@@ -13,6 +13,11 @@ namespace NyaFsInstar
     /// </summary>
     public sealed class NyaFsBnegPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "INSTAR BNEG firmware: a tiny header followed by `kernel` and `rootfs`. Both are exposed as lazy children " +
+            "so the usual kernel/filesystem plugins detect them (ROMFS rootfs in the known IN-2905 v2 image). " +
+            "Read-only.";
+
         public NyaFsBnegPlugin() : base("image.bneg", "bneg")
         {
         }

@@ -8,6 +8,9 @@ namespace NyaFsAncientFs
     /// <summary>QNX ETFS (Embedded Transaction File System) plugin for raw flash images.</summary>
     public class QnxEtfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "QNX ETFS (Embedded Transaction File System) flash filesystem plugin (transaction replay, .filetable).";
+
         public QnxEtfsFilesystemPlugin() : base("fs.qnxetfs", "qnxetfs", true, true, false)
         {
         }

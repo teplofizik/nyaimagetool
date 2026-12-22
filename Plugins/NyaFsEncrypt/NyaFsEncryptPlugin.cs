@@ -5,6 +5,8 @@ namespace NyaFsIncmEncrypt
 {
     public class NyaFsEncryptPlugin : NyaFs.Processor.Scripting.Plugins.CommandPlugin
     {
+        public override string Description => "Encrypt/decrypt commands for image payloads.";
+
         public NyaFsEncryptPlugin() : base("encrypt")
         {
 

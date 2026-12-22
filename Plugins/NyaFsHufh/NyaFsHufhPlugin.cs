@@ -17,6 +17,13 @@ namespace NyaFsHufh
     /// </summary>
     public class NyaFsHufhPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Fullhan `HUFH` recovery ROM (the SD-card backup written by Fullhan-based IP cameras, e.g. " +
+            "`P05H_recovery.rom`). The header and the u32 CRC32 values are parsed, and every valid partition is " +
+            "exposed as a lazy child so the standard pipeline can detect uImage/SquashFS/JFFS2 inside. Read-only: the " +
+            "recovery ROM is created by the camera, and both the header and the trailing data CRC32 are reported but " +
+            "never regenerated.";
+
         public NyaFsHufhPlugin() : base("image.hufh", "hufh")
         {
         }

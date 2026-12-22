@@ -11,6 +11,8 @@ namespace NyaFsDLink
     /// </summary>
     public class NyaFsDLinkPlugin : CompositeImagePlugin
     {
+        public override string Description => "D-Link router firmware (WRGG/HDR0/CR6B/uImage variants). Read-only: vendor images are signed/encrypted.";
+
         public NyaFsDLinkPlugin() : base("image.dlink", "dlink")
         {
         }

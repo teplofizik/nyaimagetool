@@ -15,6 +15,10 @@ namespace NyaFsParrot
     /// </summary>
     public sealed class PlfFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Parrot PLF firmware as a read-only filesystem: the 0x09 entries form the `/etc`, `/boot` ... tree (files, " +
+            "directories, symlinks) and the partition blobs are exposed as `part_*` files in the root.";
+
         public PlfFilesystemPlugin() : base("fs.plf", "plf", true, false, false)
         {
         }

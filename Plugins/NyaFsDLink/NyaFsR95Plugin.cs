@@ -12,6 +12,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsR95Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link R95/M95/R36/M36 camera firmware: AES-256-CBC OpenSSL container with four public delink passwords; " +
+            "decrypted payload is a DTB. Read-only.";
+
         public NyaFsR95Plugin() : base("image.dlink-r95", "dlink-r95")
         {
         }

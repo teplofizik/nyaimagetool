@@ -13,6 +13,11 @@ namespace NyaFsUboot
     /// </summary>
     public class FipImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "ARM Trusted Firmware FIP container (also used by CVITEK CV1835). Read-only: components are exposed by " +
+            "their documented UUID (bl2/bl31/bl32/bl33/...), so nested FIT/U-Boot/LZMA/DTB detection runs on each " +
+            "entry.";
+
         public FipImagePlugin() : base("image.fip", "fip") { }
 
         public override string DisplayName => "ARM Trusted Firmware FIP";

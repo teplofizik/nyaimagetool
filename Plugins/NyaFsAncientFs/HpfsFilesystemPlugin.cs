@@ -8,6 +8,9 @@ namespace NyaFsAncientFs
     /// <summary>OS/2 HPFS filesystem plugin (read/write).</summary>
     public class HpfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "OS/2 HPFS filesystem plugin (boot/super/spare blocks, bitmaps, FNODE/ALSEC extent trees, directory B-trees, EAs and POSIX metadata).";
+
         public HpfsFilesystemPlugin() : base("fs.hpfs", "hpfs", true, true, false)
         {
         }

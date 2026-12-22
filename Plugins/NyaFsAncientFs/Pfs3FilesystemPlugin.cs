@@ -8,6 +8,9 @@ namespace NyaFsAncientFs
     /// <summary>Amiga PFS3 / PFS2 (Professional File System) plugin (read/write).</summary>
     public class Pfs3FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Amiga PFS3/PFS2 (Professional File System) plugin (PFS\\1/PFS\\2/AFS/muAF/muPF, 1-4K reserved blocks, anode chains, soft/hard links, UID/GID, long names).";
+
 
         public Pfs3FilesystemPlugin() : base("fs.pfs3", "pfs3", true, true, false)
         {

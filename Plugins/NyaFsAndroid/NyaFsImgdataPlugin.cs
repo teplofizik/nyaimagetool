@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>Qualcomm/LG bootloader imgdata splash container. Read-only.</summary>
     public sealed class NyaFsImgdataPlugin : CompositeImagePlugin
     {
+        public override string Description => "Qualcomm/LG bootloader imgdata splash container. Read-only.";
+
         public NyaFsImgdataPlugin() : base("image.android-imgdata", "android-imgdata")
         {
         }

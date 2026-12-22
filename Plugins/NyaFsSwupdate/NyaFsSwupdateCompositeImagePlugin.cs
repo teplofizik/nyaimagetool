@@ -16,6 +16,10 @@ namespace NyaFsSwupdate
     /// </summary>
     public class NyaFsSwupdateCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "SWUpdate (.swu) package: a CPIO newc archive containing sw-description, optional signature, images and " +
+            "files. Used by SWUpdate and Canaan Avalon Nano3 firmware (among others).";
+
         public NyaFsSwupdateCompositeImagePlugin() : base("image.swu", "swu")
         {
         }

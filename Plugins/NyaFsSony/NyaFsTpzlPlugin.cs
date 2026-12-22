@@ -13,6 +13,10 @@ namespace NyaFsSony
     /// </summary>
     public class NyaFsTpzlPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Sony TPZL partition image. Decompresses the LZ77/stored blocks and exposes the result as `partition.bin` " +
+            "so the normal pipeline can detect cramfs, SquashFS or a raw payload. Read-only.";
+
         public NyaFsTpzlPlugin() : base("image.tpzl", "tpzl")
         {
         }

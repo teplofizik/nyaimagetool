@@ -12,6 +12,8 @@ namespace NyaFsRockchip
     /// </summary>
     public sealed class NyaFsRkbootPlugin : CompositeImagePlugin
     {
+        public override string Description => "Rockchip RKBoot / MiniLoaderAll image: entries (471/472/loader) are exposed as lazy children. Read-only.";
+
         public NyaFsRkbootPlugin() : base("image.rkboot", "rkboot")
         {
         }

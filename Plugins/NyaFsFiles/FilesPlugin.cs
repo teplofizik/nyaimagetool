@@ -5,6 +5,8 @@ namespace NyaFsFiles
 {
     public class FilesPlugin : NyaFs.Processor.Scripting.Plugins.CommandPlugin
     {
+        public override string Description => "File editing commands: copy, download, remove, loaddir, loadzip and gen.* helpers.";
+
         public FilesPlugin() : base("files")
         {
 

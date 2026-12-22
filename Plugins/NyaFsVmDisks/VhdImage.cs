@@ -482,6 +482,8 @@ namespace NyaFsVmDisks
     /// <summary>Microsoft VHD virtual disk container (image.vhd, read-only).</summary>
     public class VhdImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "Microsoft VHD virtual disk container (image.vhd, read-only).";
+
         public VhdImagePlugin() : base("image.vhd", "vhd")
         {
         }

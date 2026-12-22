@@ -12,6 +12,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsDap1610Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link DAP-1610 B1 firmware: OpenSSL AES-256-CBC container with the public delink password; decrypted " +
+            "payload is a TAR archive. Read-only.";
+
         public NyaFsDap1610Plugin() : base("image.dlink-dap1610", "dlink-dap1610")
         {
         }

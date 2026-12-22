@@ -8,6 +8,8 @@ namespace NyaFsMcuImage
     /// <summary>Intel HEX (IHEX) firmware image. Read-only.</summary>
     public class NyaFsIhexPlugin : CompositeImagePlugin
     {
+        public override string Description => "Intel HEX (IHEX) firmware image. Read-only.";
+
         public NyaFsIhexPlugin() : base("image.ihex", "ihex")
         {
         }

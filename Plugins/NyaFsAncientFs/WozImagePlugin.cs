@@ -10,6 +10,10 @@ namespace NyaFsAncientFs
     /// </summary>
     public class WozImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "WOZ Apple II 5.25\" wrapper. Decodes the track bitstream into a ProDOS logical-sector image exposed as a" +
+            "`disk.po` child.";
+
         public WozImagePlugin() : base("image.woz", "woz")
         {
         }

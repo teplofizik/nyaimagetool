@@ -11,6 +11,9 @@ namespace NyaFsBfs
     /// <summary>Haiku package (.hpkg, HPKG format 2.x) reader and writer.</summary>
     public sealed class HpkgFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Haiku package (.hpkg) reader and writer: compressed heap (none/zlib/zstd), package attributes, files/directories/symlinks, permissions, times and xattrs.";
+
         public HpkgFilesystemPlugin() : base("fs.hpkg", "hpkg", true, true, false)
         {
         }

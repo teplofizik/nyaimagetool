@@ -5,6 +5,8 @@ namespace NyaFsTftp
 {
     public class TFtpClientPlugin : NyaFs.Processor.Scripting.Plugins.CommandPlugin
     {
+        public override string Description => "TFTP client commands: tftpget and tftpput.";
+
         public TFtpClientPlugin() : base("tftpclient")
         {
 

@@ -12,6 +12,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsHiSiliconFlsPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "HiSilicon \"HDVS\" camera FLS firmware. Read-only; images are exposed by their stored names and verified" +
+            "with their zlib CRC32.";
+
         public NyaFsHiSiliconFlsPlugin() : base("image.hisilicon-fls", "hisilicon-fls")
         {
         }

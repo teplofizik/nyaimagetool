@@ -8,6 +8,8 @@ namespace NyaFsRemote
     /// <summary>SSH/SCP/SFTP protocol provider for the core remoteget/remoteput commands.</summary>
     public sealed class RemoteProtocolPlugin : RemoteFilesystemPlugin
     {
+        public override string Description => "SSH/SCP/SFTP protocol provider for the core remoteget/remoteput commands.";
+
         public RemoteProtocolPlugin() : base("remote-protocols")
         {
         }

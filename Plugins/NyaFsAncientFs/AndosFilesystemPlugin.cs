@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>ANDOS (Elektronika BK-0010/0011) filesystem plugin.</summary>
     public class AndosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "ANDOS (Elektronika BK-0010/0011) filesystem plugin.";
+
         public AndosFilesystemPlugin() : base("fs.andos", "andos", true, true, false)
         {
         }

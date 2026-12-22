@@ -12,6 +12,10 @@ namespace NyaFsTpLinkFw
     /// </summary>
     public sealed class NyaFsTpLinkSafeloaderPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "TP-Link safeloader factory image (preamble + MD5 + 0x1000 header + text \"fwup-ptn\" table + partitions)." +
+            "Read-only.";
+
         public NyaFsTpLinkSafeloaderPlugin() : base("image.tplink-safeloader", "tplink-safeloader")
         {
         }

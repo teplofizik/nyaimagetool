@@ -7,6 +7,8 @@ namespace NyaFsEducational
     /// <summary>OS/161 SFS filesystem plugin (read/write).</summary>
     public class Sfs161FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "OS/161 SFS filesystem plugin (read/write).";
+
         public Sfs161FilesystemPlugin() : base("fs.sfs161", "sfs161", true, true, false)
         {
         }

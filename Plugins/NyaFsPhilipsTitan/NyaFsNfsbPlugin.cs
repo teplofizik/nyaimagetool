@@ -13,6 +13,11 @@ namespace NyaFsPhilipsTitan
     /// </summary>
     public class NyaFsNfsbPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Novatek NFSB secure-filesystem wrapper (Philips Titan OS). The 0x1000-byte header is dropped and the " +
+            "inner SquashFS (usually 4.0 LZO) is exposed as a lazy child. The dm-verity/RSA layer is not verified or " +
+            "rebuilt (read-only).";
+
         public NyaFsNfsbPlugin() : base("image.nfsb", "nfsb")
         {
         }

@@ -16,6 +16,11 @@ namespace NyaFsLuks
     /// </summary>
     public class NyaFsLuksPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "LUKS1 encrypted container (aes-xts-plain64). Read-only. The passphrase is resolved from the environment, " +
+            "the KeyStore profile `luks/ ` or `plugins/keys/luks/ .key`; it is never stored in this plugin. Without a " +
+            "key the container is still inspected and reports its UUID/cipher, so the key can be added later.";
+
         public NyaFsLuksPlugin() : base("image.luks", "luks")
         {
         }

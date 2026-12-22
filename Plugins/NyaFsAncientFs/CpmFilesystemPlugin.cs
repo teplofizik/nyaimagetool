@@ -9,6 +9,8 @@ namespace NyaFsAncientFs
     /// </summary>
     public class CpmFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "External plugin for ancient filesystems. Currently provides read-only CP/M.";
+
         public CpmFilesystemPlugin() : base("fs.cpm", "cpm", true, true, false)
         {
         }

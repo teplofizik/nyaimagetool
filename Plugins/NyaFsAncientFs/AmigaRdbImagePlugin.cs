@@ -15,6 +15,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class AmigaRdbImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Amiga Rigid Disk Block (RDB/RDSK) partition table reader. Partitions are exposed as lazy child images for PFS3/PFS2, Amiga SFS/SFS2, OS-9, FFS/OFS and other filesystem plugins.";
+
 
         public AmigaRdbImagePlugin() : base("image.amiga-rdb", "amiga-rdb")
         {

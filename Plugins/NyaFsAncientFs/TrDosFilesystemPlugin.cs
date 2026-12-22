@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>TR-DOS (ZX Spectrum) filesystem plugin.</summary>
     public class TrDosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "TR-DOS (ZX Spectrum) filesystem plugin.";
+
         public TrDosFilesystemPlugin() : base("fs.trdos", "trdos", true, true, false)
         {
         }

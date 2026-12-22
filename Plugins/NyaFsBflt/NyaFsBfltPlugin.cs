@@ -9,6 +9,8 @@ namespace NyaFsBflt
     /// <summary>uClinux bFLT executable. Read-only.</summary>
     public class NyaFsBfltPlugin : CompositeImagePlugin
     {
+        public override string Description => "uClinux bFLT executable. Read-only.";
+
         public NyaFsBfltPlugin() : base("image.bflt", "bflt")
         {
         }

@@ -12,6 +12,10 @@ namespace NyaFsPx4
     /// </summary>
     public sealed class NyaFsPx4Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "PX4 `.px4` firmware manifest: a JSON document with base64+zlib compressed firmware, parameter XML and " +
+            "airframe XML. Read-only.";
+
         public NyaFsPx4Plugin() : base("image.px4", "px4")
         {
         }

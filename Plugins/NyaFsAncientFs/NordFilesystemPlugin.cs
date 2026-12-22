@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>NORD (Elektronika BK-0010/0011) filesystem plugin.</summary>
     public class NordFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "NORD (Elektronika BK-0010/0011) filesystem plugin.";
+
         public NordFilesystemPlugin() : base("fs.nord", "nord", true, true, false)
         {
         }

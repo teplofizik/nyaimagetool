@@ -11,6 +11,8 @@ namespace NyaFsTftp
 {
     class TFtpServerPlugin : NyaFs.ImageFormat.Plugins.Base.ServicePlugin
     {
+        public override string Description => "TFTP server (UDP) for serving registered image mappings and files from the server directory.";
+
         int Port = 69;
         TftpServer server;
         string ServerDirectory = "./";

@@ -12,6 +12,8 @@ namespace NyaFsDraytek
     /// </summary>
     public sealed class NyaFsDraytekPlugin : CompositeImagePlugin
     {
+        public override string Description => "DrayTek DrayBoot firmware container (Vigor 2860/2862 and relatives). Read-only.";
+
         public NyaFsDraytekPlugin() : base("image.draytek-drayboot", "draytek-drayboot")
         {
         }

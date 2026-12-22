@@ -10,6 +10,9 @@ namespace NyaFsBfs
     /// <summary>Be File System (BeOS / Haiku BFS) filesystem plugin (read/write).</summary>
     public sealed class BfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Be File System (BeOS/Haiku BFS) reader and writer (1/2/4/8 KiB blocks, B+tree directories, attributes, symlinks).";
+
         public BfsFilesystemPlugin() : base("fs.bfs", "bfs", true, true, false)
         {
         }

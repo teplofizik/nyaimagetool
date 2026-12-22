@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>TRS-80 DMK image with a CP/M filesystem.</summary>
     public class DmkCpmFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "TRS-80 DMK image with a CP/M filesystem.";
+
         public DmkCpmFilesystemPlugin() : base("fs.dmk-cpm", "dmk-cpm", true, true, false)
         {
         }

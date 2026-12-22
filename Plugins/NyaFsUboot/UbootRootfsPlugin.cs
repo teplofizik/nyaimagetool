@@ -15,6 +15,11 @@ namespace NyaFsUboot
     /// </summary>
     public sealed class UbootRootfsPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Generic legacy uImage with a trailing SquashFS rootfs (for example D-Link/OpenWrt factory images built as " +
+            "plain uImage + rootfs). Kept at a low priority so vendor-specific containers win when present; lower than " +
+            "vendor plugins but above the core single-payload legacy reader. Read-only.";
+
         public UbootRootfsPlugin() : base("image.uimage-rootfs", "uimage-rootfs")
         {
         }

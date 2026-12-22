@@ -11,6 +11,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class AmsdosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Amstrad CPC AMSDOS / CP/M 2.2 filesystem plugin (read/write): CPCEMU standard and Extended DSK containers, raw CPC sector images, DATA (180 blocks) and SYSTEM (2 reserved tracks, 171 blocks) layouts, 8.3 names, 128-byte AMSDOS headers, interleaved sector IDs.";
+
         public AmsdosFilesystemPlugin() : base("fs.amsdos", "amsdos", true, true, false)
         {
         }

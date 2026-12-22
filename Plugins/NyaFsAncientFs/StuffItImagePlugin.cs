@@ -10,6 +10,10 @@ namespace NyaFsAncientFs
     /// </summary>
     public class StuffItImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "StuffIt 1.x/3.x archive wrapper. Data forks are exposed as child files; Disk Copy/MFS/HFS detection then " +
+            "runs on the extracted content.";
+
         public StuffItImagePlugin() : base("image.sit", "sit")
         {
         }

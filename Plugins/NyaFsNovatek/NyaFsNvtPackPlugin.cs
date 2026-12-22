@@ -14,6 +14,11 @@ namespace NyaFsNovatek
     /// </summary>
     public sealed class NyaFsNvtPackPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Novatek NVTPACK dashcam firmware container (Viofo A119 V3 / A329S, 70mai A810S and similar). Exposes " +
+            "partitions as lazy children; CKSM partition headers are validated and stripped so nested BCL1/UBI " +
+            "payloads are detected normally.";
+
         public NyaFsNvtPackPlugin() : base("image.nvtpack", "nvtpack")
         {
         }

@@ -9,6 +9,8 @@ namespace NyaFsAvb
     /// <summary>Android Verified Boot 2.0 vbmeta image. Read-only metadata container.</summary>
     public sealed class NyaFsAvbPlugin : CompositeImagePlugin
     {
+        public override string Description => "Android Verified Boot 2.0 vbmeta image. Read-only metadata container.";
+
         public NyaFsAvbPlugin() : base("image.avb", "avb")
         {
         }

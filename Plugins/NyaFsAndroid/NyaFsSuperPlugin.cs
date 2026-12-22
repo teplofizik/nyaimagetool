@@ -12,6 +12,8 @@ namespace NyaFsAndroid
     /// </summary>
     public class NyaFsSuperPlugin : CompositeImagePlugin
     {
+        public override string Description => "Android dynamic-partition container (`super.img`). Exposes every logical partition as a child. Read-only.";
+
         public NyaFsSuperPlugin() : base("image.super", "super")
         {
         }

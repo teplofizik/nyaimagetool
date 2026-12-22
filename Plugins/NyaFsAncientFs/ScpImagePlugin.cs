@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>SCP Apple II flux image wrapper, exposed as a ProDOS-order image.</summary>
     public class ScpImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "SCP Apple II flux image wrapper, exposed as a ProDOS-order image.";
+
         private const int HeaderSize = 16;
 
         public ScpImagePlugin() : base("image.scp", "scp")

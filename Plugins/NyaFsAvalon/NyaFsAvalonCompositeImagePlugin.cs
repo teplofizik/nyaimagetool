@@ -13,6 +13,10 @@ namespace NyaFsAvalon
     /// </summary>
     public class NyaFsAvalonCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Canaan Avalon Upgrade Package (AUP). The package is a metadata header followed by an opaque firmware " +
+            "payload (usually encrypted).";
+
         public NyaFsAvalonCompositeImagePlugin() : base("image.aup", "aup")
         {
         }

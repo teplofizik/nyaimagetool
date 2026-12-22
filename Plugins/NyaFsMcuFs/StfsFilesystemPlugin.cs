@@ -15,6 +15,11 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class StfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "STfs (BACKPMAN v2.0 / Azure RTOS) filesystem plugin. Read-only: the format has no on-disk magic, " +
+            "detection is structural (sector tags, descriptor chains, absolute chunk addresses). Reference: " +
+            "https://github.com/Indemsys/Backup-controller_BACKPMAN-v2.0 .";
+
         public StfsFilesystemPlugin() : base("fs.stfs", "stfs", true, false, false)
         {
         }

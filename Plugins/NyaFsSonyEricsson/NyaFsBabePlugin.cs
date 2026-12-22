@@ -14,6 +14,11 @@ namespace NyaFsSonyEricsson
     /// </summary>
     public sealed class NyaFsBabePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Sony Ericsson BABE firmware (`.mbn` / `.fbn`): the header is followed by blocks with load addresses. Each " +
+            "block is exposed as a lazy child (`blk_ `), so code and the semcfs image can be extracted individually. " +
+            "Read-only.";
+
         public NyaFsBabePlugin() : base("image.babe", "babe")
         {
         }

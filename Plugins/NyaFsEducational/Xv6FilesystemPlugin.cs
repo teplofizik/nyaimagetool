@@ -8,6 +8,8 @@ namespace NyaFsEducational
     /// <summary>xv6 (MIT) filesystem plugin (read/write); 512 and 1024-byte blocks.</summary>
     public class Xv6FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "xv6 (MIT) filesystem plugin (read/write); 512 and 1024-byte blocks.";
+
         public Xv6FilesystemPlugin() : base("fs.xv6", "xv6", true, true, false)
         {
         }

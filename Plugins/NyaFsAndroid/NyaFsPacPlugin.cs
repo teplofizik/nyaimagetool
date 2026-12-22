@@ -12,6 +12,10 @@ namespace NyaFsAndroid
     /// </summary>
     public sealed class NyaFsPacPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Spreadtrum/Unisoc PAC firmware (Android download-mode package). Entries are exposed lazily as children; " +
+            "read-only.";
+
         public NyaFsPacPlugin() : base("image.spd-pac", "spd-pac")
         {
         }

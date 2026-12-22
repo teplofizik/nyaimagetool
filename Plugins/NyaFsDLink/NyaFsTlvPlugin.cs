@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsTlvPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link TLV (magic 64 80 19 40) encrypted firmware: key is derived from the model and board id in the " +
+            "header (HMAC-SHA1 + MD5 EVP_BytesToKey). Read-only.";
+
         public NyaFsTlvPlugin() : base("image.dlink-tlv", "dlink-tlv")
         {
         }

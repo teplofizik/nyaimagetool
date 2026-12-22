@@ -208,6 +208,8 @@ namespace NyaFsVmDisks
     /// <summary>VirtualBox VDI virtual disk container (image.vdi, read-only).</summary>
     public class VdiImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "VirtualBox VDI virtual disk container (image.vdi, read-only).";
+
         public VdiImagePlugin() : base("image.vdi", "vdi")
         {
         }

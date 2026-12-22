@@ -11,6 +11,10 @@ namespace NyaFsNetgear
     /// </summary>
     public class NyaFsNetgearPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Netgear router firmware reader: CHK (`*#$^`) and text-header IMG. Read-only: CHK checksums and image " +
+            "signatures are not regenerated.";
+
         public NyaFsNetgearPlugin() : base("image.netgear", "netgear")
         {
         }

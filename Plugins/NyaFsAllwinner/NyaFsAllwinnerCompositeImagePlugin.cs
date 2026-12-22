@@ -13,6 +13,11 @@ namespace NyaFsAllwinner
     /// </summary>
     public class NyaFsAllwinnerCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Allwinner \"IMAGEWTY\" firmware image: a container of partitions (each with a 1024-byte file header). See" +
+            "FORMAT.md / awutils imagewty.h. Partitions are returned as Unknown so the pipeline re-runs detection on" +
+            "each (FIT / uImage / squashfs / ext4 / ...).";
+
         public NyaFsAllwinnerCompositeImagePlugin() : base("image.wty", "wty")
         {
         }

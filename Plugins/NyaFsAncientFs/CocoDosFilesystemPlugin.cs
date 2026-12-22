@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>Tandy Color Computer Disk BASIC (.dsk) plugin.</summary>
     public class CocoDosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Tandy Color Computer Disk BASIC (.dsk) plugin.";
+
         public CocoDosFilesystemPlugin() : base("fs.cocodos", "cocodos", true, true, false)
         {
         }

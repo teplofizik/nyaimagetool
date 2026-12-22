@@ -12,6 +12,8 @@ namespace NyaFsLuxul
     /// </summary>
     public sealed class NyaFsLxlPlugin : CompositeImagePlugin
     {
+        public override string Description => "Luxul `LXL#` firmware: header + payload image + D# certificate/signature blobs. Read-only.";
+
         public NyaFsLxlPlugin() : base("image.lxl", "lxl")
         {
         }

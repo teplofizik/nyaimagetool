@@ -8,6 +8,8 @@ namespace NyaFsAncientFs
     /// <summary>UNIX V6 (PDP-11) filesystem plugin (read/write).</summary>
     public class V6FsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "UNIX V6 (PDP-11) filesystem plugin (read/write).";
+
         public V6FsFilesystemPlugin() : base("fs.v6", "v6", true, true, false)
         {
         }

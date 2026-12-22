@@ -12,6 +12,10 @@ namespace NyaFsAmlogic
     /// </summary>
     public class NyaFsAmlogicResourcePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Amlogic resource image (`AML_RES!`), used for logos and bootup pictures. Each entry is exposed as a child " +
+            "(usually BMP/JPEG). Read-only.";
+
         public NyaFsAmlogicResourcePlugin() : base("image.amlogic-res", "amlogic-res")
         {
         }

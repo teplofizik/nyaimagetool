@@ -9,6 +9,8 @@ namespace NyaFsImageInfo
     /// <summary>Image metadata (headers/EXIF only; pixels are never decoded).</summary>
     public sealed class NyaFsImageInfoPlugin : CompositeImagePlugin
     {
+        public override string Description => "Image metadata (headers/EXIF only; pixels are never decoded).";
+
         public NyaFsImageInfoPlugin() : base("image.image-info", "image-info")
         {
         }

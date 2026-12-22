@@ -12,6 +12,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class FossilFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Plan 9 Fossil filesystem plugin (read/write): header at 128 KiB, superblock, 14-byte block labels, local Venti-style entries and pointer trees, MetaBlock directories with DirEntry records, root wrapper streams.";
+
         public FossilFilesystemPlugin() : base("fs.fossil", "fossil", true, true, false)
         {
         }

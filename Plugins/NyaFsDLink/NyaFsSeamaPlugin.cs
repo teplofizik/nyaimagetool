@@ -12,6 +12,10 @@ namespace NyaFsDLink
     /// </summary>
     public class NyaFsSeamaPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link SEAMA firmware. Each record with an image is exposed as a child so the pipeline can detect " +
+            "LZMA/uboot/SquashFS inside. Read-only.";
+
         public NyaFsSeamaPlugin() : base("image.seama", "seama")
         {
         }

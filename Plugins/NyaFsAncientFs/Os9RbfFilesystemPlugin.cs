@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>OS-9 RBF (CoCo OS-9 Level 1/2) filesystem plugin.</summary>
     public class Os9RbfFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "OS-9 RBF (6809, 68k, OS-9000 big/little-endian, CoCo half-sector disks, PC boot sector and MBR partitions).";
+
 
         public Os9RbfFilesystemPlugin() : base("fs.os9", "os9", true, true, false)
         {

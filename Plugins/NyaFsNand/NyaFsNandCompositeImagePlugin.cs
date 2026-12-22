@@ -21,6 +21,13 @@ namespace NyaFsNand
     /// </summary>
     public class NyaFsNandCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Raw NAND chip dump (page data interleaved with the spare/OOB area). There is no container magic, so the" +
+            "geometry (page size, spare size, eraseblock size) is recovered heuristically from the dump itself and" +
+            "used areas are exposed as block-aligned \"Unknown\" children with the OOB stripped. The regular pipeline" +
+            "then detects UBI/UBIFS/Android/ext/squashfs/... inside every region. Alias \"mtd\"/\"nanddump\" or" +
+            "explicit format \"nand\" can be used to force loading: load dump.bin all nand";
+
         public NyaFsNandCompositeImagePlugin() : base("image.nand", "nand")
         {
         }

@@ -511,6 +511,10 @@ namespace NyaFsAndroid
     /// </summary>
     public sealed class NyaFsDatPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Android full-OTA block data (`system.new.dat` / `system.new.dat.br`) combined with the sibling " +
+            "`system.transfer.list`. Read-only.";
+
         public NyaFsDatPlugin() : base("image.android-dat", "android-dat")
         {
         }

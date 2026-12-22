@@ -13,6 +13,10 @@ namespace NyaFsSonyEricsson
     /// </summary>
     public sealed class NyaFsSemcfsPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Sony Ericsson semcfs (DB2020 FS image version 26). The raw segment image is normalized through its block " +
+            "maps and the FAT12/FAT16 partitions found in the result are exposed as children. Read-only.";
+
         public NyaFsSemcfsPlugin() : base("image.semcfs", "semcfs")
         {
         }

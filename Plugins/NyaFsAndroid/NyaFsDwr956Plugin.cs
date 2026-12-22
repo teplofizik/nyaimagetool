@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>D-Link DWR-956 release image (LZMA kernel + raw SquashFS). Read-only.</summary>
     public sealed class NyaFsDwr956Plugin : CompositeImagePlugin
     {
+        public override string Description => "D-Link DWR-956 release image (LZMA kernel + raw SquashFS). Read-only.";
+
         public NyaFsDwr956Plugin() : base("image.dlink-rtl", "dlink-rtl")
         {
         }

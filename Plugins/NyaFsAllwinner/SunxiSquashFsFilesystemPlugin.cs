@@ -12,6 +12,11 @@ namespace NyaFsAllwinner
     /// </summary>
     public sealed class SunxiSquashFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "SquashFS with the Allwinner/Tina \"shuffled\" superblock (the inode-count dword is at 0x1C instead of" +
+            "0x04). Detected with a higher priority than the core `fs.squashfs` plugin; standard images fall through" +
+            "to the core plugin.";
+
         public SunxiSquashFsFilesystemPlugin()
             : base("fs.squashfs-allwinner", "squashfs-allwinner", true, false, true)
         {

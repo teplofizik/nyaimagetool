@@ -14,6 +14,11 @@ namespace NyaFsPak
     /// </summary>
     public sealed class NyaFsPakPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Reolink / Swann `.pak` firmware. Sections (`loader`, `ext`, `uitron`, `uboot`, `kernel`, `fs`, ...) are " +
+            "exposed as lazy children, so nested BCL1/uImage/SquashFS payloads are detected by the usual plugins. " +
+            "Read-only.";
+
         public NyaFsPakPlugin() : base("image.pak", "pak")
         {
         }

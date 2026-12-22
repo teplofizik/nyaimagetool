@@ -12,6 +12,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsSmtsecFlsPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Smtsec HiSilicon camera FLS firmware (e.g. SIP-E200STA). Read-only; entries are exposed by their stored " +
+            "file paths.";
+
         public NyaFsSmtsecFlsPlugin() : base("image.smtsec-fls", "smtsec-fls")
         {
         }

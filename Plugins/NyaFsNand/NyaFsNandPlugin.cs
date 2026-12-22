@@ -9,6 +9,10 @@ namespace NyaFsNand
     /// </summary>
     public class NyaFsNandPlugin : CommandPlugin
     {
+        public override string Description =>
+            "Command plugin: `nandinfo` reports geometry, bad blocks, regions and UBI volumes for raw NAND dumps and " +
+            "logical MTD images.";
+
         public NyaFsNandPlugin() : base("nand")
         {
         }

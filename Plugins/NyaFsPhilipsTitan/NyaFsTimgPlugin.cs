@@ -16,6 +16,12 @@ namespace NyaFsPhilipsTitan
     /// </summary>
     public class NyaFsTimgPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Philips Titan OS / Novatek `TIMG` / `TIMGPKGVER40` firmware package. Components are exposed as lazy " +
+            "children; gzip components are unwrapped by the normal compressor detection, and NFSB components by " +
+            "`image.nfsb`. VER40 payloads are vendor-encrypted: they are exposed as stored (no decryption, the keys " +
+            "are not available).";
+
         public NyaFsTimgPlugin() : base("image.timg", "timg")
         {
         }

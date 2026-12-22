@@ -10,6 +10,10 @@ namespace NyaFsAncientFs
     /// </summary>
     public class DiskCopy42ImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Disk Copy 4.2 image wrapper: 84-byte header, raw volume data, optional tag area. The raw volume is " +
+            "exposed as a child so MFS/HFS detection can run.";
+
         private const int HeaderSize = 84;
 
         public DiskCopy42ImagePlugin() : base("image.dc42", "dc42")

@@ -10,6 +10,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class AcornAdfsNewMapFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "RISC OS ADFS FileCore new-map (E+/big map) filesystem plugin with long-filename big directories (SBPr/oven), zoned allocation maps with zone/cross checks, indirect disc addresses, load/exec/access attributes.";
+
 
         public AcornAdfsNewMapFilesystemPlugin() :
             base("fs.adfs-newmap", "adfs-newmap", true, true, false)

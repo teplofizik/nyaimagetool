@@ -835,6 +835,8 @@ namespace NyaFsVmDisks
     /// <summary>VMware VMDK virtual disk container (image.vmdk, read-only).</summary>
     public class VmdkImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "VMware VMDK virtual disk container (image.vmdk, read-only).";
+
         public VmdkImagePlugin() : base("image.vmdk", "vmdk")
         {
         }

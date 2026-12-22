@@ -9,6 +9,8 @@ namespace NyaFsUefi
     /// <summary>UEFI capsule container (image.uefi-capsule, read-only).</summary>
     public sealed class NyaFsUefiCapsulePlugin : CompositeImagePlugin
     {
+        public override string Description => "UEFI capsule container (image.uefi-capsule, read-only).";
+
         public NyaFsUefiCapsulePlugin() : base("image.uefi-capsule", "uefi-capsule")
         {
         }

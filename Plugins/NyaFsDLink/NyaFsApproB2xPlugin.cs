@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsApproB2xPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Appro/D-Link B2X encrypted firmware (DNR-202L and Appro DMS/LC/NVR/PVR cameras). Read-only; decrypted " +
+            "UPDATE_SECTION entries are exposed by their stored file names.";
+
         public NyaFsApproB2xPlugin() : base("image.appro-b2x", "appro-b2x")
         {
         }

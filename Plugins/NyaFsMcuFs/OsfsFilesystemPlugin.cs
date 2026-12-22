@@ -17,6 +17,10 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class OsfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "OSFS (Overly Simplified File System) — EEPROM filesystem for Arduino/AVR. Read/write. Reference: " +
+            "https://github.com/charlesbaynham/OSFS .";
+
         public OsfsFilesystemPlugin() : base("fs.osfs", "osfs", true, true, false)
         {
         }

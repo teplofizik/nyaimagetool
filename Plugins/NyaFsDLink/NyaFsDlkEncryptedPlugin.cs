@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsDlkEncryptedPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Older D-Link DLK encrypted firmware (per-block AES-256-CBC with the public MH01/delink keys). Distinct " +
+            "from the unencrypted DLK6 section container in image.dlink-dlk; read-only.";
+
         public NyaFsDlkEncryptedPlugin() : base("image.dlink-dlk-aes", "dlink-dlk-aes")
         {
         }

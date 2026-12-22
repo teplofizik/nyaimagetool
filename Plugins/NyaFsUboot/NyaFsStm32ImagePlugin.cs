@@ -9,6 +9,8 @@ namespace NyaFsUboot
     /// <summary>STMicroelectronics STM32MP boot image (V1/V2). Read-only.</summary>
     public sealed class NyaFsStm32ImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "STMicroelectronics STM32MP boot image (V1/V2). Read-only.";
+
         public const long MaxParseSize = 64L * 1024 * 1024;
 
         public NyaFsStm32ImagePlugin() : base("image.stm32image", "stm32image")

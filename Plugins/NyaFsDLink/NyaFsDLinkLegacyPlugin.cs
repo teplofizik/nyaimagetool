@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsDLinkLegacyPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link legacy opaque firmware: Ubicom `fa32 0080` (DGL-4100/4300, DIR-628/635/855), `D-Link_W/D/T` raw " +
+            "code and old legacy signatures. The payload is exposed verbatim. Read-only.";
+
         public NyaFsDLinkLegacyPlugin() : base("image.dlink-legacy", "dlink-legacy")
         {
         }

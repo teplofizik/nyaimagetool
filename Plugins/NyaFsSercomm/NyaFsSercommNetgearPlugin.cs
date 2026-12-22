@@ -12,6 +12,10 @@ namespace NyaFsSercomm
     /// </summary>
     public sealed class NyaFsSercommNetgearPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Netgear/Sercomm factory image (512-byte sErCoMm header + ZIP + inner raw flash with uImage/SquashFS). " +
+            "Read-only.";
+
         public NyaFsSercommNetgearPlugin() : base("image.sercomm-netgear", "sercomm-netgear")
         {
         }

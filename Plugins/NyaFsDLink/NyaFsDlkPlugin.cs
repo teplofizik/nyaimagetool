@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsDlkPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link DLK6 section container (DIR-140L/506L/510L/640L, early DWR-921). Read-only: the kernel section is " +
+            "vendor-compressed, the filesystem sections are plain SquashFS images that the core reader handles.";
+
         public NyaFsDlkPlugin() : base("image.dlink-dlk", "dlink-dlk")
         {
         }

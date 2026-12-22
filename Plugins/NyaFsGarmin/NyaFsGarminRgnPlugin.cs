@@ -13,6 +13,10 @@ namespace NyaFsGarmin
     /// </summary>
     public sealed class NyaFsGarminRgnPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Garmin RGN firmware reader (older watches/Handhelds). Read-only; regions are exposed as lazy children and " +
+            "nested RGN payloads are detected recursively (for example region 14 fw_all.bin).";
+
         public NyaFsGarminRgnPlugin() : base("image.garmin-rgn", "garmin-rgn")
         {
         }

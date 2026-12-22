@@ -9,6 +9,8 @@ namespace NyaFsUboot
     /// <summary>Marvell MVEBU Kirkwood/Dove/Armada boot image (image.kwb, read-only).</summary>
     public sealed class NyaFsKwbImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "Marvell MVEBU Kirkwood/Dove/Armada boot image (image.kwb, read-only).";
+
         public NyaFsKwbImagePlugin() : base("image.kwb", "kwb")
         {
         }

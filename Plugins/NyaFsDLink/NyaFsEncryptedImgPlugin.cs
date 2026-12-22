@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsEncryptedImgPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link \"encrpted_img\" firmware (DIR-X1560/X1870/X4860/X5460): fixed AES-256-CBC over 128 KiB blocks," +
+            "decrypted payload is a UBI volume. Read-only.";
+
         public NyaFsEncryptedImgPlugin() : base("image.dlink-encrpted", "dlink-encrpted")
         {
         }

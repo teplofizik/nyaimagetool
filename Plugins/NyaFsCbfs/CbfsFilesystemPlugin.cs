@@ -8,6 +8,8 @@ namespace NyaFsCbfs
     /// <summary>coreboot CBFS filesystem. Read-only.</summary>
     public sealed class CbfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "coreboot CBFS filesystem. Read-only.";
+
         public CbfsFilesystemPlugin() : base("fs.cbfs", "cbfs", true, false, false)
         {
         }

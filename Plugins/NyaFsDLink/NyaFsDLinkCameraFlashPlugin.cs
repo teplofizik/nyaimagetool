@@ -14,6 +14,11 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsDLinkCameraFlashPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link DCS-93x / Trendnet TV-IP55x/65x SPI flash firmware: U-Boot uImage + LZMA kernel uImage + " +
+            "LZMA-compressed newc CPIO rootfs appended inside the decompressed kernel. Read-only; exposes " +
+            "`bootloader`, `kernel` (raw uImages) and `rootfs` (CPIO archive).";
+
         public NyaFsDLinkCameraFlashPlugin() : base("image.dlink-camera-flash", "dlink-camera-flash")
         {
         }

@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>Acorn DFS (.ssd/.dsd) filesystem plugin for BBC Micro / Electron.</summary>
     public class AcornDfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Acorn DFS (.ssd/.dsd) filesystem plugin for BBC Micro / Electron.";
+
         public AcornDfsFilesystemPlugin() : base("fs.dfs", "dfs", true, true, false)
         {
         }

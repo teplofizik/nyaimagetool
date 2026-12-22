@@ -13,6 +13,10 @@ namespace NyaFsMcuImage
     /// </summary>
     public sealed class NyaFsEsp32Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "ESP32 firmware image reader (magic 0xE9). Exposes code/data segments as children and finds a 4 " +
+            "KiB-aligned nested app image in merged flash dumps (for example bootloader + partition table + app).";
+
         public NyaFsEsp32Plugin() : base("image.esp32", "esp32")
         {
         }

@@ -16,6 +16,10 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class SmartFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "NuttX SMARTFS filesystem plugin. Read/write. Format reference: NuttX fs/smartfs and " +
+            "shizacat/smartfs-tools (Apache-2.0).";
+
         private const string OptionSector = "sector";
         private const string OptionErase = "erase";
         private const string OptionMaxName = "maxname";

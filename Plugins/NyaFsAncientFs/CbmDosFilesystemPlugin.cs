@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>Commodore DOS (.d64/.d71/.d81) filesystem plugin.</summary>
     public class CbmDosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Commodore DOS (.d64/.d71/.d81) filesystem plugin.";
+
         public CbmDosFilesystemPlugin() : base("fs.cbm", "cbm", true, true, false)
         {
         }

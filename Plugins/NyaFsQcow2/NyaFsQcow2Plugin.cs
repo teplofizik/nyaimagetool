@@ -15,6 +15,10 @@ namespace NyaFsQcow2
     /// </summary>
     public class NyaFsQcow2Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "QEMU/KVM QCOW2 virtual disk container (read-only). Exposes the virtual disk as a lazy range view so the " +
+            "normal disk/ partition/filesystem pipeline can inspect and extract it.";
+
         public NyaFsQcow2Plugin() : base("image.qcow2", "qcow2")
         {
         }

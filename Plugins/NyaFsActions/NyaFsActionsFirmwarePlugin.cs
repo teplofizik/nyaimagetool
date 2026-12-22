@@ -14,6 +14,11 @@ namespace NyaFsActions
     /// </summary>
     public sealed class NyaFsActionsFirmwarePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Actions Semiconductor EZTool firmware package (`ActionsFirmware`, e.g. Micca photo frame `AMAMUPUP.bin`). " +
+            "Exposes its named sections as lazy children; the `FIRM` section is an LFI image detected by " +
+            "NyaFsActionsLfiPlugin.";
+
         public NyaFsActionsFirmwarePlugin() : base("image.actions-firmware", "actions-firmware")
         {
         }

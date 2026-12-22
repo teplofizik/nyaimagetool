@@ -18,6 +18,10 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class JeefsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "JEEFS (JetHome EEPROM filesystem) plugin: a small flat filesystem for ~8 KiB onboard EEPROMs, used by" +
+            "JetHome devices. Magic \"JETHOME\\0\" at offset 0. Format: https://github.com/jethome-iot/jeefs .";
+
         private const string OptionFormat = "jeefs";
         private const string OptionHeader = "header";
 

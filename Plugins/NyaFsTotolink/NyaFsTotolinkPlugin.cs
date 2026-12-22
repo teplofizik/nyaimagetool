@@ -12,6 +12,10 @@ namespace NyaFsTotolink
     /// </summary>
     public sealed class NyaFsTotolinkPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Totolink `.web` router firmware (USERDATABIN / COMPDS wrapper with a Realtek cr6c/cs6c kernel and " +
+            "SquashFS rootfs). Read-only.";
+
         public NyaFsTotolinkPlugin() : base("image.totolink", "totolink")
         {
         }

@@ -9,6 +9,8 @@ namespace NyaFsUboot
     /// <summary>Freescale/NXP i.MX boot image (image.imx, read-only).</summary>
     public sealed class NyaFsImxImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "Freescale/NXP i.MX boot image (image.imx, read-only).";
+
         public NyaFsImxImagePlugin() : base("image.imx", "imx")
         {
         }

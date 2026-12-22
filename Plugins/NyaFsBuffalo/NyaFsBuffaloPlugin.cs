@@ -12,6 +12,10 @@ namespace NyaFsBuffalo
     /// </summary>
     public sealed class NyaFsBuffaloPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Buffalo router firmware (tagged and/or encrypted \"start\"/\"asar1\" container, public \"Buffalo\" key)." +
+            "Read-only.";
+
         public NyaFsBuffaloPlugin() : base("image.buffalo", "buffalo")
         {
         }

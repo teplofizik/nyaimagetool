@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsHikvisionPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Hikvision digicap.dav firmware (HKWS XOR and HK20/HK30 AES-256-ECB). Read-only; files are exposed as " +
+            "children (plain files as lazy windows, AES-256-ECB payloads decrypted on demand).";
+
         public NyaFsHikvisionPlugin() : base("image.hikvision", "hikvision")
         {
         }

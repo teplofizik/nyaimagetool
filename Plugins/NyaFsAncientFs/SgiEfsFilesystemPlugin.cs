@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>SGI IRIX EFS (Extent File System) plugin (read/write).</summary>
     public class SgiEfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "SGI IRIX EFS (Extent File System) plugin (read/write): raw EFS partitions and SGI volume-header disk/CD images, 512-byte blocks, direct/indirect extents, inline/remote symlinks, devices, FIFO/socket.";
+
 
         public SgiEfsFilesystemPlugin() : base("fs.sgi-efs", "sgi-efs", true, true, false)
         {

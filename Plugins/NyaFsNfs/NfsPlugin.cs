@@ -5,6 +5,8 @@ namespace NyaFsNfs
 {
     public sealed class NfsPlugin : ServicePlugin
     {
+        public override string Description => "NFSv3 server (TCP/UDP) with MOUNT and optional PORTMAP for the opened image filesystem.";
+
         private int Port = 2049;
         private int MountPort = 20048;
         private int PortmapPort = 111;

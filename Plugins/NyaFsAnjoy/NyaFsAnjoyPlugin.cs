@@ -13,6 +13,10 @@ namespace NyaFsAnjoy
     /// </summary>
     public sealed class NyaFsAnjoyPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Anjvision/Anjoy `ANJOY888` firmware. The uImage kernel and the SquashFS rootfs are exposed as lazy " +
+            "children, so the usual plugins detect them. Read-only.";
+
         public NyaFsAnjoyPlugin() : base("image.anjoy", "anjoy")
         {
         }

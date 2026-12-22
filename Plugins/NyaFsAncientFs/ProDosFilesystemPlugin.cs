@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>Read-only ProDOS 8 (.po) filesystem plugin.</summary>
     public class ProDosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Read-only ProDOS 8 (.po) filesystem plugin.";
+
         public ProDosFilesystemPlugin() : base("fs.prodos", "prodos", true, true, false)
         {
         }

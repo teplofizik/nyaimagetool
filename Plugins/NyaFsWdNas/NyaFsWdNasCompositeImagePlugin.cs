@@ -13,6 +13,10 @@ namespace NyaFsWdNas
     /// </summary>
     public class NyaFsWdNasCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Western Digital My Cloud DL2100 firmware .bin container. Reference: " +
+            "https://github.com/michaelroland/wdnas-firmware-modding";
+
         public NyaFsWdNasCompositeImagePlugin() : base("image.wdnas", "wdnas")
         {
         }

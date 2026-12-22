@@ -18,6 +18,10 @@ namespace NyaFsMcuImage
     /// </summary>
     public sealed class HexCommandPlugin : CommandPlugin
     {
+        public override string Description =>
+            "`tohex [base]` — convert a raw MCU image to Intel HEX (16 data bytes per record, type 04 for the upper 16 " +
+            "address bits, EOF). Useful after writing a small filesystem image with `store`.";
+
         public HexCommandPlugin() : base("mcu-hex")
         {
         }

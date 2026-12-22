@@ -8,6 +8,8 @@ namespace NyaFsAncientFs
     /// <summary>TRS-80 TRSDOS/LS-DOS image inside a DMK container.</summary>
     public class TrsDosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "TRS-80 TRSDOS/LS-DOS image inside a DMK container.";
+
         public TrsDosFilesystemPlugin() : base("fs.trsdos", "trsdos", true, true, false)
         {
         }

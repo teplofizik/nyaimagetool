@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsBdcoPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link/BDCOM BDCO firmware (DI-1750, DI-2630, DI-3660). The header is parsed, the vendor-compressed " +
+            "payload is exposed verbatim as `payload` until the codec is reversed. Read-only.";
+
         public NyaFsBdcoPlugin() : base("image.bdco", "bdco")
         {
         }

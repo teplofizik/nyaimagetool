@@ -12,6 +12,10 @@ namespace NyaFsTenda
     /// </summary>
     public sealed class NyaFsTendaPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Tenda router firmware: uImage+TRX (AC15), Realtek cr6c/cs6c (AC10) and Tenda trx2 uImage wrappers. " +
+            "Read-only.";
+
         public NyaFsTendaPlugin() : base("image.tenda", "tenda")
         {
         }

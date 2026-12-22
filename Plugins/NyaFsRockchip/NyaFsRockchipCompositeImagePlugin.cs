@@ -15,6 +15,10 @@ namespace NyaFsRockchip
     /// </summary>
     public class NyaFsRockchipCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Rockchip RKFW update image: MiniLoader + RKAF firmware partition table and partition payloads. Partitions " +
+            "are exposed as Unknown so the normal pipeline detects Android/ext4/FIT/... inside them.";
+
         public NyaFsRockchipCompositeImagePlugin() : base("image.rkfw", "rkfw")
         {
         }

@@ -10,6 +10,8 @@ namespace NyaFsAmbaRomfs
     /// </summary>
     public sealed class AmbaRomfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Ambarella ROMFS reader (flat config/data files used by A7/A9 firmware).";
+
         public AmbaRomfsFilesystemPlugin() : base("fs.ambarella-romfs", "ambarella-romfs", true, false, false)
         {
         }

@@ -11,6 +11,8 @@ namespace NyaFsAllwinner
     /// </summary>
     public class NyaFsEgonPlugin : CompositeImagePlugin
     {
+        public override string Description => "Allwinner eGON `full_img.fex` boot container. Read-only.";
+
         public NyaFsEgonPlugin() : base("image.egon", "egon")
         {
         }

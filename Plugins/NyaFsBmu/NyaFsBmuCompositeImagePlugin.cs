@@ -15,6 +15,12 @@ namespace NyaFsBmu
     /// </summary>
     public class NyaFsBmuCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Bitmain BMU firmware, two kinds (see FORMAT.md): - single (magic 0x26): one set of files " +
+            "(uboot/devicetree/kernel/ramfs/...); - merge (magic 0xABABABAB): several single BMUs for different " +
+            "model/hardware/chip. Contained elements are reported as Unknown so the pipeline re-runs detection on each " +
+            "(a single-BMU file is itself a standard container: uImage / dtb / gzip-ramfs / ...).";
+
         private const int SingleHeaderSize = 0x800;
         private const int SingleFileCountOffset = 1304;   // 0x518
         private const int SingleDescriptorBase = 0x51D;   // 1309

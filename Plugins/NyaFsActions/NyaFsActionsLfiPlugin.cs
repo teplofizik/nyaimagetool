@@ -13,6 +13,10 @@ namespace NyaFsActions
     /// </summary>
     public sealed class NyaFsActionsLfiPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Actions Semiconductor LFI firmware filesystem (`55 AA F0/F2 0F`). Exposes every directory entry as a lazy " +
+            "child window; used directly or inside an NyaFsActionsFirmwarePlugin FIRM section.";
+
         public NyaFsActionsLfiPlugin() : base("image.actions-lfi", "lfi")
         {
         }

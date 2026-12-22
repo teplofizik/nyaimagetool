@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsDLinkVernamPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link camera Vernam-encrypted firmware (DCS-2130/2230/3710/3716/6511/ 6616/6815/6818/DVS-210/DVS-310 and " +
+            "rebranded Eneo/Appro/Level1 cameras). Read-only; decrypted MTD sections are exposed as children.";
+
         public NyaFsDLinkVernamPlugin() : base("image.dlink-vernam", "dlink-vernam")
         {
         }

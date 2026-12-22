@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>DragonFly BSD HAMMER (HAMMER1) filesystem plugin (read/write).</summary>
     public class Hammer1FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "DragonFly BSD HAMMER (HAMMER1) filesystem plugin (read/write): 16 KiB buffers and 8 MiB big-blocks, volume header with block maps and UNDO FIFO, B+tree with 4 KiB nodes and 64-byte leaf/internal elements, localized inodes/directory entries/data records, CRC32C (version 7) or CRC32, timestamps, symlinks (inline 24-byte and FIX records), devices, FIFOs, sockets and hardlinks.";
+
         public Hammer1FilesystemPlugin() : base("fs.hammer1", "hammer1", true, true, false)
         {
         }

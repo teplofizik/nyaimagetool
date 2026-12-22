@@ -11,6 +11,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class KfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Plan 9 kfs filesystem plugin (read/write): 'kfs wren device' header, block 1 Superb with free-list chain, block 2 root Dentry, 88-byte Dentry records, Tdir/Tfile/Tind1/Tind2 tags, 512..16384-byte blocks, direct plus single/double indirect streams.";
+
         public KfsFilesystemPlugin() : base("fs.kfs", "kfs", true, true, false)
         {
         }

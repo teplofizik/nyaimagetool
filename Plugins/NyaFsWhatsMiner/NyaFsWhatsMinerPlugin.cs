@@ -12,6 +12,10 @@ namespace NyaFsWhatsMiner
     /// </summary>
     public class NyaFsWhatsMinerPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "MicroBT WhatsMiner all-in-one firmware package (`Whatsminer-M*x-all-*.bin`). Read-only: exposes the " +
+            "per-model payloads as opaque children.";
+
         public NyaFsWhatsMinerPlugin() : base("image.whatsminer", "whatsminer")
         {
         }

@@ -8,6 +8,9 @@ namespace NyaFsAncientFs
     /// <summary>QNX4 filesystem plugin for QNX 4.x disk and floppy images.</summary>
     public class Qnx4FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "QNX4 filesystem plugin (QNX 4.x, 512-byte blocks, extents and .inodes).";
+
         public Qnx4FilesystemPlugin() : base("fs.qnx4", "qnx4", true, true, false)
         {
         }

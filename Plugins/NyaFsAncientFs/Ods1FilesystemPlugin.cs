@@ -11,6 +11,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class Ods1FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "RSX-11M Files-11 ODS-1 filesystem plugin (read/write): 512-byte blocks, home block at LBN 1, index bitmap and direct file headers, UFAT sizes, RADIX-50 names and directories, 1+3 retrieval pointers, storage bitmap file.";
+
 
         public Ods1FilesystemPlugin() : base("fs.ods1", "ods1", true, true, false)
         {

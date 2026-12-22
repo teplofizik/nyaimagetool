@@ -6,6 +6,8 @@ namespace NyaFsFit
 {
     public class NyaFsFitPlugin : CommandPlugin
     {
+        public override string Description => "FIT source commands: exportfit, importfit, signfit and verifyfit.";
+
         public NyaFsFitPlugin() : base("fitsource") { }
 
         public override ScriptStepGenerator[] GetGenerators()

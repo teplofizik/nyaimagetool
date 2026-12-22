@@ -12,6 +12,10 @@ namespace NyaFsTpLinkFw
     /// </summary>
     public class NyaFsTpLinkFwPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "TP-Link v1/v2/v3 firmware header (stock Archer/TL-WR and OpenWrt factory images). Read-only: the vendor " +
+            "MD5/signature is not regenerated.";
+
         public NyaFsTpLinkFwPlugin() : base("image.tplink-fw", "tplink-fw")
         {
         }

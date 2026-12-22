@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>Apple DOS 3.3 filesystem plugin (.dsk/.do).</summary>
     public class Dos33FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Apple DOS 3.3 filesystem plugin (.dsk/.do).";
+
         public Dos33FilesystemPlugin() : base("fs.dos33", "dos33", true, true, false)
         {
         }

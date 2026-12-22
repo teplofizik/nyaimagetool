@@ -13,6 +13,11 @@ namespace NyaFsAmbarella
     /// </summary>
     public sealed class NyaFsAmbarellaPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Ambarella FwMod/AmbaSysFW firmware reader (H22 action cameras/dashcams). Exposes each section as a lazy " +
+            "child `sectionN.bin`; nested ROMFS, SquashFS, DTB, uImage/ELF payloads are detected by the normal " +
+            "pipeline.";
+
         public NyaFsAmbarellaPlugin() : base("image.ambarella-fw", "ambarella-fw")
         {
         }

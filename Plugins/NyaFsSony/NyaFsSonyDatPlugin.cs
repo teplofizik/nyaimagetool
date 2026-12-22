@@ -13,6 +13,10 @@ namespace NyaFsSony
     /// </summary>
     public class NyaFsSonyDatPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Sony camera firmware update (`.dat` / `FirmwareData_*`). Decrypts the CXD90014 FDAT payload and exposes " +
+            "`firmware.tar` and `updater.img`. Read-only; no signing or repacking.";
+
         public NyaFsSonyDatPlugin() : base("image.sony-dat", "sony-dat")
         {
         }

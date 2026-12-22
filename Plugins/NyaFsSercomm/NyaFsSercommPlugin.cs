@@ -12,6 +12,10 @@ namespace NyaFsSercomm
     /// </summary>
     public sealed class NyaFsSercommPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Sercomm router firmware (Speedport W724V Type C, Entry 2, Neo, RV6699): 0xA0 header + AES-256-CBC stage 2 " +
+            "+ gzip record stream. Read-only.";
+
         public NyaFsSercommPlugin() : base("image.sercomm", "sercomm")
         {
         }

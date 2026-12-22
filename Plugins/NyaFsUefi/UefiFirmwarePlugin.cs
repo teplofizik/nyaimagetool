@@ -9,6 +9,8 @@ namespace NyaFsUefi
     /// <summary>UEFI PI Firmware Volume / FFS / sections filesystem plugin (read-only).</summary>
     public sealed class UefiFirmwarePlugin : FilesystemPlugin
     {
+        public override string Description => "UEFI PI Firmware Volume / FFS / sections filesystem plugin (read-only).";
+
         public UefiFirmwarePlugin() : base("fs.uefi-fv", "uefi-fv", true, false, false)
         {
         }

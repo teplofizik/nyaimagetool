@@ -14,6 +14,10 @@ namespace NyaFsTeegris
     /// </summary>
     public sealed class TzarFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Samsung TEEGRIS TZAR archive as a read-only filesystem. The archive uses slash-separated names, so " +
+            "directories are synthesized from those paths.";
+
         public TzarFilesystemPlugin() : base("fs.tzar", "tzar", true, false, false)
         {
         }

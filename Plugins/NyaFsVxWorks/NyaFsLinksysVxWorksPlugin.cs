@@ -12,6 +12,10 @@ namespace NyaFsVxWorks
     /// </summary>
     public class NyaFsLinksysVxWorksPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Linksys VxWorks firmware image (WRT54G/GS v5-v6). Read-only: the checksum is verified and reported but " +
+            "never rebuilt.";
+
         public NyaFsLinksysVxWorksPlugin() : base("image.linksys-vxworks", "linksys-vxworks")
         {
         }

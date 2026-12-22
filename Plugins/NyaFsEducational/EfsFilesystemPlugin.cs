@@ -8,6 +8,8 @@ namespace NyaFsEducational
     /// <summary>rCore easy-fs filesystem plugin (read/write).</summary>
     public class EfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "rCore easy-fs filesystem plugin (read/write).";
+
         public EfsFilesystemPlugin() : base("fs.efs", "efs", true, true, false)
         {
         }

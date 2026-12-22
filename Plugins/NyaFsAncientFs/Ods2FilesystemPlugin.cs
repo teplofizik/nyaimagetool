@@ -11,6 +11,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class Ods2FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "OpenVMS Files-11 ODS-2 filesystem plugin (read/write): 512-byte blocks, home/backup home blocks, INDEXF.SYS file headers and index bitmap, storage bitmap file, packed variable-length directory records, format 0-3 retrieval pointers, protection/UIC/timestamps.";
+
 
         public Ods2FilesystemPlugin() : base("fs.ods2", "ods2", true, true, false)
         {

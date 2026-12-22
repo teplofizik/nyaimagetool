@@ -9,6 +9,8 @@ namespace NyaFsUboot
     /// <summary>NXP i.MX8QM/QXP HAB boot container (image.imx8, read-only).</summary>
     public sealed class NyaFsImx8ImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "NXP i.MX8QM/QXP HAB boot container (image.imx8, read-only).";
+
         public NyaFsImx8ImagePlugin() : base("image.imx8", "imx8")
         {
         }

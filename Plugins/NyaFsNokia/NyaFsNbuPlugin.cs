@@ -13,6 +13,10 @@ namespace NyaFsNokia
     /// </summary>
     public sealed class NyaFsNbuPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Nokia NBU backup container. Read-only: binary backups expose every TOC section as a lazy child; UTF-16LE " +
+            "VMSG backups expose messages.txt.";
+
         public NyaFsNbuPlugin() : base("image.nbu", "nbu")
         {
         }

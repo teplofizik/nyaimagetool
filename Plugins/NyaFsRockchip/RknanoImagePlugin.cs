@@ -12,6 +12,10 @@ namespace NyaFsRockchip
     /// </summary>
     public class RknanoImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Rockchip RK Nano firmware (RKnanoFW). Its magic is at the end of the 512-byte header, after the " +
+            "resource/stage tables.";
+
         public RknanoImagePlugin() : base("image.rknano", "rknano")
         {
         }

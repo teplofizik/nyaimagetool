@@ -12,6 +12,8 @@ namespace NyaFsVxWorks
     /// </summary>
     public class NyaFsVxWorksFirmwarePlugin : CompositeImagePlugin
     {
+        public override string Description => "TP-Link VxWorks firmware (zlib-compressed application + MemFS resources). Read-only.";
+
         public NyaFsVxWorksFirmwarePlugin() : base("image.tplink-vxworks", "tplink-vxworks")
         {
         }

@@ -5,6 +5,10 @@ namespace NyaFsLinux
 {
     public class LinuxPlugin : NyaFs.Processor.Scripting.Plugins.CommandPlugin
     {
+        public override string Description =>
+            "Linux users/groups/hashes commands: lsusers, lshashes, passwd, mkpasswd, findpasswd, " +
+            "useradd/usermod/userdel, groupadd/groupdel/groupmod and adduser.";
+
         public LinuxPlugin() : base("linux")
         {
 

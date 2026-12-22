@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>D-Link DIR-600M web-UI firmware container. Read-only.</summary>
     public sealed class NyaFsDir600mPlugin : CompositeImagePlugin
     {
+        public override string Description => "D-Link DIR-600M web-UI firmware container. Read-only.";
+
         public NyaFsDir600mPlugin() : base("image.dlink-dir600m", "dlink-dir600m")
         {
         }

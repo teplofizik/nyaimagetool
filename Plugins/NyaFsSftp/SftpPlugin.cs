@@ -5,6 +5,8 @@ namespace NyaFsSftp
 {
     public class SftpPlugin : NyaFs.ImageFormat.Plugins.Base.ServicePlugin
     {
+        public override string Description => "SFTP/SSH server exposing the opened image filesystem.";
+
         /// <summary>
         /// SSH port. Default is 22
         /// </summary>

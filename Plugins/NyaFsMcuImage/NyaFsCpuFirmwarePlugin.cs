@@ -14,6 +14,11 @@ namespace NyaFsMcuImage
     /// </summary>
     public sealed class NyaFsCpuFirmwarePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Raw (headerless) CPU firmware detector. Read-only, no children: it classifies ARM Cortex-M / ARM32 / " +
+            "AArch64 / RISC-V / MIPS / PowerPC / AVR firmware by its vector table or reset stub and reports " +
+            "load/entry/SP hints.";
+
         public NyaFsCpuFirmwarePlugin() : base("image.cpu-firmware", "cpu-firmware")
         {
         }

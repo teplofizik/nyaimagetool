@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>Amiga Smart File System SFS\0 (classic, structure version 3) plugin (read/write).</summary>
     public class AmigaSfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Amiga Smart File System SFS\\0 (classic) filesystem plugin (read/write): 512..32768-byte blocks, multi-level object node and extent B-trees, hash directories, soft links, Latin-1 names, comments, UID/GID/protection bits.";
+
 
         public AmigaSfsFilesystemPlugin() : base("fs.amiga-sfs", "amiga-sfs", true, true, false)
         {

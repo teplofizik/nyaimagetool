@@ -15,6 +15,10 @@ namespace NyaFsTvip
     /// </summary>
     public class NyaFsTvipCompositeImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "TVIP firmware container (magic \"TVIP\"). Sections (kernel/rootfs/splash/uboot) are opaque children; the" +
+            "normal pipeline detects the uImage kernel, CramFS rootfs and so on recursively.";
+
         public NyaFsTvipCompositeImagePlugin() : base("image.tvip", "tvip") { }
 
         public override bool PreserveUnknownChildren => true;

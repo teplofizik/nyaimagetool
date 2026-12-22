@@ -19,6 +19,12 @@ namespace NyaFsAncientFs
     /// </summary>
     public class HdvImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "HDV hard disk image (xtrs/FreHD/sdltrs): a 256-byte header followed by 256-byte sectors in cylinder " +
+            "order, head by head within a cylinder. Partitions are not stored in a table; each one starts with a boot " +
+            "sector whose second byte is FE, and its GAT describes the shape. Partitions are exposed as children laid " +
+            "out the way LDOS sees them: one side with heads * 32 sectors per logical cylinder.";
+
         private const int HeaderSize = 256;
         private const int SectorSize = 256;
         private const int SectorsPerTrack = 32;

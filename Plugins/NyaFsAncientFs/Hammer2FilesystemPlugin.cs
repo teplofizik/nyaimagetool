@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>DragonFly BSD HAMMER2 filesystem plugin (read/write).</summary>
     public class Hammer2FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "DragonFly BSD HAMMER2 filesystem plugin (read/write): 64 KiB topology blocks, four 2 GiB volume zones with CRC32C-checked volume headers, super-root with PFS roots, XXHASH64-checked blockrefs and inodes, 1 KiB inodes, embedded direct data, compressed/uncompressed data extents (LZ4/zlib), indirect block trees, inline and long directory entries, symlinks, devices, FIFOs, sockets and hardlinks.";
+
         public Hammer2FilesystemPlugin() : base("fs.hammer2", "hammer2", true, true, false)
         {
         }

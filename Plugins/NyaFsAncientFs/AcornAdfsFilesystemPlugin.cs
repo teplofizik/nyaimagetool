@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>Acorn ADFS (FileCore old-map) filesystem plugin for BBC Master / Archimedes / RISC OS (.adf/.adl).</summary>
     public class AcornAdfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Acorn ADFS (FileCore old-map) filesystem plugin for BBC Master / Archimedes / RISC OS (.adf/.adl).";
+
         public AcornAdfsFilesystemPlugin() : base("fs.adfs", "adfs", true, true, false)
         {
         }

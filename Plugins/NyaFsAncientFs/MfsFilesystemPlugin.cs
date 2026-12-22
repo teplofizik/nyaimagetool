@@ -8,6 +8,8 @@ namespace NyaFsAncientFs
     /// <summary>Macintosh File System (MFS, 1984) plugin (read/write).</summary>
     public class MfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Macintosh File System (MFS, 1984) plugin (read/write).";
+
         public MfsFilesystemPlugin() : base("fs.mfs", "mfs", true, true, false)
         {
         }

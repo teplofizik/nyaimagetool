@@ -12,6 +12,11 @@ namespace NyaFsUboot
     /// </summary>
     public class UbootImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Read-only detection of a raw U-Boot bootloader binary (u-boot.bin / u-boot-spl.bin). Uses the compiler " +
+            "banner because the raw format has no magic; the plugin has a low priority so regular containers, kernels " +
+            "and filesystems are detected first.";
+
         public UbootImagePlugin() : base("image.uboot", "uboot") { }
 
         public override string DisplayName => "U-Boot bootloader";

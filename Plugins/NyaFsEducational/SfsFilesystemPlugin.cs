@@ -7,6 +7,8 @@ namespace NyaFsEducational
     /// <summary>ucore Simple FS filesystem plugin (read/write).</summary>
     public class SfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "ucore Simple FS filesystem plugin (read/write).";
+
         public SfsFilesystemPlugin() : base("fs.sfs", "sfs", true, true, false)
         {
         }

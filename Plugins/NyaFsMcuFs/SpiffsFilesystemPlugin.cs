@@ -13,6 +13,8 @@ namespace NyaFsMcuFs
     /// </summary>
     public class SpiffsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "SPIFFS filesystem plugin (read). Detection is heuristic (no magic in the format).";
+
         public SpiffsFilesystemPlugin() : base("fs.spiffs", "spiffs", true, true, false) { }
 
         public override bool DetectFilesystem(ImageData Image)

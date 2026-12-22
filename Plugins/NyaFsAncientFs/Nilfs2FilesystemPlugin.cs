@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>NILFS2 (Linux log-structured filesystem, revision 2) plugin (read/write).</summary>
     public class Nilfs2FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "NILFS2 (Linux log-structured filesystem, on-disk revision 2) filesystem plugin (read/write): 1..64 KiB blocks, primary/secondary superblocks, segment summaries and super roots, DAT indirect block translation, direct and B-tree inode maps, checkpoint/ifile/segment-usage metadata, POSIX metadata, symlinks, devices, FIFOs, sockets and hardlinks.";
+
         public Nilfs2FilesystemPlugin() : base("fs.nilfs2", "nilfs2", true, true, false)
         {
         }

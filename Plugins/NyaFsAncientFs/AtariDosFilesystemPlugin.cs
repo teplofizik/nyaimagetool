@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>Read-only Atari DOS 2.0/2.5 (.atr) filesystem plugin.</summary>
     public class AtariDosFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Read-only Atari DOS 2.0/2.5 (.atr) filesystem plugin.";
+
         public AtariDosFilesystemPlugin() : base("fs.atari", "atari", true, true, false)
         {
         }

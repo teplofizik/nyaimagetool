@@ -14,6 +14,11 @@ namespace NyaFsMStar
     /// </summary>
     public sealed class NyaFsPackTimePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "70mai/MStar \"PackTime\" dashcam firmware reader (U-Boot upgrade script + partitions). Exposes" +
+            "`script.txt` and each partition as a lazy child; nested uImage, gzip cpio, SquashFS, UBIFS and CIS" +
+            "payloads are detected normally.";
+
         public NyaFsPackTimePlugin() : base("image.packtime", "packtime")
         {
         }

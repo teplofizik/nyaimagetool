@@ -14,6 +14,10 @@ namespace NyaFsEBook
     /// </summary>
     public sealed class NyaFsKindlePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Amazon Kindle update package reader (FB01/FB02/FB03/FC02/FC04/FD03/FD04/FL01/CB01, optional SP01 " +
+            "signature envelope). Read-only; exposes the demunged gzip tar payload as `update.tar.gz`.";
+
         public NyaFsKindlePlugin() : base("image.kindle", "kindle")
         {
         }

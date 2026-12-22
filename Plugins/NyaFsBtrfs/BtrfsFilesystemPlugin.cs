@@ -8,6 +8,8 @@ namespace NyaFsBtrfs
     /// <summary>Btrfs filesystem plugin (read/write; the writer builds a fresh image).</summary>
     public class BtrfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Btrfs filesystem plugin (read/write; the writer builds a fresh image).";
+
         public BtrfsFilesystemPlugin() : base("fs.btrfs", "btrfs", true, true, false)
         {
         }

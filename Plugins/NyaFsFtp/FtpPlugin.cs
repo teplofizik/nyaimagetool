@@ -4,6 +4,8 @@ namespace NyaFsFtp
 {
     public class FtpPlugin : NyaFs.Processor.Scripting.Plugins.CommandPlugin
     {
+        public override string Description => "FTP client commands: ftpget and ftpput for remote files.";
+
         public FtpPlugin() : base("ftp")
         {
         }

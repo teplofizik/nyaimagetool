@@ -11,6 +11,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class FatxFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Xbox FATX filesystem plugin (read/write): 4 KiB FATX superblock, FAT16/FAT32 table, contiguous cluster chains, 64-byte directory entries with 42-byte UTF-8 names, read-only attribute and FATX timestamps (epoch 2000, 2-second resolution).";
+
 
         public FatxFilesystemPlugin() : base("fs.fatx", "fatx", true, true, false)
         {

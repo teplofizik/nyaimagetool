@@ -11,6 +11,10 @@ namespace NyaFsTrx
     /// </summary>
     public class NyaFsTrxPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Broadcom TRX (`HDR0`) router firmware reader. Read-only: vendor images may be signed and ASUS/Netgear add " +
+            "vendor footers.";
+
         public NyaFsTrxPlugin() : base("image.trx", "trx")
         {
         }

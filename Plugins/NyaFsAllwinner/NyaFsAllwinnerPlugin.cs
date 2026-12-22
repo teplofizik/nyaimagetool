@@ -5,6 +5,10 @@ namespace NyaFsAllwinner
 {
     public class NyaFsAllwinnerPlugin : NyaFs.Processor.Scripting.Plugins.CommandPlugin
     {
+        public override string Description =>
+            "Allwinner IMAGEWTY commands: loadwty, lswty and readwty for inspecting and extracting IMAGEWTY " +
+            "partitions.";
+
         public NyaFsAllwinnerPlugin() : base("allwinner")
         {
 

@@ -13,6 +13,8 @@ namespace NyaFsMcuFs
     /// </summary>
     public class LittleFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "littlefs v2 filesystem plugin (read). Detects the \"littlefs\" magic at offset 8.";
+
         public LittleFsFilesystemPlugin() : base("fs.littlefs", "littlefs", true, true, false) { }
 
         public override bool DetectFilesystem(ImageData Image)

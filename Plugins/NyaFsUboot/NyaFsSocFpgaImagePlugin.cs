@@ -9,6 +9,8 @@ namespace NyaFsUboot
     /// <summary>Altera/Intel SoCFPGA preloader image (image.socfpga, read-only).</summary>
     public sealed class NyaFsSocFpgaImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "Altera/Intel SoCFPGA preloader image (image.socfpga, read-only).";
+
         public NyaFsSocFpgaImagePlugin() : base("image.socfpga", "socfpga")
         {
         }

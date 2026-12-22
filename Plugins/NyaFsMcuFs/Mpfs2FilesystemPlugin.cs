@@ -15,6 +15,8 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class Mpfs2FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Microchip MPFS2 web-content filesystem (MLA / Harmony TCP/IP). Read/write. Format: rene-d/mpfs2 (MIT).";
+
         public Mpfs2FilesystemPlugin() : base("fs.mpfs2", "mpfs2", true, true, false)
         {
         }

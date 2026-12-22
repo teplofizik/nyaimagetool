@@ -14,6 +14,11 @@ namespace NyaFsMotorola
     /// </summary>
     public sealed class NyaFsSbfPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Motorola SBF container. Read-only. Supports both formats: - P2K \"Superfile\" (E398 etc.): exposes code" +
+            "groups as `ramdld`/`cg_ `. - Multi-Interface CSF (Droid A855, RIZR Z8): exposes the raw `payload` and the" +
+            "P2K code groups matched by the 0x20-byte table as `cgN_ `.";
+
         public NyaFsSbfPlugin() : base("image.sbf", "sbf")
         {
         }

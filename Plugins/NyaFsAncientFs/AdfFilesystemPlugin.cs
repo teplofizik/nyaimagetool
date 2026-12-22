@@ -7,6 +7,8 @@ namespace NyaFsAncientFs
     /// <summary>Read-only Amiga OFS/FFS (.adf) filesystem plugin.</summary>
     public class AdfFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description => "Read-only Amiga OFS/FFS (.adf) filesystem plugin.";
+
         public AdfFilesystemPlugin() : base("fs.adf", "adf", true, true, false)
         {
         }

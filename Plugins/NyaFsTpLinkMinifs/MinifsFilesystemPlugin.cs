@@ -11,6 +11,10 @@ namespace NyaFsTpLinkMinifs
     /// </summary>
     public sealed class MinifsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "TP-Link / Mercusys / Mercury MiniFS (read-only). Used inside RTOS firmware such as Archer C6 v4, RE450, " +
+            "TL-WA850RE and Mercusys MW301R/MW325R.";
+
         public MinifsFilesystemPlugin() : base("fs.minifs", "minifs", true, false, false)
         {
         }

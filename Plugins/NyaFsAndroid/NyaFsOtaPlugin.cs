@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>Android A/B OTA payload (CrAU / update_engine). Read-only.</summary>
     public sealed class NyaFsOtaPlugin : CompositeImagePlugin
     {
+        public override string Description => "Android A/B OTA payload (CrAU / update_engine). Read-only.";
+
         public NyaFsOtaPlugin() : base("image.android-ota", "android-ota")
         {
         }

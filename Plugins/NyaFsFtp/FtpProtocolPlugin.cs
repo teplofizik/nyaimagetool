@@ -6,6 +6,8 @@ namespace NyaFsFtp
 {
     public sealed class FtpProtocolPlugin : RemoteFilesystemPlugin
     {
+        public override string Description => "Remote filesystem transport over FTP (protocol: ftp).";
+
         public FtpProtocolPlugin() : base("ftp-protocols")
         {
         }

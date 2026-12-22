@@ -14,6 +14,11 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsAlphaFirmwarePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Alpha Networks / D-Link / Trendnet camera firmware wrapper with the \"=== Firmware Boundary ===\" script" +
+            "preamble; supports byteswap32 (TV-IP572PI, DCS-942L/5211L/5222L A) and inverted CramFS images" +
+            "(DCS-5605/5635/3411/3430). Read-only.";
+
         public NyaFsAlphaFirmwarePlugin() : base("image.alpha-fwscript", "alpha-fwscript")
         {
         }

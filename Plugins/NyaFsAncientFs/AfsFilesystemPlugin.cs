@@ -10,6 +10,9 @@ namespace NyaFsAncientFs
     /// </summary>
     public class AfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "AtheOS / Syllable AFS filesystem plugin (read/write): 1024-byte blocks, superblock magic AFS1 at byte 1024, allocation bitmaps, journal replay, B+tree directories, direct/indirect/double-indirect streams, SmallData/attribute-directory xattrs, symlinks and FIFO.";
+
         public AfsFilesystemPlugin() : base("fs.afs", "afs", true, true, false)
         {
         }

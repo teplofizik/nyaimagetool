@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>Amiga Smart File System SFS\2 (structure version 4, AmigaOS 4 / MorphOS) plugin (read/write).</summary>
     public class AmigaSfs2FilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Amiga Smart File System SFS\\2 (AmigaOS 4 / MorphOS) filesystem plugin (read/write): 48-bit file sizes, 16-byte extent leaves, version-4 root, 512..32768-byte blocks, hash directories, soft links.";
+
 
         public AmigaSfs2FilesystemPlugin() : base("fs.sfs2", "sfs2", true, true, false)
         {

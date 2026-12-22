@@ -13,6 +13,10 @@ namespace NyaFsGarmin
     /// </summary>
     public sealed class NyaFsGarminPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Garmin firmware update container (.GCD, version 100). Read-only; each firmware block is exposed as a " +
+            "child (decrypted with the descriptor XOR key when present).";
+
         public NyaFsGarminPlugin() : base("image.garmin-gcd", "garmin-gcd")
         {
         }

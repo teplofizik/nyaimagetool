@@ -132,6 +132,8 @@ namespace NyaFsUboot
     /// <summary>TI OMAP CH/GP boot image (image.omapimage, read-only).</summary>
     public sealed class NyaFsOmapImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "TI OMAP CH/GP boot image (image.omapimage, read-only).";
+
         public NyaFsOmapImagePlugin() : base("image.omapimage", "omapimage")
         {
         }
@@ -207,6 +209,8 @@ namespace NyaFsUboot
     /// <summary>TI Keystone GP image (image.gpimage, read-only).</summary>
     public sealed class NyaFsGpImagePlugin : CompositeImagePlugin
     {
+        public override string Description => "TI Keystone GP image (image.gpimage, read-only).";
+
         public NyaFsGpImagePlugin() : base("image.gpimage", "gpimage")
         {
         }

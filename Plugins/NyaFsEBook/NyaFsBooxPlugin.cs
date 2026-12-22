@@ -14,6 +14,11 @@ namespace NyaFsEBook
     /// </summary>
     public sealed class NyaFsBooxPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Onyx Boox `update.upx` firmware reader. The .upx is an AES-128-CFB encrypted ZIP; the model is identified " +
+            "by trying the public key table against the first ZIP local header. Read-only; ZIP entries are exposed as " +
+            "lazy children (outer CFB decryption + deflate on demand).";
+
         public NyaFsBooxPlugin() : base("image.boox", "boox")
         {
         }

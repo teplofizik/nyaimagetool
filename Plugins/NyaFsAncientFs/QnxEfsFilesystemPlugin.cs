@@ -8,6 +8,9 @@ namespace NyaFsAncientFs
     /// <summary>QNX EFS (F3S / Flash 3) filesystem plugin for raw NOR flash images and partitions.</summary>
     public class QnxEfsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "QNX EFS (F3S / Flash 3) filesystem plugin (raw NOR flash, little/big-endian, multi-partition).";
+
         public QnxEfsFilesystemPlugin() : base("fs.qnxefs", "qnxefs", true, true, false)
         {
         }

@@ -12,6 +12,10 @@ namespace NyaFsUboot
     /// </summary>
     public class UbootEnvImagePlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "U-Boot environment as a first-class image container: `load env.bin` detects the CRC32-protected " +
+            "environment, `store` writes it back, and the `env` commands edit the same loaded plan.";
+
         public UbootEnvImagePlugin() : base("image.env", "env") { }
 
         public override bool SupportWrite => true;

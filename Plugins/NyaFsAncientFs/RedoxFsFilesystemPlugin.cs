@@ -7,6 +7,9 @@ namespace NyaFsAncientFs
     /// <summary>Redox OS RedoxFS version 8 filesystem plugin (read/write).</summary>
     public class RedoxFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "Redox OS RedoxFS (version 8) filesystem plugin (read/write): 4096-byte blocks, header ring, four-level object tree, SeaHash block checksums, H-tree directories, inline and 128 KiB record file storage, LZ4-compressed record reading, Unix metadata, hardlinks, and clean allocation-log writing.";
+
 
         public RedoxFsFilesystemPlugin() : base("fs.redoxfs", "redoxfs", true, true, false)
         {

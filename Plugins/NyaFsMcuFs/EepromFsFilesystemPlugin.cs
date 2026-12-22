@@ -16,6 +16,10 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class EepromFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "slviajero/EepromFS slot filesystem. Read/write; flat namespace. Reference: " +
+            "https://github.com/slviajero/EepromFS .";
+
         private const string OptionFormat = "eepromfs";
         private const string OptionSlots = "slots";
 

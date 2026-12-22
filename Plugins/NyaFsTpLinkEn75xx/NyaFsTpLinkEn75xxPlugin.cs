@@ -12,6 +12,10 @@ namespace NyaFsTpLinkEn75xx
     /// </summary>
     public class NyaFsTpLinkEn75xxPlugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "TP-Link / EcoNet EN75xx (TrendChip) DSL/GPON firmware. Read-only: the vendor header/checksums are not " +
+            "rebuilt.";
+
         public NyaFsTpLinkEn75xxPlugin() : base("image.tplink-en75xx", "tplink-en75xx")
         {
         }

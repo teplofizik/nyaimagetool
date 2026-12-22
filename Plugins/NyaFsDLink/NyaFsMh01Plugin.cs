@@ -13,6 +13,10 @@ namespace NyaFsDLink
     /// </summary>
     public sealed class NyaFsMh01Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "D-Link MH01 camera firmware (E15/E30/R12/R15/R18/M18/M30/M32/M60): AES-128-CBC OpenSSL container with one " +
+            "of 16 public delink passwords. Read-only.";
+
         public NyaFsMh01Plugin() : base("image.dlink-mh01", "dlink-mh01")
         {
         }

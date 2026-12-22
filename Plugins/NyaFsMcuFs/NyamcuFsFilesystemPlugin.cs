@@ -17,6 +17,11 @@ namespace NyaFsMcuFs
     /// </summary>
     public sealed class NyamcuFsFilesystemPlugin : FilesystemPlugin
     {
+        public override string Description =>
+            "NyaMcuFs (NyaMcuFs format version 1) filesystem plugin. Reading parses an immutable blob; writing " +
+            "rebuilds a fresh deterministic image from the filesystem tree (the format has no free-space or allocation " +
+            "structures). Reference: https://github.com/teplofizik/nyamcufs (MIT).";
+
         private const string OptionFormat = "nyamcufs";
         private const string OptionAlign = "align";
 

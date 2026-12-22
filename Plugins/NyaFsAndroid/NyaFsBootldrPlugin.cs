@@ -9,6 +9,8 @@ namespace NyaFsAndroid
     /// <summary>Qualcomm/LG BOOTLDR bootloader container. Read-only.</summary>
     public sealed class NyaFsBootldrPlugin : CompositeImagePlugin
     {
+        public override string Description => "Qualcomm/LG BOOTLDR bootloader container. Read-only.";
+
         public NyaFsBootldrPlugin() : base("image.bootldr", "bootldr")
         {
         }

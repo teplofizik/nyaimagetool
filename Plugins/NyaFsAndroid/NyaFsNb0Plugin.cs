@@ -12,6 +12,10 @@ namespace NyaFsAndroid
     /// </summary>
     public sealed class NyaFsNb0Plugin : CompositeImagePlugin
     {
+        public override string Description =>
+            "Nokia / FIH `.nb0` firmware: header + 64-byte entry table, partitions are exposed as lazy children. " +
+            "Read-only.";
+
         public NyaFsNb0Plugin() : base("image.nb0", "nb0")
         {
         }
