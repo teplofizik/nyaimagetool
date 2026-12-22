@@ -46,6 +46,8 @@ namespace NyaFsAncientFs
         public const uint AfsDiskType = 0x41465301;
         public const uint MuafDiskType = 0x6D754146;
         public const uint MupfsDiskType = 0x6D755046;
+        public const uint Sfs0DiskType = 0x53465300;
+        public const uint Sfs2DiskType = 0x53465302;
 
         public static uint ReadBe32(byte[] Data, int Offset)
         {
@@ -83,6 +85,11 @@ namespace NyaFsAncientFs
                 (Type == MupfsDiskType);
         }
 
+        public static bool IsSfsDosType(uint Type)
+        {
+            return (Type == Sfs0DiskType) || (Type == Sfs2DiskType);
+        }
+
         public static bool IsOs9DosType(uint Type)
         {
             return (Type >= 0x4F533900) && (Type <= 0x4F533903);
@@ -110,6 +117,8 @@ namespace NyaFsAncientFs
                     case MupfsDiskType: return "muPF";
                 }
             }
+            if (IsSfsDosType(Type))
+                return (Type == Sfs2DiskType) ? "SFS\\2" : "SFS\\0";
             if (IsOs9DosType(Type))
                 return "OS9\\" + (Type & 3).ToString();
             if (IsAmigaDosType(Type))

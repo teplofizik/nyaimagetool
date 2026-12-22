@@ -3,6 +3,9 @@
 The Simple FS from the Tsinghua ucore OS labs is read and written (`fs.sfs`,
 aliases `ucore`, `ucore-sfs`, `simple-fs`).
 
+> Not to be confused with the Amiga Smart File System (SFS\0/SFS\2), which
+> uses plugins `fs.amiga-sfs` and `fs.sfs2`; see [amiga-sfs.md](amiga-sfs.md).
+
 ## On-disk layout
 
 - Blocks are 4096 bytes.

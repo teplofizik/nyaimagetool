@@ -4,7 +4,8 @@ External plugin for legacy filesystems and wrappers. Supported formats:
 CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
-PFS3/PFS2/AFS/muAF/muPF and RDB partitioning (`.hdf`), SGI IRIX EFS
+PFS3/PFS2/AFS/muAF/muPF, Amiga Smart File System SFS\0/SFS\2 and RDB
+partitioning (`.hdf`), SGI IRIX EFS
 (raw/volume-header disks and CD images), Amstrad CPC AMSDOS/DSK, AtheOS /
 Syllable AFS (B+tree directories, journal replay), Plan 9 kfs and Fossil, Macintosh
 File System (MFS, 1984), UNIX V6, OS-9 RBF (6809/68k/OS-9000), RT-11 (PDP-11 / DVK / UKNC), TR-DOS (ZX Spectrum),
@@ -362,9 +363,16 @@ by the plugin format `cpm`.
 
 - `fs.pfs3` (aliases `pfs`, `pfs2`, `pfs-3`, `amiga-pfs`, `professional-file-system`), read/write, in `Pfs3Format.cs`, `Pfs3Reader.cs`, `Pfs3Writer.cs`, `Pfs3FilesystemPlugin.cs`; `image.amiga-rdb` (aliases `rdb`, `amiga-rdb`, `amigahdd`, `amiga-partition-table`) in `AmigaRdb.cs`, `AmigaRdbImagePlugin.cs`; docs: `docs/pfs3.md`.
 - Reader: `PFS\1`, `PFS\2`, `AFS\1`, `muAF`, `muPF`; 512-byte data sectors with 1024/2048/4096 reserved blocks; small and `MODE_SUPERINDEX` anode indexes; split/non-split anodes; directory extension fields (UID/GID/fsizex), long names up to 107 bytes, soft/hard links, timestamps and protection bits; raw partitions and RDB/HDF containers.
-- RDB plugin exposes `PART` partitions lazily as child images (offset/size/DOS type/geometry), leaving nested detection to PFS3, OS-9 and FFS/OFS plugins.
+- RDB plugin exposes `PART` partitions lazily as child images (offset/size/DOS type/geometry), leaving nested detection to PFS3, Amiga SFS, OS-9 and FFS/OFS plugins.
 - Writer: fresh volume with boot block, rootblock + reserved bitmap, rootblock extension, bitmap/anode indexes and blocks, directory blocks, contiguous file extents, options `pfs3.name`, `pfs3.type` (`pfs1`/`pfs2`/`afs`/`muaf`/`mupfs`), `pfs3.reserved-blksize`, `pfs3.blocks`.
 - Fixtures: `small.hdf.gz` (320 KiB `TestVol`, `DH0`) and `pfs.hdf.gz` (8 MiB real PFS3AIO volume, `PDH0`); validated with the Rust `pfs3` CLI from `metaneutrons/pfs3` (`info`/`ls`/`cat`/`check`).
+
+## Amiga Smart File System (SFS\0 / SFS\2)
+
+- `fs.amiga-sfs` (format `amiga-sfs`, aliases `smart-sfs`, `amiga-sfs`, `amiga-sfs0`, `sfs0`, `sfs-0`, `sfs-v3`, `smartfilesystem`, `smart-filesystem`; extension `sfs`/`sfs0`), read/write, and `fs.sfs2` (format `sfs2`, aliases `sfs2`, `sfs-2`, `amiga-sfs2`, `morphos-sfs`, `morphos`, `sfs-v4`, `smartfilesystem2`; extension `sfs2`), read/write, in `SfsFormat.cs`, `SfsReader.cs`, `SfsWriter.cs`, `AmigaSfsFilesystemPlugin.cs`, `AmigaSfs2FilesystemPlugin.cs`; docs: `docs/amiga-sfs.md`. Note: `fs.sfs` / alias `sfs` belongs to ucore Simple FS.
+- Reader: classic `SFS\0` v3 and `SFS\2` v4, raw partitions and RDB (`image.amiga-rdb`) HDFs; 512..32768-byte blocks, 32-bit/48-bit sizes, multi-block `OBJC` directories, `HTAB` hash chains, multi-level extent B-tree (`BNDC`), soft links (`SLNK`), Latin-1 names up to 107 bytes, comments as `user.sfs.comment`, UID/GID/protection mapping, Amiga 1978 timestamps; root-block fallback, cycle/depth guards, partial/incomplete reads for damaged files/directories.
+- Writer: fresh clean volume (root copies, 32-block `ADMC` admin areas, bitmap, multi-block containers, hash tables, multi-level `NDC ` object-node trees and balanced `BNDC` extent B-trees); options `name`, `blocksize` (512..32768), `blocks`, `recycled` (default true), `case-sensitive`; FsSize exact or auto 4 MiB+; files/directories/soft links, UID/GID, mode mapping, comments, long Latin-1 names; rejects devices/FIFO/socket, invalid names/options/sizes, duplicates, targets/comments too long.
+- Fixtures: `sfs0-sample.img.gz` (4 MiB, 512-byte blocks), `sfs2-sample.img.gz` (4 MiB, 1024-byte blocks) independently built by `tools/checkers/sfs/sfs_tool.py`, plus real `sfs2-rdb.hdf.gz` (`DH0`, SFS\2, amidisk). Checker and `amidisk` strict deep check validated fixtures and C# writer images at 512/1024/4096-byte blocks and a 6050-file/2200-extent 3-level tree/multi-admin volume; `AmigaSfsTests.cs` has 14 tests.
 
 ## OS-9 RBF (6809 / 68k / OS-9000)
 
