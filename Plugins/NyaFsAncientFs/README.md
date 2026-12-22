@@ -4,7 +4,7 @@ External plugin for legacy filesystems and wrappers. Supported formats:
 CP/M 2.2/3, TRS-80 DMK with CP/M or TRSDOS/LDOS, Tandy CoCo Disk BASIC,
 ImageDisk (`.imd`), WOZ/SCP Apple II 5.25", Commodore DOS (`.d64`), Atari DOS 2.x
 (`.atr`), Apple ProDOS (`.po`), Amiga OFS/FFS (`.adf`), Amiga
-PFS3/PFS2/AFS/muAF/muPF, Amiga Smart File System SFS\0/SFS\2 and RDB
+PFS3/PFS2/AFS/muAF/muPF, Amiga Smart File System SFS\0/SFS\2, RedoxFS (Redox OS) and RDB
 partitioning (`.hdf`), SGI IRIX EFS
 (raw/volume-header disks and CD images), Amstrad CPC AMSDOS/DSK, AtheOS /
 Syllable AFS (B+tree directories, journal replay), Plan 9 kfs and Fossil, Macintosh
@@ -373,6 +373,13 @@ by the plugin format `cpm`.
 - Reader: classic `SFS\0` v3 and `SFS\2` v4, raw partitions and RDB (`image.amiga-rdb`) HDFs; 512..32768-byte blocks, 32-bit/48-bit sizes, multi-block `OBJC` directories, `HTAB` hash chains, multi-level extent B-tree (`BNDC`), soft links (`SLNK`), Latin-1 names up to 107 bytes, comments as `user.sfs.comment`, UID/GID/protection mapping, Amiga 1978 timestamps; root-block fallback, cycle/depth guards, partial/incomplete reads for damaged files/directories.
 - Writer: fresh clean volume (root copies, 32-block `ADMC` admin areas, bitmap, multi-block containers, hash tables, multi-level `NDC ` object-node trees and balanced `BNDC` extent B-trees); options `name`, `blocksize` (512..32768), `blocks`, `recycled` (default true), `case-sensitive`; FsSize exact or auto 4 MiB+; files/directories/soft links, UID/GID, mode mapping, comments, long Latin-1 names; rejects devices/FIFO/socket, invalid names/options/sizes, duplicates, targets/comments too long.
 - Fixtures: `sfs0-sample.img.gz` (4 MiB, 512-byte blocks), `sfs2-sample.img.gz` (4 MiB, 1024-byte blocks) independently built by `tools/checkers/sfs/sfs_tool.py`, plus real `sfs2-rdb.hdf.gz` (`DH0`, SFS\2, amidisk). Checker and `amidisk` strict deep check validated fixtures and C# writer images at 512/1024/4096-byte blocks and a 6050-file/2200-extent 3-level tree/multi-admin volume; `AmigaSfsTests.cs` has 14 tests.
+
+## RedoxFS (Redox OS)
+
+- `fs.redoxfs` (format `redoxfs`, aliases `redox`, `redox-os`, `redoxos`, `rfs`; extensions `redoxfs`, `rfs`), read/write, in `RedoxFsFormat.cs`, `RedoxFsReader.cs`, `RedoxFsWriter.cs`, `RedoxFsFilesystemPlugin.cs`; docs: `docs/redoxfs.md`.
+- Reader: scans the 256-block header ring and picks the highest generation (SeaHash header hash); optional reserved bootloader prefix; 4096-byte blocks; 4-level global object tree with full flags; SeaHash-verified block pointers; H-tree directories (`DirList` layout with count at 4092 and length at 4094, `HTreeNode` 204×20-byte entries); inline and record-based files/symlinks; null/sparse records; LZ4-compressed records; Unix metadata, UID/GID/mode, timestamps, hardlink identities, object type/accounting checks; damaged structures yield bounded partial/empty results with `IsComplete=false`.
+- Writer: fresh v8 volume (headers gen 0/1 at blocks 0/1, fixed tree/alloc/root blocks 257..261, dynamic blocks from 262, one positive alloc-log free range); options `redoxfs.blocks` (0=auto, min 4 MiB in 4 MiB steps), `redoxfs.uuid` (32 hex digits, optional hyphens, empty = random); inline files <3968 bytes, record level 5 files / level 0 symlinks with power-of-two block levels, level-1 record tables for records 128+, hash-sorted DirList leaves and balanced multi-level HTrees, hardlinks sharing one TreePtr/link count; UTF-8 names ≤252 bytes without NUL/`:`/`/`/`.`/`..`; rejects devices/FIFO/socket, duplicates, bad UUID/blocks/size, empty/too-long symlink targets (>512 KiB); writer uncompressed.
+- Fixtures: `redoxfs-sample.img.gz` (independent Python builder) and `redoxfs-real.img.gz` (real official `redoxfs-ar` 0.9.1 image with compressed records and HTree). Independent checker `tools/checkers/redoxfs/redoxfs_tool.py` validates both and writer outputs; official `redoxfs-clone` opened/cloned our writer outputs (full tree, 4 MiB; 16,777,217-byte file level-1 table to 32 MiB) and independent fixture. `RedoxFsTests.cs` 8 tests.
 
 ## OS-9 RBF (6809 / 68k / OS-9000)
 
