@@ -32,6 +32,17 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Plugin_Aliases_ReserveNilfsForVersion1()
+        {
+            var Plugin = new Nilfs2FilesystemPlugin();
+            Assert.Equal("nilfs2", Plugin.Format);
+            Assert.Contains("nilfs2", Plugin.Aliases);
+            Assert.Contains("nilfs-2", Plugin.Aliases);
+            Assert.Contains("linux-nilfs2", Plugin.Aliases);
+            Assert.DoesNotContain("nilfs", Plugin.Aliases);
+        }
+
+        [Fact]
         public void Reader_ReadsRealMkfsFixtures_BlockSizes4096And1024()
         {
             foreach (var Item in new[] { ("nilfs2-mkfs.img.gz", 4096, 16 * 1024 * 1024L, "TESTVOL"),

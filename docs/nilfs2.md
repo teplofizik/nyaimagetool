@@ -3,7 +3,8 @@
 NILFS2 is the New Implementation of a Log-structured File System, the
 Linux log-structured filesystem (on-disk revision 2.0). NyaFs reads and
 writes clean NILFS2 volumes with the `fs.nilfs2` plugin (`nilfs2`, aliases
-`nilfs`, `nilfs-2`, `linux-nilfs2`; format `nilfs2`).
+`nilfs-2`, `linux-nilfs2`; format `nilfs2`). The `nilfs` alias is
+deliberately reserved for the original NILFS version 1.
 
 Code: `Plugins/NyaFsAncientFs/Nilfs2Format.cs`, `Nilfs2Reader.cs`,
 `Nilfs2Writer.cs`, `Nilfs2FilesystemPlugin.cs`.

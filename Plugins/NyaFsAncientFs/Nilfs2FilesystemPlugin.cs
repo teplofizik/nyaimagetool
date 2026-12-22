@@ -14,7 +14,7 @@ namespace NyaFsAncientFs
         public override string DisplayName => "NILFS2";
         public override string[] Aliases => new[]
         {
-            "nilfs2", "nilfs", "nilfs-2", "linux-nilfs2"
+            "nilfs2", "nilfs-2", "linux-nilfs2"
         };
         public override string[] Extensions => new[] { "nilfs2" };
 
