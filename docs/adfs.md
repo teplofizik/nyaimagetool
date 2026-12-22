@@ -1,5 +1,9 @@
 # Acorn ADFS / FileCore (`fs.adfs`)
 
+This document covers the old-map / "Hugo" format. The RISC OS 4+ new-map
+(E+/big map with long filenames and big directories) is a separate plugin,
+see [adfs-newmap.md](adfs-newmap.md).
+
 Acorn ADFS (FileCore, old-map / "Hugo" format) is the hierarchical filesystem
 used by BBC Master 128 (ADFS), Acorn Archimedes and RISC OS machines.
 
