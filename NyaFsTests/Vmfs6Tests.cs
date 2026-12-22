@@ -167,6 +167,7 @@ namespace NyaFsTests
             Assert.False(Plugin.SupportWrite);
             Assert.Contains("vmware-vmfs6", Plugin.Aliases);
             Assert.True(Plugin.DetectFilesystem(Image));
+            Assert.False(string.IsNullOrWhiteSpace(Plugin.Description));
 
             var R = new Vmfs6Reader(Image);
             Assert.True(R.IsComplete);
