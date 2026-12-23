@@ -21,11 +21,12 @@ read-only.
 | NuttX NXFFS | `fs.nxffs` | read/write | <https://github.com/apache/nuttx/tree/master/fs/nxffs> |
 | Tuxera Reliance Edge | `fs.redfs` | read/write | <https://github.com/tuxera/reliance-edge> |
 | Microchip MPFS Classic (v1) | `fs.mpfs-classic` | read/write | <https://github.com/Microchip-MPLAB-Harmony/net> (`utilities/mpfs_generator/src_mpfs2`) |
+| NuttX CROMFS | `fs.cromfs` | read/write | <https://github.com/apache/nuttx/tree/master/fs/cromfs>, <https://github.com/apache/nuttx/blob/master/tools/gencromfs.c> |
 
 Format documentation:
 
 - [JEEFS](../../docs/jeefs.md), [EEFS](../../docs/eefs.md), [EepromFS](../../docs/eepromfs.md), [MjolnFS](../../docs/mjolnfs.md), [OSFS](../../docs/osfs.md), [STfs](../../docs/stfs.md), [NyaMcuFs](../../docs/nyamcufs.md)
-- [MPFS2](../../docs/mpfs2.md), [MPFS Classic](../../docs/mpfs-classic.md), [SMARTFS](../../docs/smartfs.md), [NFFS](../../docs/nffs.md), [Coffee](../../docs/coffee.md), [NXFFS](../../docs/nxffs.md), [Reliance Edge](../../docs/redfs.md)
+- [MPFS2](../../docs/mpfs2.md), [MPFS Classic](../../docs/mpfs-classic.md), [SMARTFS](../../docs/smartfs.md), [NFFS](../../docs/nffs.md), [Coffee](../../docs/coffee.md), [NXFFS](../../docs/nxffs.md), [Reliance Edge](../../docs/redfs.md), [CROMFS](../../docs/cromfs.md)
 - [littlefs/SPIFFS examples](../../docs/loading_examples.md) (section “MCU filesystems”)
 
 ## Writing
@@ -56,6 +57,9 @@ sizes from the master block, symlinks, hardlinks, uid/gid/perms and mtime.
 MPFS Classic writes a flat 17-byte-entry FAT + DLE-escaped file data image
 (`set ramfs mpfs-classic.reserve 0|<offset>`, default 0; uppercase 12-char
 names; option preserves reserved flash offset and FsSize).
+CROMFS writes a fresh flat compressed image (packed 20-byte nodes, directory
+peer chains with `.`/`..` links, 512-byte ZV LZF/uncompressed blocks,
+read-only 0444/0555 modes, no options; sizes derive from content).
 
 NyaMcuFs writes a fresh deterministic format-v1 image
 (header | directory blocks | names | file data); the format has no
@@ -115,3 +119,8 @@ Intel HEX for flashing.
   (65536-byte raw flash image with the same data at reserved offset 32768);
   C# writer output is byte-identical to both, tests
   `NyaFsTests/MpfsClassicTests.cs`.
+- CROMFS: `NyaFsTests/Fixtures/cromfs/cromfs-sample.bin` (37196-byte raw
+  image from the original NuttX `tools/gencromfs.c`: 156 nodes, 257 ZV
+  blocks, 143 files/4 directories, nested tree, UTF-8 and 100-char names,
+  50000-byte file, LZF and uncompressed blocks); C# writer output is
+  byte-identical to the official fixture, tests `NyaFsTests/CromfsTests.cs`.
