@@ -20,11 +20,12 @@ read-only.
 | Contiki / Contiki-NG Coffee | `fs.coffee` | read/write | <https://github.com/contiki-ng/contiki-ng/tree/master/os/storage/cfs> |
 | NuttX NXFFS | `fs.nxffs` | read/write | <https://github.com/apache/nuttx/tree/master/fs/nxffs> |
 | Tuxera Reliance Edge | `fs.redfs` | read/write | <https://github.com/tuxera/reliance-edge> |
+| Microchip MPFS Classic (v1) | `fs.mpfs-classic` | read/write | <https://github.com/Microchip-MPLAB-Harmony/net> (`utilities/mpfs_generator/src_mpfs2`) |
 
 Format documentation:
 
 - [JEEFS](../../docs/jeefs.md), [EEFS](../../docs/eefs.md), [EepromFS](../../docs/eepromfs.md), [MjolnFS](../../docs/mjolnfs.md), [OSFS](../../docs/osfs.md), [STfs](../../docs/stfs.md), [NyaMcuFs](../../docs/nyamcufs.md)
-- [MPFS2](../../docs/mpfs2.md), [SMARTFS](../../docs/smartfs.md), [NFFS](../../docs/nffs.md), [Coffee](../../docs/coffee.md), [NXFFS](../../docs/nxffs.md), [Reliance Edge](../../docs/redfs.md)
+- [MPFS2](../../docs/mpfs2.md), [MPFS Classic](../../docs/mpfs-classic.md), [SMARTFS](../../docs/smartfs.md), [NFFS](../../docs/nffs.md), [Coffee](../../docs/coffee.md), [NXFFS](../../docs/nxffs.md), [Reliance Edge](../../docs/redfs.md)
 - [littlefs/SPIFFS examples](../../docs/loading_examples.md) (section “MCU filesystems”)
 
 ## Writing
@@ -52,6 +53,9 @@ Reliance Edge writes a fresh layout-v5 image with 4096-byte blocks
 (`set ramfs redfs.inodes 0|<count>`, `set ramfs redfs.sector-size 128..4096`,
 default 512); reader supports inline and external imap, dynamic block/sector
 sizes from the master block, symlinks, hardlinks, uid/gid/perms and mtime.
+MPFS Classic writes a flat 17-byte-entry FAT + DLE-escaped file data image
+(`set ramfs mpfs-classic.reserve 0|<offset>`, default 0; uppercase 12-char
+names; option preserves reserved flash offset and FsSize).
 
 NyaMcuFs writes a fresh deterministic format-v1 image
 (header | directory blocks | names | file data); the format has no
@@ -105,3 +109,9 @@ Intel HEX for flashing.
   external imap), `redfs-mutated.bin.gz` (C# writer output modified by
   original library: COW metaroot toggled, rename/mkdir) and
   `redfs-empty.bin.gz` (official `redfmt`), tests `NyaFsTests/RedfsTests.cs`.
+- MPFS Classic: `NyaFsTests/Fixtures/mpfs-classic/mpfs-classic-sample.bin`
+  (5854-byte official Microchip `MPFSClassicBuilder` output, 21 files with
+  DLE-escaped bytes and trailing zeros) and `mpfs-classic-reserved.bin`
+  (65536-byte raw flash image with the same data at reserved offset 32768);
+  C# writer output is byte-identical to both, tests
+  `NyaFsTests/MpfsClassicTests.cs`.
