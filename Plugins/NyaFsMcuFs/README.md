@@ -19,11 +19,12 @@ read-only.
 | Apache Mynewt NFFS v1 | `fs.nffs` | read/write | <https://github.com/apache/mynewt-core/tree/master/fs/nffs> |
 | Contiki / Contiki-NG Coffee | `fs.coffee` | read/write | <https://github.com/contiki-ng/contiki-ng/tree/master/os/storage/cfs> |
 | NuttX NXFFS | `fs.nxffs` | read/write | <https://github.com/apache/nuttx/tree/master/fs/nxffs> |
+| Tuxera Reliance Edge | `fs.redfs` | read/write | <https://github.com/tuxera/reliance-edge> |
 
 Format documentation:
 
 - [JEEFS](../../docs/jeefs.md), [EEFS](../../docs/eefs.md), [EepromFS](../../docs/eepromfs.md), [MjolnFS](../../docs/mjolnfs.md), [OSFS](../../docs/osfs.md), [STfs](../../docs/stfs.md), [NyaMcuFs](../../docs/nyamcufs.md)
-- [MPFS2](../../docs/mpfs2.md), [SMARTFS](../../docs/smartfs.md), [NFFS](../../docs/nffs.md), [Coffee](../../docs/coffee.md), [NXFFS](../../docs/nxffs.md)
+- [MPFS2](../../docs/mpfs2.md), [SMARTFS](../../docs/smartfs.md), [NFFS](../../docs/nffs.md), [Coffee](../../docs/coffee.md), [NXFFS](../../docs/nxffs.md), [Reliance Edge](../../docs/redfs.md)
 - [littlefs/SPIFFS examples](../../docs/loading_examples.md) (section “MCU filesystems”)
 
 ## Writing
@@ -47,6 +48,10 @@ for physical erased-0xFF vs logical erased-0x00 bits; fixed 256-byte pages /
 NXFFS writes a fresh flat image (`set ramfs nxffs.blocksize <64..65536 pow2>`,
 default 512; `set ramfs nxffs.erased 255|0`); reader auto-detects block size
 and erase state from the `Blck` headers.
+Reliance Edge writes a fresh layout-v5 image with 4096-byte blocks
+(`set ramfs redfs.inodes 0|<count>`, `set ramfs redfs.sector-size 128..4096`,
+default 512); reader supports inline and external imap, dynamic block/sector
+sizes from the master block, symlinks, hardlinks, uid/gid/perms and mtime.
 
 NyaMcuFs writes a fresh deterministic format-v1 image
 (header | directory blocks | names | file data); the format has no
@@ -93,3 +98,10 @@ Intel HEX for flashing.
   block NOR MTD, 8 active files/2 deleted inodes, multi-block file, false
   magic in payload) and `nxffs-empty.bin.gz` (official format), tests
   `NyaFsTests/NxffsTests.cs`.
+- Reliance Edge: `NyaFsTests/Fixtures/redfs/redfs-sample.bin.gz` (16 MiB
+  original Reliance Edge 3.x host-tool image: block 4096/sector 1024/300
+  inodes, 274 entries, 260-file directory, 300000-byte file, symlinks,
+  hardlink, deleted file), `redfs-external-512.bin.gz` (2 MiB, block 512,
+  external imap), `redfs-mutated.bin.gz` (C# writer output modified by
+  original library: COW metaroot toggled, rename/mkdir) and
+  `redfs-empty.bin.gz` (official `redfmt`), tests `NyaFsTests/RedfsTests.cs`.
