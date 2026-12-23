@@ -94,7 +94,21 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   modification). `VerifyMetadataChecksums()` does a full scan of every group
   and in-use inode (extent trees, directories, xattr blocks) and returns
   `IsComplete`; flags/bitmaps/inodes/config are honored, e.g. `INLINE_DATA` is
-  covered by the inode checksum. Indexed (htree) directories
+  covered by the inode checksum.
+- **JBD2 journal replay**: before the filesystem superblock is opened, an
+  internal journal (`s_journal_inum`, normally inode 8) is inspected. If its
+  JBD2 superblock is valid and `s_start != 0`, committed transactions are
+  replayed into an in-memory block overlay (`BlockOverlayStore`) and the reader
+  continues from that overlay; the source image/store is never modified.
+  Supported: journal superblock v1/v2, legacy no-checksum journals (ext3) and
+  checksum v3 (64-bit block numbers optional), descriptor tags with/without
+  UUID, escaped data blocks, revoke blocks, interrupted/uncommitted tails
+  (ignored) and descriptor/tag/commit/journal-superblock CRC32C checks.
+  `Ext2FsReader` exposes `JournalPresent`, `JournalDirty`, `JournalReplayed`,
+  `JournalReplayedBlocks` and `JournalError`; a dirty journal that cannot be
+  replayed sets `IsComplete` to false and keeps the original store. Checksum v2
+  journals, fast commits and external journals are reported as unsupported.
+- Indexed (htree) directories
   are enumerated through the dx index (root → nested `dx_node` levels → leaf
   blocks, skipping fake dirents and `dx_tail`); a root that is not a valid
   `dx_root` falls back to the linear block scan. Reading is enumeration-based
@@ -165,6 +179,14 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   ext2/ext3/ext4; corruption of superblock, group descriptor, block/inode
   bitmaps, inode checksum (lazy read + full scan), linear directory block,
   htree `dx_root`/leaf, xattr block and extent-tree block (read + full scan).
+- `NyaFsTests/ExtJournalTests.cs` — 7 tests: clean ext4 journal is left alone;
+  CSUM_V3 + 64-bit journal replays multiple tags with UUID/`SAME_UUID` and an
+  escaped data block without changing the source image; legacy no-checksum
+  journal with revoke-before-later-write semantics and an uncommitted tail;
+  uncommitted-only journal replays nothing; replay can replace the filesystem
+  superblock before it is opened; ext3 classic block-map journal replay;
+  corrupted journal superblock/descriptor/data checksums report
+  `JournalError` + `IsComplete=false` and keep the old data.
 
 ## Limitations
 
@@ -184,9 +206,11 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   placement can differ from mke2fs while the group descriptors are identical.
 - Metadata checksums can be verified on demand (`VerifyMetadataChecksums`)
   and lazily on the read paths; orphan-file blocks and backup superblocks are
-  not checked, and JBD2 journal replay is not implemented. htree index nodes
-  are enumerated, not searched by hash; xattrs are stored in one external
-  block.
+  not checked. JBD2 replay covers internal journals (v1/v2, legacy/CSUM_V3,
+  revoke/escape); journal checksum v2, fast commits and external journals are
+  not replayed; backup superblocks are not used if the primary is unreadable.
+  htree index nodes are enumerated, not searched by hash; xattrs are stored in
+  one external block.
 - 64-bit high halves are written as zero; the in-memory writer is limited to
   < 2 GiB and the streaming writer handles ≥ 2 GiB; volumes below ~1.2 MiB are
   rejected.
