@@ -82,7 +82,19 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   backup groups, unlinked `resize_inode`/orphan-file inodes, 256-byte inodes,
   `s_orphan_file_inum` and signed directory hashes. Unlinked reserved inodes
   are not listed.
-- Metadata checksums are parsed but not verified. Indexed (htree) directories
+- **metadata_csum verification** is performed lazily on the read paths:
+  superblock (checked at open, including `s_checksum_type = 1`), group
+  descriptors, block/inode bitmaps (skipping `BLOCK_UNINIT`/`INODE_UNINIT`
+  groups, whose stored checksum is zero), inodes (inode number + generation;
+  all-zero unused inodes tolerated), linear directory and htree leaf blocks
+  (`ext4_dir_entry_tail`), `dx_root`/`dx_node` blocks (`dx_tail`), extent-tree
+  blocks (`et_checksum`), and external xattr blocks. `Ext2FsReader` implements
+  `IReadCompleteness`: `IsComplete` becomes false and `ChecksumErrors`/
+  `ChecksumErrorCount` report the mismatches (the image is still read without
+  modification). `VerifyMetadataChecksums()` does a full scan of every group
+  and in-use inode (extent trees, directories, xattr blocks) and returns
+  `IsComplete`; flags/bitmaps/inodes/config are honored, e.g. `INLINE_DATA` is
+  covered by the inode checksum. Indexed (htree) directories
   are enumerated through the dx index (root → nested `dx_node` levels → leaf
   blocks, skipping fake dirents and `dx_tail`); a root that is not a valid
   `dx_root` falls back to the linear block scan. Reading is enumeration-based
@@ -148,6 +160,11 @@ flex_bg, sparse_super, resize_inode, orphan_file).
   e2fsck (sb `crc32c(~0, sb[0..0x3FC])`, GDT `seed→group→desc`, inode
   `seed→ino→gen→inode`, dir `seed→ino→gen→block[0..bs-12]`, extent tail at
   `12+eh_max*12`, xattr `seed→block_LE64→block`).
+- `NyaFsTests/ExtChecksumTests.cs` — 14 tests: mke2fs fixtures (`ext4-modern`,
+  `ext4-default`, `ext4-htree`, `ext4-inline`) verify clean; synthetic clean
+  ext2/ext3/ext4; corruption of superblock, group descriptor, block/inode
+  bitmaps, inode checksum (lazy read + full scan), linear directory block,
+  htree `dx_root`/leaf, xattr block and extent-tree block (read + full scan).
 
 ## Limitations
 
@@ -165,8 +182,11 @@ flex_bg, sparse_super, resize_inode, orphan_file).
 - The journal is fixed at 1 MiB (1024 blocks) and no `lost+found` is created;
   `s_r_blocks_count` is the shared ext2 constant (5% clamped), so the data-area
   placement can differ from mke2fs while the group descriptors are identical.
-- Metadata checksums are not verified by the reader; htree index nodes are not
-  walked as an index; xattrs are stored in one external block.
+- Metadata checksums can be verified on demand (`VerifyMetadataChecksums`)
+  and lazily on the read paths; orphan-file blocks and backup superblocks are
+  not checked, and JBD2 journal replay is not implemented. htree index nodes
+  are enumerated, not searched by hash; xattrs are stored in one external
+  block.
 - 64-bit high halves are written as zero; the in-memory writer is limited to
   < 2 GiB and the streaming writer handles ≥ 2 GiB; volumes below ~1.2 MiB are
   rejected.
