@@ -77,9 +77,12 @@ RT-Thread CROMFS writes a fresh `CROMFSMG` compressed image (256-byte header,
 content, no options). It is distinct from NuttX CROMFS (`fs.cromfs`).
 UFFS writes a fresh raw NAND UFFS image (`set ramfs uffs.page-size 512`,
 `uffs.spare-size 0` auto, `uffs.pages-per-block 32`, `uffs.blocks 0`,
-`uffs.status-offset 5`; loaded geometry/FsSize preserved; 8-byte spare
-tags, CRC16 mini-header, soft ECC, DIR/FILE/DATA blocks, implicit root;
-empty all-FF volumes are not auto-detectable because UFFS has no superblock).
+`uffs.status-offset 5` in 0..127, `uffs.ecc soft|none` (default soft, none =
+UFFS_ECC_NONE with no ECC bytes and tag_ecc=FFF); loaded geometry/FsSize/ECC
+preserved; 8-byte spare tags with optional split around the status byte,
+CRC16 mini-header, soft ECC, DIR/FILE/DATA blocks, implicit root; page sizes
+256..4096, spare up to 128; empty all-FF volumes are not auto-detectable
+because UFFS has no superblock).
 
 NyaMcuFs writes a fresh deterministic format-v1 image
 (header | directory blocks | names | file data); the format has no
@@ -168,5 +171,6 @@ Intel HEX for flashing.
   512+16 pages, 32 pages/block, 48 blocks, bad block 5, 24 entries / 20
   files / 4 dirs, rewritten/deleted/renamed history, 50000-byte file via
   DATA blocks, long/UTF-8 names, empty file/dir); original UFFS oracle reads
-  fixture and C# writer outputs for 512 and 2048 geometries, tests
-  `NyaFsTests/UffsTests.cs`.
+  fixture and C# writer outputs for 512/2048/4096, ECC_NONE, status offset
+  0 and split status 9; duplicate block/page and layout tests in
+  `NyaFsTests/UffsTests.cs` (6 tests).

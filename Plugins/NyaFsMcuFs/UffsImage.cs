@@ -45,7 +45,7 @@ namespace NyaFsMcuFs
         public const int MaxPageDataSize = 4096;
         public const int MinPageDataSize = 256;
         public const int MaxPagesPerBlock = 64;
-        public const int MaxStatusOffset = 8;
+        public const int MaxStatusOffset = 127;
         public const long MaxSize = 128L * 1024 * 1024;
         public const int MaxSpareSize = 128;
 
@@ -69,22 +69,24 @@ namespace NyaFsMcuFs
             public readonly int PagesPerBlock;
             public readonly int TotalBlocks;
             public readonly int StatusOffset;
+            public readonly bool HasEcc;
 
             public Geometry(int PageDataSize, int SpareSize, int PagesPerBlock,
-                int TotalBlocks, int StatusOffset)
+                int TotalBlocks, int StatusOffset, bool HasEcc = true)
             {
                 this.PageDataSize = PageDataSize;
                 this.SpareSize = SpareSize;
                 this.PagesPerBlock = PagesPerBlock;
                 this.TotalBlocks = TotalBlocks;
                 this.StatusOffset = StatusOffset;
+                this.HasEcc = HasEcc;
             }
 
             public int PageStride => PageDataSize + SpareSize;
             public int EraseSize => PageStride * PagesPerBlock;
             public int PageDataCapacity => PageDataSize - MiniHeaderSize;
-            public int EccSize => UffsImage.EccSizeFor(PageDataSize);
-            public int SpareDataSize => UffsImage.SpareDataSizeFor(PageDataSize, StatusOffset);
+            public int EccSize => HasEcc ? UffsImage.EccSizeFor(PageDataSize) : 0;
+            public int SpareDataSize => UffsImage.SpareDataSizeFor(PageDataSize, StatusOffset, HasEcc);
             public long TotalSize => (long)PageStride * PagesPerBlock * TotalBlocks;
         }
 
@@ -224,17 +226,28 @@ namespace NyaFsMcuFs
             }
         }
 
-        public static int SpareDataSizeFor(int PageDataSize, int StatusOffset)
+        public static int SpareDataSizeFor(int PageDataSize, int StatusOffset, bool HasEcc = true)
         {
-            int Ecc = EccSizeFor(PageDataSize);
+            int Ecc = HasEcc ? EccSizeFor(PageDataSize) : 0;
             int TagLast = (StatusOffset < 8) ? 9 : 8;
-            int EccLast = 9 + Ecc;
+            int EccLast = 0;
+            if (HasEcc)
+            {
+                // InitSpareLayout: ECC starts at 9 for status < 8 or status == 8;
+                // for status = 8..7+ecc it starts at 8 and is split around the
+                // status byte, ending at 9+ecc; for status >= 8+ecc it starts at 8.
+                EccLast = (StatusOffset < 8 + Ecc) ? (9 + Ecc) : (8 + Ecc);
+            }
             int Last = Math.Max(Math.Max(TagLast, EccLast), StatusOffset + 1);
             return Last + 1;
         }
 
         public static bool ValidateGeometry(int PageDataSize, int SpareSize,
-            int PagesPerBlock, int StatusOffset, out string Error)
+            int PagesPerBlock, int StatusOffset, out string Error) =>
+            ValidateGeometry(PageDataSize, SpareSize, PagesPerBlock, StatusOffset, true, out Error);
+
+        public static bool ValidateGeometry(int PageDataSize, int SpareSize,
+            int PagesPerBlock, int StatusOffset, bool HasEcc, out string Error)
         {
             Error = null;
             if ((PageDataSize != 256) && (PageDataSize != 512) &&
@@ -254,7 +267,7 @@ namespace NyaFsMcuFs
                 Error = $"uffs.pages-per-block must be 2..{MaxPagesPerBlock} (got {PagesPerBlock})";
                 return false;
             }
-            int Needed = SpareDataSizeFor(PageDataSize, StatusOffset);
+            int Needed = SpareDataSizeFor(PageDataSize, StatusOffset, HasEcc);
             int MaxSpare = MaxSpareSizeFor(PageDataSize);
             if ((SpareSize < Needed) || (SpareSize > MaxSpare) || ((SpareSize % 4) != 0))
             {
@@ -381,7 +394,7 @@ namespace NyaFsMcuFs
 
             int[] PageCandidates = { 512, 2048, 1024, 4096, 256 };
             int[] PagesPerBlockCandidates = { 32, 64, 16, 8, 4, 2 };
-            int[] StatusCandidates = { 5, 0, 1, 2, 3, 4, 6, 7, 8 };
+            int[] StatusCandidates = { 5, 0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 32, 64 };
 
             // First pass: standard physical spare sizes only (fast path).
             foreach (int PageSize in PageCandidates)
@@ -409,12 +422,17 @@ namespace NyaFsMcuFs
                         long BlocksLong = TotalPages / PPB;
                         if ((BlocksLong < 2) || (BlocksLong > 65535))
                             continue;
-                        foreach (int Status in StatusCandidates)
+                        foreach (bool HasEcc in new[] { true, false })
                         {
-                            var Geo = new Geometry(PageSize, Spare, PPB, (int)BlocksLong, Status);
-                            var Img = TryParseGeometry(Data, Geo);
-                            if ((Img != null) && Img.HasUsedBlocks && Img.Complete)
-                                return Img;
+                            foreach (int Status in StatusCandidates)
+                            {
+                                if (SpareDataSizeFor(PageSize, Status, HasEcc) > Spare)
+                                    continue;
+                                var Geo = new Geometry(PageSize, Spare, PPB, (int)BlocksLong, Status, HasEcc);
+                                var Img = TryParseGeometry(Data, Geo);
+                                if ((Img != null) && Img.HasUsedBlocks && Img.Complete)
+                                    return Img;
+                            }
                         }
                     }
                 }
@@ -423,9 +441,9 @@ namespace NyaFsMcuFs
             // Second pass: any legal physical spare size (multiple of 4).
             foreach (int PageSize in PageCandidates)
             {
-                int Needed = 10 + EccSizeFor(PageSize);
+                int MinNeeded = SpareDataSizeFor(PageSize, 0, false);
                 int MaxSpare = MaxSpareSizeFor(PageSize);
-                for (int Spare = ((Needed + 3) / 4) * 4; Spare <= MaxSpare; Spare += 4)
+                for (int Spare = ((MinNeeded + 3) / 4) * 4; Spare <= MaxSpare; Spare += 4)
                 {
                     long Stride = PageSize + Spare;
                     if ((Data.Length % Stride) != 0)
@@ -438,12 +456,17 @@ namespace NyaFsMcuFs
                         long BlocksLong = TotalPages / PPB;
                         if ((BlocksLong < 2) || (BlocksLong > 65535))
                             continue;
-                        foreach (int Status in StatusCandidates)
+                        foreach (bool HasEcc in new[] { true, false })
                         {
-                            var Geo = new Geometry(PageSize, Spare, PPB, (int)BlocksLong, Status);
-                            var Img = TryParseGeometry(Data, Geo);
-                            if ((Img != null) && Img.HasUsedBlocks && Img.Complete)
-                                return Img;
+                            foreach (int Status in StatusCandidates)
+                            {
+                                if (SpareDataSizeFor(PageSize, Status, HasEcc) > Spare)
+                                    continue;
+                                var Geo = new Geometry(PageSize, Spare, PPB, (int)BlocksLong, Status, HasEcc);
+                                var Img = TryParseGeometry(Data, Geo);
+                                if ((Img != null) && Img.HasUsedBlocks && Img.Complete)
+                                    return Img;
+                            }
                         }
                     }
                 }
@@ -453,11 +476,11 @@ namespace NyaFsMcuFs
         }
 
         public static UffsImage TryParseWithGeometry(byte[] Data, int PageSize, int SpareSize,
-            int PagesPerBlock, int StatusOffset, int BlocksOverride = 0)
+            int PagesPerBlock, int StatusOffset, int BlocksOverride = 0, bool HasEcc = true)
         {
             if ((Data == null) || (Data.Length < 1024) || (Data.Length > MaxSize))
                 return null;
-            if (!ValidateGeometry(PageSize, SpareSize, PagesPerBlock, StatusOffset, out _))
+            if (!ValidateGeometry(PageSize, SpareSize, PagesPerBlock, StatusOffset, HasEcc, out _))
                 return null;
             int Stride = PageSize + SpareSize;
             if ((Data.Length % (Stride * PagesPerBlock)) != 0)
@@ -467,7 +490,7 @@ namespace NyaFsMcuFs
                 return null;
             if ((BlocksOverride > 0) && (BlocksOverride != Blocks))
                 return null;
-            var Geo = new Geometry(PageSize, SpareSize, PagesPerBlock, Blocks, StatusOffset);
+            var Geo = new Geometry(PageSize, SpareSize, PagesPerBlock, Blocks, StatusOffset, HasEcc);
             return TryParseGeometry(Data, Geo);
         }
 

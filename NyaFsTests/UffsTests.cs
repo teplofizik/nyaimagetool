@@ -356,6 +356,144 @@ namespace NyaFsTests
             Assert.False(UffsBuilder.ValidateGeometry(811008, 512, 16, 65, 0, 5, out _, out _));
             Assert.False(UffsBuilder.ValidateGeometry(811008, 2048, 16, 32, 0, 5, out _, out _));
         }
+
+        private static byte[] MakeFileInfo(string Name, uint Attr, uint CreateTime, uint ModifyTime)
+        {
+            byte[] Info = new byte[UffsImage.FileInfoSize];
+            byte[] N = Encoding.UTF8.GetBytes(Name);
+            UffsImage.WriteU32(Info, 0, Attr);
+            UffsImage.WriteU32(Info, 4, CreateTime);
+            UffsImage.WriteU32(Info, 8, ModifyTime);
+            UffsImage.WriteU32(Info, 12, 0);
+            UffsImage.WriteU32(Info, 16, 0);
+            UffsImage.WriteU32(Info, 20, (uint)N.Length);
+            Buffer.BlockCopy(N, 0, Info, 24, N.Length);
+            return Info;
+        }
+
+        [Fact]
+        public void Writer_Supports_EccNone_StatusOffsets_And_4096_Page()
+        {
+            // UFFS_ECC_NONE: tag_ecc stays 0xFFF, no data ECC, spare_data_size=10.
+            var None = new UffsBuilder(0, 512, 16, 32, 8, 5, false);
+            None.File("/hello.txt", Encoding.ASCII.GetBytes("no ecc\n"), 0, 0, 0x1A4);
+            None.File("/large.bin", FillPattern(20000, 37, 5), 0, 0, 0x1A4);
+            byte[] NoneRaw = None.GetFilesystemImage();
+            Assert.Equal(8L * 32 * 528, NoneRaw.Length);
+            var NoneImage = UffsImage.TryParse(NoneRaw);
+            Assert.NotNull(NoneImage);
+            Assert.True(NoneImage.Complete);
+            Assert.False(NoneImage.Geo.HasEcc);
+            Assert.Equal(0, NoneImage.EccSize);
+            Assert.Equal(5, NoneImage.StatusOffset);
+            Assert.Equal("no ecc\n", Encoding.ASCII.GetString(Find(NoneImage, "hello.txt").Content));
+            Assert.Equal(FillPattern(20000, 37, 5), Find(NoneImage, "large.bin").Content);
+            Assert.True(UffsImage.TryReadTag(NoneRaw, NoneImage.Geo, 0, out var NoneTag));
+            Assert.Equal(0xFFF, NoneTag.TagEcc);
+            var Geo = new UffsImage.Geometry(512, 16, 32, 8, 5, false);
+            Assert.Equal(10, Geo.SpareDataSize);
+            Assert.Equal(0, NoneRaw[0 * Geo.PageStride + 512 + 9]); // seal byte
+            Assert.Equal(0xFF, NoneRaw[0 * Geo.PageStride + 512 + 10]); // beyond spare data
+
+            // Soft ECC with status offset 0 (tag begins at spare[1]) and offset 9
+            // (status inside the ECC region, ECC bytes split around it).
+            var ZeroStatus = new UffsBuilder(0, 512, 16, 32, 8, 0);
+            ZeroStatus.File("/zero.txt", Encoding.ASCII.GetBytes("status0\n"), 0, 0, 0x1A4);
+            byte[] ZeroRaw = ZeroStatus.GetFilesystemImage();
+            var ZeroImage = UffsImage.TryParse(ZeroRaw);
+            Assert.NotNull(ZeroImage);
+            Assert.True(ZeroImage.Complete);
+            Assert.Equal(0, ZeroImage.StatusOffset);
+            Assert.True(ZeroImage.Geo.HasEcc);
+            Assert.Equal("status0\n", Encoding.ASCII.GetString(Find(ZeroImage, "zero.txt").Content));
+
+            var SplitStatus = new UffsBuilder(0, 512, 16, 32, 8, 9);
+            SplitStatus.File("/split.txt", Encoding.ASCII.GetBytes("status9\n"), 0, 0, 0x1A4);
+            byte[] SplitRaw = SplitStatus.GetFilesystemImage();
+            var SplitImage = UffsImage.TryParse(SplitRaw);
+            Assert.NotNull(SplitImage);
+            Assert.True(SplitImage.Complete);
+            Assert.Equal(9, SplitImage.StatusOffset);
+            Assert.True(SplitImage.Geo.HasEcc);
+            Assert.Equal(16, SplitImage.Geo.SpareDataSize);
+            Assert.Equal("status9\n", Encoding.ASCII.GetString(Find(SplitImage, "split.txt").Content));
+            Assert.True(UffsImage.TryReadTag(SplitRaw, SplitImage.Geo, 0, out var SplitTag));
+            Assert.Equal(0, SplitTag.ValidBit);
+            Assert.Equal(0xFF, SplitRaw[512 + 9]);  // status byte
+            Assert.Equal(0, SplitRaw[512 + 15]);    // seal byte
+
+            // 4096-byte page with 128-byte spare, 32 pages/block, 4 blocks.
+            var Big = new UffsBuilder(0, 4096, 128, 32, 4, 5);
+            Big.File("/big.bin", FillPattern(130000, 13, 7), 0, 0, 0x1A4);
+            byte[] BigRaw = Big.GetFilesystemImage();
+            Assert.Equal(4L * 32 * (4096 + 128), BigRaw.Length);
+            var BigImage = UffsImage.TryParse(BigRaw);
+            Assert.NotNull(BigImage);
+            Assert.True(BigImage.Complete);
+            Assert.Equal(4096, BigImage.PageDataSize);
+            Assert.Equal(128, BigImage.SpareSize);
+            Assert.Equal(32, BigImage.PagesPerBlock);
+            Assert.Equal(4, BigImage.BlockCount);
+            Assert.Equal(FillPattern(130000, 13, 7), Find(BigImage, "big.bin").Content);
+
+            Assert.True(UffsBuilder.ValidateGeometry(811008, 512, 16, 32, 48, 5, false, out _, out _));
+            Assert.True(UffsImage.ValidateGeometry(512, 16, 32, 14, false, out _));
+            Assert.False(UffsImage.ValidateGeometry(512, 16, 32, 15, false, out _));
+            Assert.True(UffsImage.ValidateGeometry(512, 16, 32, 14, true, out _));
+            Assert.False(UffsImage.ValidateGeometry(512, 16, 32, 15, true, out _));
+        }
+
+        [Fact]
+        public void Reader_Resolves_Duplicate_Blocks_And_Pages_Like_Uffs()
+        {
+            // One file -> serial 1, block 0; 8 blocks leave free blocks.
+            byte[] Original = FillPattern(900, 73, 19);
+            var Builder = new UffsBuilder(0, 512, 16, 32, 8, 5);
+            Builder.File("/a.txt", Original, 0, 0, 0x1A4);
+            byte[] Base = Builder.GetFilesystemImage();
+            var BaseImage = UffsImage.TryParse(Base);
+            Assert.NotNull(BaseImage);
+            Assert.Equal(Original, Find(BaseImage, "a.txt").Content);
+            var Geo = BaseImage.Geo;
+
+            // Duplicate logical page_id=1 at a higher physical page (page 4):
+            // UFFS keeps the highest physical good page for the same page_id.
+            byte[] PageDup = (byte[])Base.Clone();
+            byte[] NewFirst = FillPattern(508, 3, 9);
+            UffsBuilder.EncodePage(PageDup, Geo, 0, 4, NewFirst, 508,
+                UffsImage.TypeFile, 0, 1, 1);
+            var PageDupImage = UffsImage.TryParse(PageDup);
+            Assert.NotNull(PageDupImage);
+            Assert.True(PageDupImage.Complete);
+            byte[] Expected = new byte[Original.Length];
+            Buffer.BlockCopy(NewFirst, 0, Expected, 0, 508);
+            Buffer.BlockCopy(Original, 508, Expected, 508, Original.Length - 508);
+            Assert.Equal(Expected, Find(PageDupImage, "a.txt").Content);
+
+            // Duplicate DIR/FILE block identity: UFFS keeps the OLDER block_ts
+            // (the newer copy may be an interrupted recovery).
+            var GeoBlock = Geo;
+            byte[] Newer = (byte[])Base.Clone();
+            byte[] ZInfo = MakeFileInfo("z.txt", 1, 0, 0);
+            UffsBuilder.EncodePage(Newer, GeoBlock, 5, 0, ZInfo, UffsImage.FileInfoSize,
+                UffsImage.TypeFile, 0, 1, 0, 2); // ts 2 is newer than block 0 ts 1
+            var NewerImage = UffsImage.TryParse(Newer);
+            Assert.NotNull(NewerImage);
+            Assert.True(NewerImage.Complete);
+            Assert.NotNull(Find(NewerImage, "a.txt"));
+            Assert.DoesNotContain(NewerImage.Entries, E => E.Path == "z.txt");
+            Assert.Equal(Original, Find(NewerImage, "a.txt").Content);
+
+            byte[] Older = (byte[])Base.Clone();
+            UffsBuilder.EncodePage(Older, GeoBlock, 5, 0, ZInfo, UffsImage.FileInfoSize,
+                UffsImage.TypeFile, 0, 1, 0, 0); // ts 0 older than existing ts 1
+            var OlderImage = UffsImage.TryParse(Older);
+            Assert.NotNull(OlderImage);
+            Assert.True(OlderImage.Complete);
+            Assert.DoesNotContain(OlderImage.Entries, E => E.Path == "a.txt");
+            Assert.NotNull(Find(OlderImage, "z.txt"));
+            Assert.Empty(Find(OlderImage, "z.txt").Content);
+        }
     }
 }
 

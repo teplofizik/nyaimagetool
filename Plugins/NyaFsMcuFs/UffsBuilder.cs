@@ -56,6 +56,7 @@ namespace NyaFsMcuFs
         private readonly int RequestedPagesPerBlock;
         private readonly int RequestedBlocks;
         private readonly int RequestedStatusOffset;
+        private readonly bool HasEcc;
         private readonly Node Root = new Node
         {
             Name = "",
@@ -67,7 +68,7 @@ namespace NyaFsMcuFs
 
         public UffsBuilder(long Size = 0, int PageDataSize = DefaultPageDataSize,
             int SpareSize = 16, int PagesPerBlock = DefaultPagesPerBlock,
-            int Blocks = 0, int StatusOffset = DefaultStatusOffset)
+            int Blocks = 0, int StatusOffset = DefaultStatusOffset, bool HasEcc = true)
         {
             TargetSize = Size;
             RequestedPageDataSize = PageDataSize;
@@ -75,6 +76,7 @@ namespace NyaFsMcuFs
             RequestedPagesPerBlock = PagesPerBlock;
             RequestedBlocks = Blocks;
             RequestedStatusOffset = StatusOffset;
+            this.HasEcc = HasEcc;
         }
 
         private void Fail(string Message)
@@ -123,7 +125,13 @@ namespace NyaFsMcuFs
 
         public static bool ValidateGeometry(long TargetSize, int PageDataSize,
             int SpareSize, int PagesPerBlock, int Blocks, int StatusOffset,
-            out int TotalBlocks, out string Error)
+            out int TotalBlocks, out string Error) =>
+            ValidateGeometry(TargetSize, PageDataSize, SpareSize, PagesPerBlock,
+                Blocks, StatusOffset, true, out TotalBlocks, out Error);
+
+        public static bool ValidateGeometry(long TargetSize, int PageDataSize,
+            int SpareSize, int PagesPerBlock, int Blocks, int StatusOffset,
+            bool HasEcc, out int TotalBlocks, out string Error)
         {
             TotalBlocks = 0;
             Error = null;
@@ -135,7 +143,7 @@ namespace NyaFsMcuFs
                 return false;
             }
             if (!UffsImage.ValidateGeometry(PageDataSize, SpareSize, PagesPerBlock,
-                StatusOffset, out string GeoError))
+                StatusOffset, HasEcc, out string GeoError))
             {
                 Error = GeoError;
                 return false;
@@ -468,10 +476,11 @@ namespace NyaFsMcuFs
         // Page encoding
         // ------------------------------------------------------------------
 
-        private static void WriteTag(byte[] TagBytes, int Type, int BlockTs, int DataLen,
-            int Serial, int Parent, int PageId)
+        internal static void WriteTag(byte[] TagBytes, int Type, int BlockTs, int DataLen,
+            int Serial, int Parent, int PageId, bool HasEcc = true)
         {
-            // Build tag with tag_ecc = 0xFFF first.
+            // Build tag with tag_ecc = 0xFFF first (also the final value when
+            // UFFS_ECC_NONE: uffs_FlashWritePageCombine leaves TAG_ECC_DEFAULT).
             uint A = ((uint)Type << 2) | ((uint)(BlockTs & 3) << 4) |
                      ((uint)(DataLen & 0xFFF) << 6) | ((uint)(Serial & 0x3FFF) << 18);
             // dirty=0, valid=0 already.
@@ -479,12 +488,15 @@ namespace NyaFsMcuFs
                      (0xFu << 16) | (0xFFFu << 20);
             UffsImage.WriteU32(TagBytes, 0, A);
             UffsImage.WriteU32(TagBytes, 4, C);
-            ushort Ecc = EccMake8(TagBytes);
-            C = (C & 0x000FFFFFu) | ((uint)Ecc << 20);
-            UffsImage.WriteU32(TagBytes, 4, C);
+            if (HasEcc)
+            {
+                ushort Ecc = EccMake8(TagBytes);
+                C = (C & 0x000FFFFFu) | ((uint)Ecc << 20);
+                UffsImage.WriteU32(TagBytes, 4, C);
+            }
         }
 
-        private static void EncodePage(byte[] Raw, UffsImage.Geometry Geo, int BlockIndex,
+        internal static void EncodePage(byte[] Raw, UffsImage.Geometry Geo, int BlockIndex,
             int PageIndex, byte[] Payload, int PayloadLength, int Type, int Parent,
             int Serial, int PageId, int BlockTs = 1)
         {
@@ -501,13 +513,13 @@ namespace NyaFsMcuFs
             Page[1] = 0xFF;    // reserved
             ushort Crc = Crc16(Page, UffsImage.MiniHeaderSize, PageDataSize - UffsImage.MiniHeaderSize);
             UffsImage.WriteU16(Page, 2, Crc);
-            byte[] DataEcc = EccMake(Page, 0, PageDataSize);
+            byte[] DataEcc = Geo.HasEcc ? EccMake(Page, 0, PageDataSize) : Array.Empty<byte>();
 
             byte[] Spare = new byte[SpareSize];
             for (int I = 0; I < Spare.Length; I++)
                 Spare[I] = 0xFF;
             byte[] Tag = new byte[UffsImage.TagSize];
-            WriteTag(Tag, Type, BlockTs, Take, Serial, Parent, PageId);
+            WriteTag(Tag, Type, BlockTs, Take, Serial, Parent, PageId, Geo.HasEcc);
             int S = Geo.StatusOffset;
             if (S < 8)
             {
@@ -523,7 +535,28 @@ namespace NyaFsMcuFs
                     Spare[I] = Tag[I];
                 Spare[S] = 0xFF;
             }
-            Buffer.BlockCopy(DataEcc, 0, Spare, 9, DataEcc.Length);
+            if (Geo.HasEcc && (DataEcc.Length > 0))
+            {
+                int EccLen = DataEcc.Length;
+                if (S < 8)
+                {
+                    Buffer.BlockCopy(DataEcc, 0, Spare, 9, EccLen);
+                }
+                else if (S == 8)
+                {
+                    Buffer.BlockCopy(DataEcc, 0, Spare, 9, EccLen);
+                }
+                else if (S < 8 + EccLen)
+                {
+                    int First = S - 8;
+                    Buffer.BlockCopy(DataEcc, 0, Spare, 8, First);
+                    Buffer.BlockCopy(DataEcc, First, Spare, S + 1, EccLen - First);
+                }
+                else
+                {
+                    Buffer.BlockCopy(DataEcc, 0, Spare, 8, EccLen);
+                }
+            }
             int SealIndex = Geo.SpareDataSize - 1;
             Spare[SealIndex] = 0;
 
@@ -563,7 +596,7 @@ namespace NyaFsMcuFs
             int PPB = RequestedPagesPerBlock;
             int Status = RequestedStatusOffset;
             if (!ValidateGeometry(TargetSize, PageData, Spare, PPB, RequestedBlocks,
-                Status, out int TotalBlocks, out string GeoError))
+                Status, HasEcc, out int TotalBlocks, out string GeoError))
                 throw new InvalidOperationException(GeoError);
 
             SortTree(Root);
@@ -602,14 +635,14 @@ namespace NyaFsMcuFs
                     throw new InvalidOperationException("UFFS contents need too many blocks");
                 TotalBlocks = (int)Wanted;
                 if (!ValidateGeometry(0, PageData, Spare, PPB, TotalBlocks,
-                    Status, out TotalBlocks, out string GrowError))
+                    Status, HasEcc, out TotalBlocks, out string GrowError))
                     throw new InvalidOperationException(GrowError);
             }
             if (NeededBlocks > TotalBlocks)
                 throw new InvalidOperationException(
                     $"UFFS contents need {NeededBlocks} blocks, volume has {TotalBlocks}");
 
-            var Geo = new UffsImage.Geometry(PageData, Spare, PPB, TotalBlocks, Status);
+            var Geo = new UffsImage.Geometry(PageData, Spare, PPB, TotalBlocks, Status, HasEcc);
             long TotalSize = Geo.TotalSize;
             if ((TotalSize > UffsImage.MaxSize) || (TotalSize > Int32.MaxValue))
                 throw new InvalidOperationException("UFFS image is too large");

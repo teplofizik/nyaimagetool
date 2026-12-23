@@ -19,17 +19,18 @@ by `spare_size` bytes).
   811008 B raw).
 - Checker/generator: `tools/checkers/uffs/uffs_tool.py` (`check`, `extract`,
   `gen`).
-- Tests: `NyaFsTests/UffsTests.cs` (4 tests).
+- Tests: `NyaFsTests/UffsTests.cs` (6 tests).
 
 ## Geometry and options
 
 There is no stored geometry. Raw file size must be
 `blocks * pages_per_block * (page_size + spare_size)`; auto-detection tries
 standard page sizes (512 first, then 2048/1024/4096/256), physical spare
-sizes (auto 16/32/64/128 plus common multiples of 4), pages-per-block
-(32/64/16/8/4/2) and spare status offsets. Structural validation requires
-used blocks to start with a valid sealed page-0 tag, all good tags in a block
-to share type/parent/serial, valid page ids/data lengths and valid 152-byte
+sizes (auto 16/32/64/128 plus all multiples of 4 up to 128), pages-per-block
+(32/64/16/8/4/2), ECC layouts (`soft` first, then `none`) and common status
+offsets (`5`, `0..16`, `32`, `64`). Structural validation requires used
+blocks to start with a valid sealed page-0 tag, all good tags in a block to
+share type/parent/serial, valid page ids/data lengths and valid 152-byte
 FileInfo names. Because erase-block size is not encoded, a small image whose
 blocks use fewer pages than a candidate pages-per-block is inherently
 ambiguous; the first matching standard geometry wins (32 pages/block first).
@@ -39,15 +40,16 @@ Options (preserved on load and reusable on `store`):
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `uffs.page-size` | `512` | NAND page data size: 256/512/1024/2048/4096 |
-| `uffs.spare-size` | `0` | Physical OOB size per page (multiple of 4); `0` auto maps 512->16, 1024->32, 2048->64, 4096->128 |
+| `uffs.spare-size` | `0` | Physical OOB size per page (multiple of 4, max 128); `0` auto maps 512->16, 1024->32, 2048->64, 4096->128 |
 | `uffs.pages-per-block` | `32` | 2..64 (tag `page_id` is 6 bits) |
 | `uffs.blocks` | `0` | 0 = derive from `FsSize`, or default 64/grow for new volume |
-| `uffs.status-offset` | `5` | Bad-block marker byte offset in spare (0..8) |
+| `uffs.status-offset` | `5` | Bad-block marker byte offset in spare (0..127, must fit spare) |
+| `uffs.ecc` | `soft` | `soft` = UFFS ECC region with soft ECC8/page ECC; `none` = `UFFS_ECC_NONE` layout (no ECC bytes, `tag_ecc=FFF`) |
 
-The spare must fit the native UFFS layout:
-`spare_data_size = max(9, 9 + ecc_size, status + 1) + 1`, where
-`ecc_size = 3 * ceil(page_size / 256)` (soft ECC). Maximum physical spare is
-128 bytes.
+The spare must fit the native UFFS layout. With `ecc_size = 3 *
+ceil(page_size/256)` for `soft` (0 for `none`), `spare_data_size` is derived
+from the last used tag/ECC/status byte plus the seal byte (formula below).
+Maximum physical spare is 128 bytes; bytes beyond `spare_data_size` stay `FF`.
 
 ## Page, mini header, ECC and spare
 
@@ -59,17 +61,19 @@ Page data (`page_data_size` bytes, all FF when erased):
   reflected polynomial `0x8408`, init `0xFFFF`, no final XOR (same as
   `uffs_crc16sum`).
 - `[4..]` payload padded with `FF`; capacity `page_data_size - 4`.
-- Soft ECC: 3 bytes per 256-byte chunk over the whole page including the
-  mini header and `FF` padding. The ECC parity matrix is generated from the
-  eight column basis vectors `55 59 65 69 95 99 A5 A9` with line parity and
-  line-parity-prime tables. The checker validates both data ECC and tag ECC.
+- Soft ECC (`uffs.ecc=soft`): 3 bytes per 256-byte chunk over the whole page
+  including the mini header and `FF` padding. The ECC parity matrix is
+  generated from the eight column basis vectors `55 59 65 69 95 99 A5 A9`
+  with line parity and line-parity-prime tables. The Python checker validates
+  both data ECC and tag ECC. With `uffs.ecc=none` no data ECC exists and tags
+  carry `tag_ecc = 0xFFF` (`TAG_ECC_DEFAULT`).
 
 8-byte little-endian tag (`uffs_TagStoreSt`):
 
 | Bits | Field | Notes |
 | --- | --- | --- |
 | word0 bit0 | dirty | 0 for written pages |
-| bit1 | valid | 0 valid, 1 invalid |
+| word0 bit1 | valid | 0 valid, 1 invalid |
 | bits2-3 | type | 0 DIR, 1 FILE, 2 DATA, 3 reserved |
 | bits4-5 | block_ts | 2-bit timestamp, values advance `(prev+1)%3` |
 | bits6-17 | data_len | payload bytes in this page (1..capacity) |
@@ -77,18 +81,28 @@ Page data (`page_data_size` bytes, all FF when erased):
 | word1 bits0-9 | parent | parent directory serial, or file serial for DATA |
 | bits10-15 | page_id | logical page index (0..pages_per_block-1) |
 | bits16-19 | reserved | written as `F` |
-| bits20-31 | tag_ecc | 12-bit ECC8 over the 8 tag bytes with `tag_ecc=FFF` |
+| bits20-31 | tag_ecc | 12-bit ECC8 over the 8 tag bytes (`tag_ecc=FFF` during calculation) for soft; `FFF` for ECC_NONE |
 
-Native spare layout (`status_offset = s`, `s <= 8`):
+Native spare layout for `status_offset = s`:
 
-- `s < 8`: `spare[0..s-1] = tag[0..s-1]`, `spare[s] = status/bad-block`
-  (`FF` good), `spare[s+1..8] = tag[s..7]`.
-- `s == 8`: `spare[0..7] = tag[0..7]`, `spare[8] = status`.
-- `spare[9..9+ecc_size-1] = data ECC`.
-- `spare[spare_data_size-1] = seal` (`0` sealed, `FF` erased). For soft ECC
-  this is index `9 + ecc_size`; bytes beyond `spare_data_size` stay `FF`.
-- Default `s=5`, page 512, spare 16: `10 26 08 00 01 ff 00 cf 03 3f fc c3 ff ff ff 00`
-  (tag bytes split around the `FF` status byte at spare[5]).
+- Tag storage:
+  - `s < 8`: `spare[0..s-1] = tag[0..s-1]`, `spare[s] = status/bad-block`
+    (`FF` good), `spare[s+1..8] = tag[s..7]` (tag bytes are split around the
+    status byte).
+  - `s >= 8`: `spare[0..7] = tag[0..7]`, `spare[s] = status`.
+- Data ECC (soft ECC only), following UFFS `InitSpareLayout`:
+  - `s < 8`: stored at `spare[9..9+ecc_size-1]` (index 8 is tag byte 7).
+  - `s == 8`: stored at `spare[9..9+ecc_size-1]`.
+  - `9 <= s < 8+ecc_size`: split around the status byte: first `s-8` ECC
+    bytes at `spare[8..s-1]`, remaining bytes at `spare[s+1..8+ecc_size]`.
+  - `s >= 8+ecc_size`: contiguous at `spare[8..8+ecc_size-1]`.
+- Seal byte: `spare[spare_data_size-1]` (`0` sealed, `FF` erased), where
+  `spare_data_size = max(last_tag_end, last_ecc_end, s+1) + 1`:
+  `last_tag_end = 9` for `s<8` else `8`; `last_ecc_end` is `9+ecc` when
+  `s < 8+ecc`, else `8+ecc`, or 0 for ECC_NONE. Examples: default
+  `s=5, soft, page 512` -> spare_data 16, seal at 15; ECC_NONE -> spare_data
+  10, seal at 9; `s=9, soft` -> ECC at spare 8 and 10..14, status 9, seal 15.
+- Default `s=5`, page 512, spare 16: `10 26 08 00 01 ff 00 cf 03 3f fc c3 ff ff ff 00`.
 
 A bad block is marked by a non-`FF` status byte on page 0 (UFFS emulator
 injects bad block 5 by default). Bad blocks are skipped.
@@ -133,19 +147,23 @@ injects bad block 5 by default). Bad blocks are skipped.
   all-FF volume as an empty root. Detection also cannot distinguish a
   nonstandard pages-per-block that leaves unused trailing block pages all
   equal to FF in *every* block (inherent ambiguity); use `store` with matched
-  geometry if needed.
+  geometry if needed. Auto-detection tries the common status offsets listed
+  above and both ECC layouts; use the option values for other layout choices.
 - `Writer` builds a clean fresh image: all erased blocks `FF`, one object
   block per node (serial pre-order 1..1022 max; `MAX_UFFS_FSN=0x3ff`), DATA
   blocks from block `nodes.Count`, timestamp `block_ts=1`, page 0 FileInfo
-  and continuation pages with valid mini header/CRC16, soft ECC, tag ECC and
-  seal. Names are UTF-8 up to 127 bytes (UFFS clamps to 127 to reserve a
-  terminator; reader accepts 128).
+  and continuation pages with valid mini header/CRC16, soft ECC or ECC_NONE
+  layout, tag ECC (or `FFF`) and seal. Names are UTF-8 up to 127 bytes (UFFS
+  clamps to 127 to reserve a terminator; reader accepts 128). Supports page
+  sizes 256..4096, physical spares up to 128 and status offsets 0..127 that
+  fit the spare.
 - Size/blocks: `FsSize > 0` fixes block count (must match `uffs.blocks` if
   set); `FsSize == 0` uses `uffs.blocks` or default 64 blocks and grows to
   `needed + 4` free blocks when content needs more. Fixed volumes that do
   not fit are rejected. Image cap 128 MiB, max 65535 blocks.
-- `CheckFilesystem` validates geometry options, names, file/dir-only tree
-  and object count; unsupported types are rejected by builder methods.
+- `CheckFilesystem` validates geometry options (`uffs.ecc` soft/none), names,
+  file/dir-only tree and object count; unsupported types are rejected by
+  builder methods.
 - Writer timestamps/attrs are validated by the original UFFS C reader; the
   original oracle has no metadata check beyond names/sizes/content, so
   attributes/times are additionally covered by C# round-trip tests.
@@ -168,24 +186,35 @@ generated by the original UFFS C library + file emulator (`uffs_oracle gen`):
   reader and by the C# writer round-trip (all 24 entries; the earlier bad
   block 5 disappears in the fresh writer output).
 - Original UFFS `uffs_oracle_noinj check` (emulator injection disabled, so
-  valid block 5 is not overwritten) reads C# writer outputs:
+  valid block 5 is not overwritten; oracle config compiled with max page
+  4096 and a 9th `soft`/`none` ECC argument) reads C# writer outputs:
   - fixture round-trip: 48 blocks/512/16, 24 entries, all FNV hashes match;
   - fresh 512/16/32/64-block tree: 10 entries (60000-byte pattern multi-block
     file, read-only `0444`, empty, long/UTF-8 names, dirs), hashes/sizes
     match;
   - fresh 2048/64/32/64-block tree: 4 entries (100000-byte file across DATA
-    blocks, empty read-only file, nested file), hashes/sizes match.
-- Original oracle also reads the Python checker/generator output (16-block
-  512/16/32 sample, 8 entries) and C# reader parses it too.
+    blocks, empty read-only file, nested file), hashes/sizes match;
+  - fresh `uffs.ecc=none` 512/16/32/8-block tree: 2 entries, hashes match;
+  - fresh status offset 0 and split status offset 9 (inside ECC region,
+    512/16/32/8): entries match;
+  - fresh 4096/128/32/4-block tree with 130000-byte file across DATA block:
+    hash/size match.
+- Original oracle also reads the Python checker/generator outputs (512/16/32
+  16-block 8-entry sample with soft ECC and with `--ecc none`); C# reader
+  parses both too.
 - Independent Python `uffs_tool.py check` validates geometry/tag structure,
-  page CRC16, tag ECC8, data ECC, block/duplicate rules, directory tree and
-  extracted SHA-256 on fixture, writer outputs and generated images;
-  `uffs_tool.py gen` builds a valid independent 512/16/32 16-block sample
-  (allowed by original UFFS oracle and parsed by C# plugin).
+  page CRC16, ECC8/soft ECC (or ECC_NONE tag rule), split ECC around status
+  offsets, block/duplicate rules, directory tree and extracted SHA-256 on
+  fixture, writer outputs and generated images; `--ecc auto|soft|none`
+  selects layout detection/generation; `uffs_tool.py gen` builds valid
+  independent 512/16/32 16-block samples (accepted by original UFFS oracle
+  and parsed by C# plugin).
 
-Known limitations: native UFFS UFFS_LAYOUT_FLASH/custom vendor layouts are
-not supported; hardware/auto ECC (no stored data ECC) is not parsed as a
-separate option; ECC errors are not corrected (reader ignores ECC and checks
-tags/CRC only; Python checker validates ECC strictly unless `--no-ecc-check`);
-partial-page write / unclean-page recovery markers are treated as invalid
-tags; mount never modifies the source image.
+Known limitations: native UFFS `UFFS_LAYOUT_FLASH`/fully custom spare layout
+arrays are not supported (only the standard UFFS layout with arbitrary
+status offset); hardware/auto ECC layouts with the standard ECC region are
+parsed as the soft layout (stored ECC bytes are ignored on read); ECC errors
+are not corrected (reader ignores ECC and checks tags only; Python checker
+validates ECC strictly unless `--no-ecc-check`); partial-page write /
+unclean-page recovery markers are treated as invalid tags; mount never
+modifies the source image.

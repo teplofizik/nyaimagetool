@@ -24,8 +24,8 @@ namespace NyaFsMcuFs
         public override string Description =>
             "RT-Thread UFFS (Ultra-low-cost Flash File System) raw NAND plugin " +
             "read/write: no superblock; 8-byte spare tags (type/parent/serial/" +
-            "page_id), 4-byte page mini-header with CRC16, soft ECC, seal byte, " +
-            "DIR/FILE FileInfo blocks and DATA continuation blocks, bad-block skip.";
+            "page_id), 4-byte page mini-header with CRC16, soft ECC or ECC_NONE, " +
+            "seal byte, DIR/FILE FileInfo blocks and DATA continuation blocks, bad-block skip.";
 
         private const string OptionFormat = "uffs";
         private const string OptionPageSize = "page-size";
@@ -33,6 +33,7 @@ namespace NyaFsMcuFs
         private const string OptionPagesPerBlock = "pages-per-block";
         private const string OptionBlocks = "blocks";
         private const string OptionStatusOffset = "status-offset";
+        private const string OptionEcc = "ecc";
         private const int DefaultPageSize = UffsBuilder.DefaultPageDataSize;
         private const int DefaultPagesPerBlock = UffsBuilder.DefaultPagesPerBlock;
         private const int DefaultStatusOffset = UffsBuilder.DefaultStatusOffset;
@@ -63,7 +64,9 @@ namespace NyaFsMcuFs
                 "Total erase blocks (0 = derive from FsSize, or default 64 / grow for a new volume); preserved on load"),
             new FilesystemOption(OptionStatusOffset, FilesystemOptionType.Integer,
                 DefaultStatusOffset.ToString(),
-                "Bad-block status byte offset in spare (0..8; default 5, UFFS standard spare layout); preserved on load")
+                "Bad-block status byte offset in spare (0..127, must fit spare; default 5, UFFS standard split spare layout); preserved on load"),
+            new FilesystemOption(OptionEcc, FilesystemOptionType.String, "soft",
+                "ECC layout: soft (UFFS soft ECC region in spare) or none (UFFS_ECC_NONE, no ECC bytes, tag_ecc=FFF); preserved on load")
         };
 
         public override bool DetectFilesystem(ImageData Image)
@@ -89,11 +92,13 @@ namespace NyaFsMcuFs
             int PagesPerBlock = ReadInt(Fs, OptionPagesPerBlock, DefaultPagesPerBlock);
             int Blocks = ReadInt(Fs, OptionBlocks, 0);
             int Status = ReadInt(Fs, OptionStatusOffset, DefaultStatusOffset);
+            if (!TryReadEcc(Fs, out bool HasEcc, out string EccError))
+                throw new InvalidOperationException(EccError);
             if (!UffsBuilder.ValidateGeometry(Fs.FsSize, PageSize, Spare, PagesPerBlock,
-                Blocks, Status, out _, out string GeoError))
+                Blocks, Status, HasEcc, out _, out string GeoError))
                 throw new InvalidOperationException(GeoError);
             return new BaseFsWriter(new UffsBuilder(Fs.FsSize, PageSize, Spare,
-                PagesPerBlock, Blocks, Status));
+                PagesPerBlock, Blocks, Status, HasEcc));
         }
 
         public override bool CheckFilesystem(LinuxFilesystem Fs)
@@ -106,8 +111,11 @@ namespace NyaFsMcuFs
             int PagesPerBlock = ReadInt(Fs, OptionPagesPerBlock, DefaultPagesPerBlock);
             int Blocks = ReadInt(Fs, OptionBlocks, 0);
             int Status = ReadInt(Fs, OptionStatusOffset, DefaultStatusOffset);
-            if (!UffsBuilder.ValidateGeometry(Fs.FsSize, PageSize, Spare, PagesPerBlock,
-                Blocks, Status, out _, out string GeoError))
+            bool HasEcc = true;
+            if (!TryReadEcc(Fs, out HasEcc, out string EccError))
+                Error = EccError;
+            else if (!UffsBuilder.ValidateGeometry(Fs.FsSize, PageSize, Spare, PagesPerBlock,
+                Blocks, Status, HasEcc, out _, out string GeoError))
                 Error = GeoError;
 
             int Count = 0;
@@ -150,6 +158,31 @@ namespace NyaFsMcuFs
             return Int32.TryParse(Value, out int Parsed) ? Parsed : Default;
         }
 
+        private static bool TryReadEcc(LinuxFilesystem Fs, out bool HasEcc, out string Error)
+        {
+            Error = null;
+            HasEcc = true;
+            string Value = Fs.GetFilesystemOption(OptionFormat, OptionEcc);
+            if (string.IsNullOrWhiteSpace(Value))
+                return true;
+            switch (Value.Trim().ToLowerInvariant())
+            {
+                case "soft":
+                case "true":
+                case "1":
+                    HasEcc = true;
+                    return true;
+                case "none":
+                case "false":
+                case "0":
+                    HasEcc = false;
+                    return true;
+                default:
+                    Error = $"uffs.ecc must be 'soft' or 'none' (got '{Value}')";
+                    return false;
+            }
+        }
+
         private sealed class UffsReaderAdapter : BaseFsReader
         {
             private readonly UffsReader Source;
@@ -176,6 +209,8 @@ namespace NyaFsMcuFs
                         Geo.TotalBlocks.ToString());
                     Dst.SetFilesystemOption(OptionFormat, OptionStatusOffset,
                         Geo.StatusOffset.ToString());
+                    Dst.SetFilesystemOption(OptionFormat, OptionEcc,
+                        Geo.HasEcc ? "soft" : "none");
                 }
             }
         }
