@@ -25,6 +25,8 @@ namespace NyaFsBtrfs
         public const int SbMagic = 0x40;
         public const int SbRoot = 0x50;
         public const int SbChunkRoot = 0x58;
+        public const int SbLogRoot = 0x60;
+        public const int SbLogRootTransid = 0x68;
         public const int SbTotalBytes = 0x70;
         public const int SbBytesUsed = 0x78;
         public const int SbRootDirObjectid = 0x80;
@@ -36,6 +38,7 @@ namespace NyaFsBtrfs
         public const int SbCsumType = 0xC4;
         public const int SbRootLevel = 0xC6;
         public const int SbChunkRootLevel = 0xC7;
+        public const int SbLogRootLevel = 0xC8;
         public const int SbLabel = 0x12B;
         public const int SbMetadataUuid = 0x23B;
         public const int SbSysChunkArray = 0x32B;
@@ -46,6 +49,8 @@ namespace NyaFsBtrfs
         public const byte KeyInodeRef = 12;
         public const byte KeyInodeExtref = 13;
         public const byte KeyXattrItem = 24;
+        public const byte KeyDirLogItem = 60;
+        public const byte KeyDirLogIndex = 72;
         public const byte KeyDirItem = 84;
         public const byte KeyDirIndex = 96;
         public const byte KeyExtentData = 108;
@@ -64,6 +69,7 @@ namespace NyaFsBtrfs
         public const byte KeyUuidSubvol = 251;
 
         // Object ids.
+        public const ulong TreeLogObjectid = ulong.MaxValue - 5; // -6, tree log root items
         public const ulong RootTreeObjectid = 1;
         public const ulong ExtentTreeObjectid = 2;
         public const ulong ChunkTreeObjectid = 3;

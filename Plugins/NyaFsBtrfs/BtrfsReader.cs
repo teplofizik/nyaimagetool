@@ -50,6 +50,13 @@ namespace NyaFsBtrfs
             public ulong ObjectId;
             public byte LocationType;
             public byte FileType;
+            public ulong KeyOffset;
+        }
+
+        private sealed class DirLogRange
+        {
+            public ulong Start;
+            public ulong End;
         }
 
         private sealed class ExtentItem
@@ -94,8 +101,11 @@ namespace NyaFsBtrfs
 
         private readonly BtrfsChunkMap Chunks;
         private readonly BtrfsTreeReader Trees;
+        private readonly ulong LogRoot;
 
         private readonly Dictionary<ulong, RootItem> Roots = new();
+        private readonly Dictionary<ulong, RootItem> LogRoots = new();
+        private bool LogRootLoaded;
         private readonly Dictionary<ulong, TreeData> TreeCache = new();
         private readonly Dictionary<string, Node> Nodes = new(StringComparer.Ordinal);
 
@@ -105,6 +115,18 @@ namespace NyaFsBtrfs
 
         public bool IsComplete { get; private set; } = true;
         public long VolumeBytes => (long)TotalBytes;
+
+        /// <summary>Superblock has a pending tree log (log_root != 0).</summary>
+        public bool LogTreePresent { get; private set; }
+
+        /// <summary>At least one subvolume tree log was applied in memory.</summary>
+        public bool LogTreeReplayed { get; private set; }
+
+        /// <summary>Number of items read from applied tree logs.</summary>
+        public int LogTreeReplayedItems { get; private set; }
+
+        /// <summary>Set when the pending tree log could not be parsed/replayed (IsComplete becomes false).</summary>
+        public string LogTreeError { get; private set; }
         public string VolumeName { get; } = "";
         public string Label => VolumeName;
 
@@ -121,6 +143,8 @@ namespace NyaFsBtrfs
             CsumType = BtrfsFormat.U16(Sb, BtrfsFormat.SbCsumType);
             TotalBytes = BtrfsFormat.U64(Sb, BtrfsFormat.SbTotalBytes);
             IncompatFlags = BtrfsFormat.U64(Sb, BtrfsFormat.SbIncompatFlags);
+            LogRoot = BtrfsFormat.U64(Sb, BtrfsFormat.SbLogRoot);
+            LogTreePresent = LogRoot != 0;
             VolumeName = BtrfsFormat.TrimAscii(Sb, BtrfsFormat.SbLabel, 256);
 
             Array.Copy(Sb, BtrfsFormat.SbFsid, FsId, 0, 16);
@@ -357,9 +381,37 @@ namespace NyaFsBtrfs
                 return null;
 
             var Result = new TreeData();
-            TreeCache[TreeId] = Result;
+            LoadTreeItems(RootItem.Bytenr, Result);
 
-            foreach (var Item in Trees.Enumerate(RootItem.Bytenr))
+            if (LogRoot != 0)
+            {
+                try
+                {
+                    var LogItems = LoadLogItemsForTree(TreeId);
+                    if (LogItems != null)
+                    {
+                        ApplyLogItems(Result, LogItems);
+                        LogTreeReplayed = true;
+                        LogTreeReplayedItems += LogItems.Count;
+                    }
+                }
+                catch (Exception E)
+                {
+                    LogTreeError = E.Message;
+                    IsComplete = false;
+                    // Fall back to the committed tree without a partially applied log.
+                    Result = new TreeData();
+                    LoadTreeItems(RootItem.Bytenr, Result);
+                }
+            }
+
+            TreeCache[TreeId] = Result;
+            return Result;
+        }
+
+        private void LoadTreeItems(ulong Bytenr, TreeData Result)
+        {
+            foreach (var Item in Trees.Enumerate(Bytenr))
             {
                 switch (Item.Key.Type)
                 {
@@ -371,13 +423,13 @@ namespace NyaFsBtrfs
                             break;
                         }
                     case BtrfsFormat.KeyDirItem:
-                        AddEntries(Result.DirItems, Item.Key.ObjectId, Item.Data);
+                        AddEntries(Result.DirItems, Item.Key.ObjectId, Item.Data, Item.Key.Offset);
                         break;
                     case BtrfsFormat.KeyXattrItem:
                         AddXattrs(Result.Xattrs, Item.Key.ObjectId, Item.Data);
                         break;
                     case BtrfsFormat.KeyDirIndex:
-                        AddEntries(Result.DirIndexes, Item.Key.ObjectId, Item.Data);
+                        AddEntries(Result.DirIndexes, Item.Key.ObjectId, Item.Data, Item.Key.Offset);
                         break;
                     case BtrfsFormat.KeyExtentData:
                         if (!Result.Extents.TryGetValue(Item.Key.ObjectId, out var List))
@@ -392,19 +444,298 @@ namespace NyaFsBtrfs
 
             foreach (var List in Result.Extents.Values)
                 List.Sort((A, B) => A.Offset.CompareTo(B.Offset));
+        }
 
-            return Result;
+        private List<BtrfsItem> LoadLogItemsForTree(ulong TreeId)
+        {
+            if (!LogRootLoaded)
+            {
+                foreach (var Item in Trees.Enumerate(LogRoot))
+                {
+                    if ((Item.Key.ObjectId != BtrfsFormat.TreeLogObjectid) ||
+                        (Item.Key.Type != BtrfsFormat.KeyRootItem))
+                        continue;
+
+                    var LogRootItem = ParseRootItem(Item.Data);
+                    if (!LogRoots.TryGetValue(Item.Key.Offset, out var Existing) ||
+                        (LogRootItem.Generation >= Existing.Generation))
+                        LogRoots[Item.Key.Offset] = LogRootItem;
+                }
+                LogRootLoaded = true;
+            }
+
+            if (!LogRoots.TryGetValue(TreeId, out var Root))
+                return null;
+
+            return new List<BtrfsItem>(Trees.Enumerate(Root.Bytenr));
+        }
+
+        private void ApplyLogItems(TreeData Tree, List<BtrfsItem> Items)
+        {
+            var LoggedInodes = new HashSet<ulong>();
+            var DirLogRanges = new Dictionary<ulong, List<DirLogRange>>();
+            var DirItemRanges = new Dictionary<ulong, List<DirLogRange>>();
+            var LogDirIndexes = new List<BtrfsItem>();
+            var LogDirItems = new List<BtrfsItem>();
+            var LogExtents = new List<BtrfsItem>();
+            var LogXattrs = new List<BtrfsItem>();
+
+            foreach (var Item in Items)
+            {
+                switch (Item.Key.Type)
+                {
+                    case BtrfsFormat.KeyInodeItem:
+                        {
+                            var NewInode = ParseInode(Item.Data);
+                            if (NewInode == null)
+                            {
+                                IsComplete = false;
+                                continue;
+                            }
+
+                            if (Tree.Inodes.TryGetValue(Item.Key.ObjectId, out var Existing) &&
+                                (NewInode.Generation == 0))
+                            {
+                                // Generation zero means the inode was only logged to ensure it
+                                // exists; do not overwrite the committed inode (a regular file
+                                // may still carry its new size).
+                                if (IsFileLikeMode(NewInode.Mode) && (NewInode.Size != 0))
+                                    Existing.Size = NewInode.Size;
+                            }
+                            else
+                            {
+                                Tree.Inodes[Item.Key.ObjectId] = NewInode;
+                            }
+
+                            LoggedInodes.Add(Item.Key.ObjectId);
+                            break;
+                        }
+                    case BtrfsFormat.KeyDirLogIndex:
+                        AddDirLogRange(DirLogRanges, Item);
+                        break;
+                    case BtrfsFormat.KeyDirLogItem:
+                        AddDirLogRange(DirItemRanges, Item);
+                        break;
+                    case BtrfsFormat.KeyDirIndex:
+                        LogDirIndexes.Add(Item);
+                        break;
+                    case BtrfsFormat.KeyDirItem:
+                        LogDirItems.Add(Item);
+                        break;
+                    case BtrfsFormat.KeyExtentData:
+                        LogExtents.Add(Item);
+                        break;
+                    case BtrfsFormat.KeyXattrItem:
+                        LogXattrs.Add(Item);
+                        break;
+                    default:
+                        // Inode refs/extrefs and other logged metadata are not needed to
+                        // build the read-only tree view; directory ranges + DIR_INDEX items
+                        // define the names.
+                        break;
+                }
+            }
+
+            ApplyDirLogRanges(Tree, DirLogRanges, DirItemRanges);
+
+            foreach (var Item in LogDirIndexes)
+                AddLogDirEntries(Tree, Item, true);
+            foreach (var Item in LogDirItems)
+                AddLogDirEntries(Tree, Item, false);
+
+            // Truncate committed extents beyond the final inode size for every logged file.
+            foreach (var INo in LoggedInodes)
+            {
+                if (!Tree.Inodes.TryGetValue(INo, out var Inode) || !IsFileLikeMode(Inode.Mode))
+                    continue;
+                if (!Tree.Extents.TryGetValue(INo, out var BaseExtents))
+                    continue;
+
+                ulong Limit = AlignUp(Inode.Size, (ulong)SectorSize);
+                BaseExtents.RemoveAll(E => E.Offset >= Limit);
+            }
+
+            foreach (var Item in LogExtents)
+            {
+                if (!Tree.Extents.TryGetValue(Item.Key.ObjectId, out var Extents))
+                {
+                    Extents = new List<ExtentItem>();
+                    Tree.Extents[Item.Key.ObjectId] = Extents;
+                }
+
+                var NewExtent = new ExtentItem { Offset = Item.Key.Offset, Data = Item.Data };
+                ulong Start = NewExtent.Offset;
+                ulong End = ExtentEnd(NewExtent, Start);
+                if (End <= Start)
+                    End = Start + 1;
+
+                Extents.RemoveAll(E =>
+                {
+                    // Remove committed extents whose start falls in the logged range.
+                    // An older extent starting before Start is kept: the logged extent
+                    // overwrites the overlapping tail when the file is read.
+                    ulong EStart = E.Offset;
+                    return (EStart >= Start) && (EStart < End);
+                });
+
+                Extents.Add(NewExtent);
+            }
+
+            foreach (var List in Tree.Extents.Values)
+                List.Sort((A, B) => A.Offset.CompareTo(B.Offset));
+
+            foreach (var Item in LogXattrs)
+                AddXattrs(Tree.Xattrs, Item.Key.ObjectId, Item.Data);
+        }
+
+        private static void AddDirLogRange(Dictionary<ulong, List<DirLogRange>> Map, BtrfsItem Item)
+        {
+            if (Item.Data.Length < 8)
+                return;
+
+            ulong Start = Item.Key.Offset;
+            ulong End = BtrfsFormat.U64(Item.Data, 0);
+            if (!Map.TryGetValue(Item.Key.ObjectId, out var Ranges))
+            {
+                Ranges = new List<DirLogRange>();
+                Map[Item.Key.ObjectId] = Ranges;
+            }
+            Ranges.Add(new DirLogRange { Start = Start, End = End });
+        }
+
+        private static bool IsInRanges(ulong Value, List<DirLogRange> Ranges)
+        {
+            foreach (var Range in Ranges)
+                if ((Value >= Range.Start) && (Value <= Range.End))
+                    return true;
+            return false;
+        }
+
+        private static void ApplyDirLogRanges(TreeData Tree,
+            Dictionary<ulong, List<DirLogRange>> IndexRanges,
+            Dictionary<ulong, List<DirLogRange>> ItemRanges)
+        {
+            var Dirs = new HashSet<ulong>();
+            foreach (var Key in IndexRanges.Keys) Dirs.Add(Key);
+            foreach (var Key in ItemRanges.Keys) Dirs.Add(Key);
+
+            foreach (var DirId in Dirs)
+            {
+                IndexRanges.TryGetValue(DirId, out var IxRanges);
+                ItemRanges.TryGetValue(DirId, out var ItRanges);
+                var RemovedNames = new HashSet<string>(StringComparer.Ordinal);
+
+                if (Tree.DirIndexes.TryGetValue(DirId, out var Indexes) && (IxRanges != null))
+                {
+                    for (int I = Indexes.Count - 1; I >= 0; I--)
+                    {
+                        if (IsInRanges(Indexes[I].KeyOffset, IxRanges))
+                        {
+                            RemovedNames.Add(Indexes[I].Name);
+                            Indexes.RemoveAt(I);
+                        }
+                    }
+                }
+
+                if (Tree.DirItems.TryGetValue(DirId, out var Names) && (ItRanges != null))
+                {
+                    for (int I = Names.Count - 1; I >= 0; I--)
+                    {
+                        if (IsInRanges(Names[I].KeyOffset, ItRanges))
+                        {
+                            RemovedNames.Add(Names[I].Name);
+                            Names.RemoveAt(I);
+                        }
+                    }
+                }
+
+                if (RemovedNames.Count == 0)
+                    continue;
+
+                // The name may exist only in the other index (e.g. modern logs are
+                // DIR_INDEX-based while committed trees carry both maps).
+                if (Tree.DirIndexes.TryGetValue(DirId, out Indexes))
+                    Indexes.RemoveAll(E => RemovedNames.Contains(E.Name));
+                if (Tree.DirItems.TryGetValue(DirId, out Names))
+                    Names.RemoveAll(E => RemovedNames.Contains(E.Name));
+            }
+        }
+
+        private static void AddLogDirEntries(TreeData Tree, BtrfsItem Item, bool IsIndex)
+        {
+            var Added = new List<DirEntry>();
+            foreach (var Entry in ParseDirEntries(Item.Data))
+            {
+                Entry.KeyOffset = Item.Key.Offset;
+                Added.Add(Entry);
+            }
+            if (Added.Count == 0)
+                return;
+
+            var Map = IsIndex ? Tree.DirIndexes : Tree.DirItems;
+            var OtherMap = IsIndex ? Tree.DirItems : Tree.DirIndexes;
+            if (!Map.TryGetValue(Item.Key.ObjectId, out var List))
+            {
+                List = new List<DirEntry>();
+                Map[Item.Key.ObjectId] = List;
+            }
+
+            var AddedNames = new HashSet<string>(StringComparer.Ordinal);
+            var AddedOffsets = new HashSet<ulong>();
+            foreach (var E in Added)
+            {
+                AddedNames.Add(E.Name);
+                AddedOffsets.Add(E.KeyOffset);
+            }
+
+            List.RemoveAll(E => AddedNames.Contains(E.Name) || AddedOffsets.Contains(E.KeyOffset));
+            if (OtherMap.TryGetValue(Item.Key.ObjectId, out var Other))
+                Other.RemoveAll(E => AddedNames.Contains(E.Name));
+
+            List.AddRange(Added);
+        }
+
+        private static bool IsFileLikeMode(uint Mode)
+        {
+            uint Type = Mode & 0xF000;
+            return (Type == 0x8000) || (Type == 0xA000);
+        }
+
+        private static ulong AlignUp(ulong Value, ulong Alignment)
+        {
+            if (Alignment == 0)
+                return Value;
+            return ((Value + Alignment - 1) / Alignment) * Alignment;
+        }
+
+        private ulong ExtentEnd(ExtentItem Extent, ulong Start)
+        {
+            if (Extent.Data.Length < 21)
+                return Start;
+            byte Type = Extent.Data[20];
+            if (Type == BtrfsFormat.ExtentInline)
+                return Start + AlignUp(BtrfsFormat.U64(Extent.Data, 8), (ulong)SectorSize);
+            if ((Type == BtrfsFormat.ExtentReg) || (Type == BtrfsFormat.ExtentPrealloc))
+            {
+                if (Extent.Data.Length < 53)
+                    return Start;
+                return Start + BtrfsFormat.U64(Extent.Data, 45);
+            }
+            return Start;
         }
 
         private static void AddEntries(Dictionary<ulong, List<DirEntry>> Map,
-            ulong ObjectId, byte[] Data)
+            ulong ObjectId, byte[] Data, ulong KeyOffset)
         {
             if (!Map.TryGetValue(ObjectId, out var List))
             {
                 List = new List<DirEntry>();
                 Map[ObjectId] = List;
             }
+            int Start = List.Count;
             List.AddRange(ParseDirEntries(Data));
+            for (int I = Start; I < List.Count; I++)
+                List[I].KeyOffset = KeyOffset;
         }
 
         private static void AddXattrs(Dictionary<ulong, Dictionary<string, byte[]>> Map,

@@ -2,7 +2,9 @@
 
 Btrfs images are read and written (`fs.btrfs`, alias `btrfs`). The writer builds
 a fresh image ("first clean snapshot") rather than editing an existing volume:
-there is no CoW history, no snapshots and no journal replay logic.
+there is no CoW history, no snapshots and no journal in the writer. The reader
+replays a pending fsync tree log (`log_root`) in memory before building the
+tree view.
 
 ## Reading
 
@@ -23,6 +25,20 @@ Read support covers:
   sockets. Extended attributes (`XATTR_ITEM`) are reported for files,
   directories and the root. Hardlinks show up as separate files (the universal
   filesystem model has no inode identity), like the other builders here.
+- **Tree log replay**: when the superblock has `log_root != 0`, the log root
+  tree items `(TREE_LOG_OBJECTID, ROOT_ITEM, root_id)` point to per-subvolume
+  log trees. Logged items are merged into the committed fs tree in memory
+  (the image bytes are never modified): inode items (including the
+  generation-zero existence rule), `DIR_LOG_INDEX`/`DIR_LOG_ITEM` key ranges
+  (removing deleted or renamed committed entries), `DIR_INDEX`/`DIR_ITEM`
+  additions/replacements, file extent items (replacing overlapping extents and
+  truncating committed extents beyond the logged size), and xattr items.
+  `BtrfsReader` exposes `LogTreePresent`, `LogTreeReplayed`,
+  `LogTreeReplayedItems` and `LogTreeError`; a malformed/unreadable log is
+  reported via `LogTreeError` + `IsComplete=false` and the reader falls back to
+  the committed tree. Validated on a real dirty snapshot with fsync-committed
+  modifies, appends, truncations, deletions, renames (files and directories),
+  new files/subdirectories, symlinks, regular extents and xattrs.
 
 Not exposed: Btrfs quota/verity metadata, send/receive streams, multi-device
 volume concatenation and RAID5/6.
@@ -186,8 +202,20 @@ content: { dir: rootfs }
     SHA-256 matches. The kernel decompresses all three formats; the random file
     is automatically stored uncompressed.
 
+- `NyaFsTests/BtrfsLogTests.cs` — 4 tests: a real dirty snapshot taken while
+  mounted after fsyncs (modify, append, truncate, delete, rename file/dir,
+  new file/dir, symlink, regular/inline extents, xattr) replays to the live
+  state; clean fixtures report no pending log; plugin/BaseFsReader import;
+  corrupt `log_root` falls back to the committed tree with `LogTreeError` +
+  `IsComplete=false`. Fixture:
+  `NyaFsTests/Fixtures/btrfs/btrfs-logtree-dirty.img.gz`.
+
 ## Limitations
 
+- Tree log replay covers the common fsync-logged metadata (inodes, directory
+  ranges/entries, extents, xattr additions); orphan-inode cleanup, xattr
+  deletions not present in the log tree, quotas/relocation and snapshot
+  history are not replayed. The writer never emits a log tree.
 - One device; RAID5/6 rejected, RAID1 mirrors use the first stripe.
 - Reading images larger than 1 GiB is not materialized by the pipeline (the
   reader takes a `byte[]`); writing is limited to 2 GiB.
