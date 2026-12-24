@@ -24,8 +24,9 @@ accepts.
 - Symlinks: stuffed while they fit, otherwise extent-backed. Character/block
   devices, fifos and sockets are written with the usual inode fields.
 - `statfs`, `inum` and `quota` are kept consistent with the actual usage; the
-  journal has valid log headers (zlib `lh_hash`, raw CRC32C `lh_crc`,
-  `UNMOUNT|USERSPACE`).
+  journal has valid log headers (zlib `lh_hash` over the first 48 bytes with
+  `lh_hash` zeroed, raw CRC32C `lh_crc` over the block after `lh_crc` including
+  `lh_addr`/`lh_jinode`, `UNMOUNT|USERSPACE`).
 - Volume size: `FsSize` / `fs-size`, otherwise content + 1 MiB; minimum
   32 MiB (accepted by mkfs), maximum 2 GiB.
 
@@ -36,6 +37,20 @@ accepts.
   directories including leaf chains, stuffed/extent symlinks, devices,
   fifos/sockets, uid/gid/mode and root mode.
 - `IsComplete` and directory identity are exposed for the universal model.
+- Journal replay (`Gfs2JournalReplay`): the `journal0` dinode from `jindex` is
+  mapped through its pointer tree; the newest valid log header is found by the
+  GFS2 binary-search / forward-scan algorithm (`lh_hash`/`lh_crc` validation,
+  `lh_blkno` match, sequence comparison, clean when `GFS2_LOG_HEAD_UNMOUNT`).
+  For a dirty journal the active region `[lh_tail, lh_blkno)` is scanned twice:
+  pass 0 collects `GFS2_LOG_DESC_REVOKE` tags (descriptor block plus following
+  `LB` meta blocks) with the newest-revoke-wins / wrap rule, pass 1 applies
+  `GFS2_LOG_DESC_METADATA` (magic-checked) and `GFS2_LOG_DESC_JDATA`
+  (restoring `GFS2_MAGIC` when the escaped flag is set) to an in-memory copy of
+  the image. Log headers inside the active region are validated and skipped.
+  The reader exposes `JournalPresent/JournalDirty/JournalReplayed/
+  JournalReplayedBlocks/JournalError`; any parse/replay error sets
+  `JournalError` and `IsComplete=false` and falls back to the committed image
+  without mutating the caller's buffer.
 
 ## Options and usage
 
@@ -59,9 +74,17 @@ store rootfs.img ramfs gfs2
   (32/48/64 MiB), empty volume, round-trip, nested directories, 300+ entry
   directory, multi-MB multi-extent file, symlinks, devices/fifo/socket,
   `CheckFilesystem` rejects and the `store` pipeline.
+- `NyaFsTests/Gfs2JournalTests.cs` — 4 tests: dirty journal replay (metadata
+  replay, revoke of a later metadata update, JDATA with magic escaping/plain,
+  resulting uid/gid/mode and contents, caller buffer unchanged), clean base
+  and real mkfs fixture, plugin import, and corrupt descriptor fallback.
 - Oracle (`fsck.gfs2` + `gfs2_edit` in WSL; no kernel mount):
   - `fsck.gfs2 -n` clean on 32/64/128 MiB full trees, empty, multi-extent and
     CLI-built images (the 128 MiB image has 17 resource groups);
+  - the dirty fixture is reported as `Journal #1 ("journal0") is dirty` by
+    `fsck.gfs2 -n`; `fsck.gfs2 -y` reports `jid=0: Replayed 2 of 2 journaled
+    data blocks` and `jid=0: Replayed 1 of 2 metadata blocks`, then completes
+    with all passes clean;
   - an independent Python checker (`check_gfs2.py`, no NyaFs code) verifies
     superblock/RG/bitmap consistency, `rindex`, link counts, `statfs`/`inum`,
     journal headers, directory hashes/buckets and the SHA-256 of every file —
@@ -69,12 +92,17 @@ store rootfs.img ramfs gfs2
     char `1:3`, block `8:1`, fifo, socket, uid/gid/mode;
   - `store out.img ramfs gfs2` produces an fsck-clean image; the checker
     verifies its files byte-for-byte.
-- Fixtures: `NyaFsTests/Fixtures/gfs2/gfs2-{32m,48m,64m}.img.gz`.
+- Fixtures: `NyaFsTests/Fixtures/gfs2/gfs2-{32m,48m,64m}.img.gz` and the
+  journal replay pair `gfs2-journal-base.img.gz` / `gfs2-journal-dirty.img.gz`
+  (generator `tools/make_gfs2_journal_fixture.py`).
 
 ## Limitations
 
-- Fresh volumes only; no journal replay, no hardlink identity (hardlinks become
-  separate files), no xattr reader/writer, no sparse/unwritten writer.
+- Fresh volumes only; journal replay covers the single `journal0` journal
+  (metadata, journaled data, revokes, escaping, wrap); statfs updates and
+  cleaning/writeback of the journal are not written back. No hardlink identity
+  (hardlinks become separate files), no xattr reader/writer, no
+  sparse/unwritten writer.
 - Exhash tables that spill into journaled-data blocks (`di_depth >= 9`) and
   very long leaf chains are implemented but not fsck-tested; ordinary large
   directories (depth 1–3, multiple leaves) are clean.
