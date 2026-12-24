@@ -1,0 +1,106 @@
+# AdvFS (Tru64 / Digital UNIX Advanced File System) — read-only
+
+`NyaFsAncientFs` reads AdvFS disk images (ODS v3 / v4), including filesets,
+clone snapshots (one-level copy-on-write fallback), sparse extents, fragment
+tails, inline symlinks and nested directories.
+
+- Plugin: `fs.advfs` (aliases `advfs`, `tru64`, `tru64-advfs`,
+  `digital-unix-advfs`, `osf-advfs`), **read-only**.
+- Files: `Plugins/NyaFsAncientFs/AdvfsReader.cs`,
+  `AdvfsFilesystemPlugin.cs`.
+
+## On-disk format notes
+
+All fields are little-endian, pages are 8192 bytes, disk blocks 512 bytes.
+
+- **Detection**: magic `0x11081953` at absolute byte offset
+  `16*512 + 1372 = 9564` (fake superblock page at block 16, magic at page
+  offset 1372). ODS version is detected from the page header at volume page 2
+  (`pg_id_ver` at page offset 12, bits `31..27`): `3` = Digital UNIX / Tru64
+  v4.x, `4` = Tru64 v5.x.
+- **BMT/RBMT**: page 2 is BMT page 0 on ODS v3, or RBMT page 0 on ODS v4.
+  Reserved cells: v3 `0` BMT, `1` SBM, `2` BFSDIR, `3` FTX log, `4` extension,
+  `5` misc; v4 adds `4` BMT proper, `5` misc, `6` RBMT extension. Each page
+  holds 28 mcells (292 bytes: next mcell id/page, next vd, tag + fileset tag,
+  268 bytes of 4-byte-aligned typed records with `bCnt/type/version` header;
+  `bCnt` includes the header). BMT/RBMT extent maps are bootstrapped from
+  their reserved `BSR_XTNTS` records.
+- **Domain/filesets**: domain attributes are found on the page-2 metadata page
+  (`BSR_DMN_ATTR`, mutable attributes `BSR_DMN_MATTR`, volume attributes
+  `BSR_VD_ATTR`). Filesets are enumerated from the BFSDIR tag directory
+  (`BSR_BFS_ATTR` records in mcells); the first non-clone fileset is selected
+  by default, or a named fileset can be selected by the API constructor.
+- **Extents**: boundary list of `(bs_page, vd_blk)` descriptors, mapped in
+  8192-byte pages; `0xFFFFFFFF` = sparse/end boundary, `0xFFFFFFFE` = clone
+  permanent hole, and `vd_blk == 0` is treated as a V3 clone stub. ODS v3
+  non-reserved files keep real descriptors in chained `BSR_SHADOW_XTNTS`
+  mcells (primary stubs are discarded), ODS v4 uses overflow
+  `BSR_XTRA_XTNTS`. Multi-map chains are followed with loop limits.
+- **File data**: inline `BMTR_FS_DATA` record for fast symlinks/small inline
+  files; full pages from extents; sub-page tails (or whole files `< 8 KiB`)
+  from the fileset fragment file (fixed tag 1) addressed in 1 KiB slots via
+  `frag_slot`, `frag_type`, `frag_page_offset`; holes and missing pages read
+  as zeroes. A clone fileset's permanent-hole pages fall back to the same file
+  tag in the original fileset (one level of fallback).
+- **Directories**: directory data is a regular bitfile; each 8192-byte page
+  has sixteen 512-byte entry blocks. Entries are variable length
+  (`tag_num u32`, `entry_size u16`, `name_count u16`, name bytes, 4-byte
+  padding, trailing 8-byte `bf_tag`); entries never cross a 512-byte block.
+  Deleted entries (`tag_num == 0`) are skipped.
+- **Metadata**: `BMTR_FS_STAT` (88 bytes) supplies tag/ino, POSIX mode, uid,
+  gid, 64-bit size, atime/mtime/ctime with microseconds, parent dir tag, frag
+  fields and link count. Root directory tag is `2`.
+- **Reader API**: `AdvfsReader` exposes `OdsVersion`, `VolumeName` /
+  `FilesetName`, `FilesetNames`, `DomainIdSec/Usec`, `DeclaredVolumeCount`,
+  `SelectedFilesetIsClone`, `IsComplete`, `IsAdvfs`, plus the standard
+  `IFilesystemReader` (`Read`, `ReadDir`, `ReadLink`, `ReadDevice`),
+  `IRootFsInfo`, `IDirectoryIdentity` and `IReadCompleteness`.
+  Constructor overload: `new AdvfsReader(data, sourceName, filesetName)`.
+
+## Verification
+
+- `NyaFsTests/AdvfsTests.cs` — **5 tests**:
+  - ODS v3 single-volume real image: tree (`.tags`, quota files, `subdir`,
+    `random_1k.bin`, `random_4k.bin`, `sparse_test.bin`), modes/uid/gid/
+    timestamps, nested `subdir/nested_8k.bin`, POSIX `cksum` verification of
+    all data (including 66560-byte sparse file), root item, directory
+    identity, missing paths;
+  - ODS v4 single-volume real image: same tree/checksums/modes with v4
+    contents;
+  - plugin detection + `ReadToFs` import into the universal filesystem for
+    both versions;
+  - clone fallback on v3 and v4 clone images (`clone_snap` fileset selected
+    via constructor): `original_data.bin` and `unchanged.bin` cksums;
+  - rejection of bad magic / unsupported version / missing fileset.
+- Fixtures: `NyaFsTests/Fixtures/advfs/advfs-v3-single.vdisk.gz`,
+  `advfs-v4-single.vdisk.gz`, `advfs-v3-clone.vdisk.gz`,
+  `advfs-v4-clone.vdisk.gz` (real 64 MiB Tru64 AXPbox test images from the
+  `aspann/advfs-fuse` GPL-2.0 test corpus, gzip-compressed for the repo).
+- Expected POSIX `cksum` values are the Tru64 reference values from the
+  `advfs-fuse` test suite (checked against `advfs-tool`, and all reader data
+  reads matched checksums and sizes).
+
+## Limitations
+
+- **Read-only**: no writer yet (fresh AdvFS image creation is a separate
+  stage; see `mmpg-x86/AdvFS` `mkfs`/`advfsimg-populate` for an oracle).
+- Single-volume domains only; multi-volume/striped domains are not
+  interleaved and extents referring to other volumes fail.
+- ODS v3/v4 only. No deleted-entry recovery, no xattrs/ACLs/quotas,
+  no device-number (`rdev`) decoding (`ReadDevice` returns `0:0` for
+  char/block nodes), no sparse `FileRange` reporting, and V4 indexed
+  directories are scanned linearly (same as the reference reader).
+- Clone fallback is one level (clone of clone pages zero-fill).
+- Volume offset / BSD disklabel partition selection is not exposed by the
+  plugin (feed the volume/partition bytes directly).
+
+## Sources
+
+- [`aspann/advfs-fuse`](https://github.com/aspann/advfs-fuse) — 2026
+  read-only FUSE driver and forensics CLI, GPL-2.0; source of the format
+  details and real test images used here.
+- [`mmpg-x86/AdvFS`](https://github.com/mmpg-x86/AdvFS) — 2026 Linux/NetBSD
+  port with on-disk format docs, `mkfs`, `fsck`, `advfsdb` and log replay;
+  useful oracle for a future writer.
+- [`TheSledgeHammer/AdvFS`](https://github.com/TheSledgeHammer/AdvFS) — HP
+  GPL-2.0 AdvFS source release.
