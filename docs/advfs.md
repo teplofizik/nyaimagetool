@@ -1,13 +1,14 @@
-# AdvFS (Tru64 / Digital UNIX Advanced File System) — read-only
+# AdvFS (Tru64 / Digital UNIX Advanced File System) — read/write
 
 `NyaFsAncientFs` reads AdvFS disk images (ODS v3 / v4), including filesets,
 clone snapshots (one-level copy-on-write fallback), sparse extents, fragment
-tails, inline symlinks and nested directories.
+tails, inline symlinks and nested directories. It also writes fresh ODS v4
+single-volume images from the universal filesystem tree.
 
 - Plugin: `fs.advfs` (aliases `advfs`, `tru64`, `tru64-advfs`,
-  `digital-unix-advfs`, `osf-advfs`), **read-only**.
+  `digital-unix-advfs`, `osf-advfs`), **read/write**.
 - Files: `Plugins/NyaFsAncientFs/AdvfsReader.cs`,
-  `AdvfsFilesystemPlugin.cs`.
+  `AdvfsWriter.cs`, `AdvfsFilesystemPlugin.cs`.
 
 ## On-disk format notes
 
@@ -57,9 +58,45 @@ All fields are little-endian, pages are 8192 bytes, disk blocks 512 bytes.
   `IRootFsInfo`, `IDirectoryIdentity` and `IReadCompleteness`.
   Constructor overload: `new AdvfsReader(data, sourceName, filesetName)`.
 
+## Writer
+
+`AdvfsWriter` builds a fresh single-volume **ODS v4** image (Tru64 UNIX 5.x)
+compatible with real AdvFS readers (`advfs-fuse`'s `advfs-tool` and the
+reader in this plugin). `store out.vdisk ramfs advfs` uses it through the
+plugin.
+
+Options (`set ramfs advfs.<name> <value>`):
+
+- `advfs.name` — fileset name, 1..31 printable ASCII characters without `/`
+  (default `default`), visible as `FilesetName`/`VolumeName`;
+- `advfs.size` — volume size in bytes or with `K`/`M`/`G` suffix (default
+  `auto`: use `FsSize` if set, otherwise choose at least 16 MiB; explicit
+  range 256..262144 pages, i.e. 2 MiB..2 GiB, must be a multiple of 8192).
+
+Layout emitted: fake superblock magic at `page 1 + 1372`; RBMT page 0 at page
+2 (cells 0 RBMT, 1 SBM, 2 BFSDIR, 3 empty FTX log, 4 BMT, 5 MISC, 6 with
+`VD_ATTR`/`DMN_ATTR`/`DMN_MATTR`); `BSR_XTNTS` extent maps for all reserved
+files; BMT pages with 28 cells each (fileset tag-dir primary cell + chained
+`BSR_BFS_ATTR` cell, tag 1 frag metadata, tag 2 root directory, then one
+mcell per file/dir/symlink with `BSR_XTNTS` + `BMTR_FS_STAT`); BFSDIR tag
+directory page; fileset tag directory pages; contiguous page data extents;
+SBM bitmap pages at the end of the used area. Directory data uses variable
+entries packed into 512-byte blocks inside 8192-byte pages, with `.`/`..`,
+free entries, and the 12-byte page trailer (`pageType = 1`). Every file,
+symlink and directory is stored as a contiguous extent range (sub-page tails
+are zero-padded to an 8192-byte page and truncated by `st_size`); empty files
+have a terminator-only extent map.
+
+Supported tree items: regular files, directories and symlinks (symlink target
+is stored as the file content; `st_mode` has `S_IFLNK`); nested directories
+and multi-page directories are supported. Mode permission bits, uid/gid and
+timestamps are written to `BMTR_FS_STAT`. The writer rejects char/block/fifo/
+socket items, names longer than 255 UTF-8 bytes or with `/`/NUL, duplicate
+names, and configs that do not fit the requested volume.
+
 ## Verification
 
-- `NyaFsTests/AdvfsTests.cs` — **5 tests**:
+- `NyaFsTests/AdvfsTests.cs` — **8 tests**:
   - ODS v3 single-volume real image: tree (`.tags`, quota files, `subdir`,
     `random_1k.bin`, `random_4k.bin`, `sparse_test.bin`), modes/uid/gid/
     timestamps, nested `subdir/nested_8k.bin`, POSIX `cksum` verification of
@@ -71,6 +108,13 @@ All fields are little-endian, pages are 8192 bytes, disk blocks 512 bytes.
     both versions;
   - clone fallback on v3 and v4 clone images (`clone_snap` fileset selected
     via constructor): `original_data.bin` and `unchanged.bin` cksums;
+  - writer round-trip: regular files (small/large/multi-page/empty), symlink,
+    nested directory, empty directory, modes/uid/gid/timestamps, directory
+    identities, plugin options `advfs.name`/`advfs.size` + `ReadToFs` import;
+  - writer with 260 files: multi-page directory and multi-page BMT, all names
+    present, sampled contents match;
+  - option validation/rejects (bad name/size, duplicate names, unsupported
+    fifo, too-small volume, >255-byte name);
   - rejection of bad magic / unsupported version / missing fileset.
 - Fixtures: `NyaFsTests/Fixtures/advfs/advfs-v3-single.vdisk.gz`,
   `advfs-v4-single.vdisk.gz`, `advfs-v3-clone.vdisk.gz`,
@@ -79,13 +123,21 @@ All fields are little-endian, pages are 8192 bytes, disk blocks 512 bytes.
 - Expected POSIX `cksum` values are the Tru64 reference values from the
   `advfs-fuse` test suite (checked against `advfs-tool`, and all reader data
   reads matched checksums and sizes).
+- Generated images validated externally with the independent
+  `advfs-tool --info`, `--list` and `--list -r` (correct fileset/name, root
+  and nested entries, modes, uid/gid, sizes, symlink target, timestamps) and
+  with a small C program built on the `advfs-fuse` reader library reading
+  `hello.txt`, `large.bin` (25000 B), empty file, symlink and nested file
+  contents and POSIX cksums successfully.
 
 ## Limitations
 
-- **Read-only**: no writer yet (fresh AdvFS image creation is a separate
-  stage; see `mmpg-x86/AdvFS` `mkfs`/`advfsimg-populate` for an oracle).
-- Single-volume domains only; multi-volume/striped domains are not
-  interleaved and extents referring to other volumes fail.
+- Writer emits fresh **ODS v4** single-volume images only (no ODS v3 write,
+  no in-place modification); files are stored dense and contiguous (no
+  sparse extents/frags/inline data from the writer), hardlinks are duplicated,
+  and char/block/fifo/socket items are rejected. One fileset (`advfs.name`).
+- Reader is **read-only** for existing images; multi-volume/striped domains
+  are not interleaved and extents referring to other volumes fail.
 - ODS v3/v4 only. No deleted-entry recovery, no xattrs/ACLs/quotas,
   no device-number (`rdev`) decoding (`ReadDevice` returns `0:0` for
   char/block nodes), no sparse `FileRange` reporting, and V4 indexed

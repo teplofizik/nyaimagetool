@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using Xunit;
 using FFile = NyaFs.Filesystem.Universal.Items.File;
 using FDir = NyaFs.Filesystem.Universal.Items.Dir;
@@ -241,6 +242,181 @@ namespace NyaFsTests
 
             Assert.Throws<InvalidOperationException>(() =>
                 new AdvfsReader(Data, null, "does-not-exist"));
+        }
+
+        [Fact]
+        public void Advfs_Writer_RoundTrip()
+        {
+            var Large = new byte[3 * 8192 + 123];
+            for (int I = 0; I < Large.Length; I++)
+                Large[I] = (byte)((I * 31 + 7) & 0xFF);
+            var Nested = new byte[10000];
+            for (int I = 0; I < Nested.Length; I++)
+                Nested[Nested.Length - 1 - I] = (byte)((I * 13 + 3) & 0xFF);
+            var Stamp = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.User = 0;
+            Fs.Fs.Root.Group = 0;
+            Fs.Fs.Root.Modified = Stamp;
+            Fs.Fs.Root.Items.Add(new FFile("hello.txt", 1000, 1001, 0x1A4, Encoding.ASCII.GetBytes("hello advfs\n"))
+            {
+                Modified = Stamp
+            });
+            Fs.Fs.Root.Items.Add(new FFile("large.bin", 0, 0, 0x180, Large) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new FFile("empty.bin", 0, 0, 0x1A4, Array.Empty<byte>()) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.SymLink("link", 0, 0, 0x1FF, "../target")
+            {
+                Modified = Stamp
+            });
+            var Sub = new FDir("subdir", 0, 0, 0x1ED) { Modified = Stamp };
+            Sub.Items.Add(new FFile("nested.dat", 0, 0, 0x1A4, Nested) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(Sub);
+            Fs.Fs.Root.Items.Add(new FDir("emptydir", 0, 0, 0x1ED) { Modified = Stamp });
+
+            var Writer = new AdvfsWriter { FilesetName = "testfs", VolumeSize = 4 * 1024 * 1024 };
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            byte[] Image = Writer.RawStream;
+            Assert.Equal(4 * 1024 * 1024, Image.Length);
+            Assert.True(AdvfsReader.IsAdvfs(Image));
+
+            var Reader = new AdvfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(4, Reader.OdsVersion);
+            Assert.Equal("testfs", Reader.FilesetName);
+            Assert.Equal("testfs", Reader.VolumeName);
+            Assert.Equal(4L * 1024 * 1024, Reader.VolumeBytes);
+            Assert.Equal(1u, Reader.DeclaredVolumeCount);
+            Assert.True(Reader.TryGetRootFsItem(out uint U, out uint G, out uint M));
+            Assert.Equal(0u, U);
+            Assert.Equal(0u, G);
+            Assert.Equal(0x1EDu, M);
+            Assert.NotNull(Reader.GetDirectoryIdentity("/"));
+            Assert.NotEqual(Reader.GetDirectoryIdentity("/"), Reader.GetDirectoryIdentity("/subdir"));
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(new[] { "empty.bin", "emptydir", "hello.txt", "large.bin", "link", "subdir" },
+                Root.Select(E => E.ShortName).OrderBy(N => N, StringComparer.Ordinal).ToArray());
+            var Hello = Root.Single(E => E.ShortName == "hello.txt");
+            Assert.Equal(FilesystemItemType.File, Hello.NodeType);
+            Assert.Equal(0x1A4u, Hello.Mode);
+            Assert.Equal(1000u, Hello.User);
+            Assert.Equal(1001u, Hello.Group);
+            Assert.Equal(12u, Hello.Size);
+            Assert.Equal(Stamp, Hello.Modified);
+            Assert.Equal("hello advfs\n", Encoding.ASCII.GetString(Reader.Read("/hello.txt")));
+            Assert.Equal(Large, Reader.Read("/large.bin"));
+            Assert.Empty(Reader.Read("/empty.bin"));
+            var Link = Root.Single(E => E.ShortName == "link");
+            Assert.Equal(FilesystemItemType.SymLink, Link.NodeType);
+            Assert.Equal(0x1FFu, Link.Mode);
+            Assert.Equal("../target", Reader.ReadLink("/link"));
+            Assert.Null(Reader.ReadLink("/hello.txt"));
+            var SubEntries = Reader.ReadDir("/subdir");
+            Assert.Single(SubEntries);
+            Assert.Equal("nested.dat", SubEntries[0].ShortName);
+            Assert.Equal(Nested, Reader.Read("/subdir/nested.dat"));
+            Assert.Empty(Reader.ReadDir("/emptydir"));
+            Assert.Null(Reader.Read("/missing"));
+            Assert.True(Reader.IsComplete);
+
+            var Plugin = new AdvfsFilesystemPlugin();
+            Assert.True(Plugin.DetectFilesystem(new NyaFs.ImageFormat.ImageData(Image, "out.vdisk")));
+            Fs.SetFilesystemOption("advfs", "name", "PLUGVOL");
+            Fs.SetFilesystemOption("advfs", "size", "4m");
+            Assert.True(Plugin.CheckFilesystem(Fs));
+            var PWriter = Plugin.GetFilesystemWriter(Fs);
+            PWriter.WriteFs(Fs);
+            byte[] PImage = PWriter.RawStream;
+            Assert.Equal(4 * 1024 * 1024, PImage.Length);
+            var PReader = new AdvfsReader(PImage);
+            Assert.Equal("PLUGVOL", PReader.FilesetName);
+            Assert.Equal(Large, PReader.Read("/large.bin"));
+            Assert.Equal("../target", PReader.ReadLink("/link"));
+
+            var Imported = new LinuxFilesystem();
+            Plugin.GetFilesystemReader(PImage).ReadToFs(Imported);
+            Assert.True(Imported.ReadComplete);
+            Assert.Equal(Large, ((FFile)Imported.Fs.Root.Items.Single(I => I.ShortFilename == "large.bin")).Content);
+            Assert.Equal("../target",
+                ((NyaFs.Filesystem.Universal.Items.SymLink)Imported.Fs.Root.Items.Single(I => I.ShortFilename == "link")).Target);
+        }
+
+        [Fact]
+        public void Advfs_Writer_ManyEntriesAndMultiPageDir()
+        {
+            const int Count = 260;
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Modified = new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Utc);
+            for (int I = 0; I < Count; I++)
+            {
+                string Name = "file_" + I.ToString("000") + ".bin";
+                Fs.Fs.Root.Items.Add(new FFile(Name, 0, 0, 0x1A4,
+                    Encoding.ASCII.GetBytes("content-" + I)) { Modified = Fs.Fs.Root.Modified });
+            }
+            Fs.FsSize = 4 * 1024 * 1024;
+            var Writer = new AdvfsWriter { FilesetName = "many", VolumeSize = 4 * 1024 * 1024 };
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Reader = new AdvfsReader(Writer.RawStream);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("many", Reader.FilesetName);
+            var Entries = Reader.ReadDir("/");
+            Assert.Equal(Count, Entries.Length);
+            Assert.Equal(Count, Entries.Select(E => E.ShortName).Distinct().Count());
+            foreach (var N in new[] { 0, 1, 127, 255, Count - 1 })
+            {
+                string Name = "file_" + N.ToString("000") + ".bin";
+                Assert.Equal(Encoding.ASCII.GetBytes("content-" + N), Reader.Read("/" + Name));
+            }
+            Assert.True(Reader.IsComplete);
+        }
+
+        [Fact]
+        public void Advfs_Writer_OptionsAndRejects()
+        {
+            var Plugin = new AdvfsFilesystemPlugin();
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Items.Add(new FFile("ok.txt", 0, 0, 0x1A4, new byte[] { 1, 2, 3 }));
+            Fs.SetFilesystemOption("advfs", "name", "VALID");
+            Fs.SetFilesystemOption("advfs", "size", "auto");
+            Assert.True(Plugin.CheckFilesystem(Fs));
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.name", "A_B-1", out _));
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.size", "2m", out _));
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.size", "auto", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.name", "BAD/NAME", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.name", new string('A', 32), out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.size", "12345", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.size", "not-a-size", out _));
+
+            // Duplicate name rejected.
+            var Dup = new LinuxFilesystem();
+            Dup.Fs.Root.Mode = 0x1ED;
+            Dup.Fs.Root.Items.Add(new FFile("same", 0, 0, 0x1A4, new byte[] { 1 }));
+            Dup.Fs.Root.Items.Add(new FFile("same", 0, 0, 0x1A4, new byte[] { 2 }));
+            Assert.False(Plugin.CheckFilesystem(Dup));
+
+            // Unsupported node type and too-small explicit volume rejected.
+            var Bad = new LinuxFilesystem();
+            Bad.Fs.Root.Mode = 0x1ED;
+            Bad.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Fifo("fifo", 0, 0, 0x1FF));
+            Assert.False(Plugin.CheckFilesystem(Bad));
+            var TooSmall = new LinuxFilesystem();
+            TooSmall.Fs.Root.Mode = 0x1ED;
+            TooSmall.Fs.Root.Items.Add(new FFile("a", 0, 0, 0x1A4, new byte[1]));
+            var SmallWriter = new AdvfsWriter { VolumeSize = 1024 * 1024 };
+            Assert.False(SmallWriter.CheckFilesystem(TooSmall));
+            Assert.Throws<InvalidOperationException>(() => SmallWriter.WriteFs(TooSmall));
+
+            // Long name (>255 UTF-8 bytes) rejected.
+            var LongName = new LinuxFilesystem();
+            LongName.Fs.Root.Mode = 0x1ED;
+            LongName.Fs.Root.Items.Add(new FFile(new string('x', 256), 0, 0, 0x1A4, new byte[] { 1 }));
+            Assert.False(Plugin.CheckFilesystem(LongName));
         }
 
         private static void BigEndianWrite(byte[] B, int O, uint V)
