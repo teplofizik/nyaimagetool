@@ -14,6 +14,11 @@ BFS is read and written by the `NyaFsBfs` plugin (`fs.bfs`, aliases `beos-bfs`,
   inodes (attribute directory + B+tree + value files).
 - Data streams: 12 direct runs, indirect pointer blocks (up to 4 blocks) and the
   double-indirect tree.
+- Journal replay: dirty volumes (`flags=DIRT` or `log_start != log_end`) replay
+  the circular log (`run_array` entries + logged data blocks, including wrap)
+  in memory before reading metadata. `BfsReader` exposes `JournalPresent`,
+  `JournalDirty`, `JournalReplayed`, `JournalReplayedBlocks`, `JournalError`;
+  malformed logs fall back to the committed tree with `IsComplete=false`.
 
 ## Options
 
@@ -32,9 +37,10 @@ the content plus 4 MiB of slack rounded to the block size.
 
 - Only the little-endian BFS variant is read/written (PPC big-endian volumes are
   not supported).
-- Journal replay is not implemented (the writer emits a clean, zeroed journal);
-  a dirty volume is read as-is and reported through `IsComplete` when streams or
-  trees are inconsistent.
+- Journal replay supports the standard `run_array` log entries (multiple
+  entries, multiple runs, ring wrap, superblock-target validation). Corrupt
+  logs are reported and the committed tree is used with `IsComplete=false`;
+  the writer emits a clean journal.
 - Standard indices (`indices` tree) are not created by the writer; Haiku mounts
   such volumes with query support disabled. Existing indices are ignored by the
   reader.

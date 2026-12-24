@@ -64,6 +64,11 @@ namespace NyaFsBfs
         public string Label { get; }
         public long VolumeBytes => NumBlocks * BlockSize;
         public bool IsComplete { get; private set; } = true;
+        public bool JournalPresent { get; private set; }
+        public bool JournalDirty { get; private set; }
+        public bool JournalReplayed { get; private set; }
+        public int JournalReplayedBlocks { get; private set; }
+        public string JournalError { get; private set; }
 
         private readonly BlockRun LogRun;
         private readonly BlockRun RootRun;
@@ -106,6 +111,17 @@ namespace NyaFsBfs
             this.Data = Data ?? throw new ArgumentNullException(nameof(Data));
             if (!IsBfs(this.Data))
                 throw new InvalidOperationException("Not a BFS filesystem");
+
+            var Replay = BfsJournalReplay.TryReplay(this.Data);
+            JournalPresent = Replay.Present;
+            JournalDirty = Replay.Dirty;
+            JournalReplayed = Replay.Replayed;
+            JournalReplayedBlocks = Replay.ReplayedBlocks;
+            JournalError = Replay.Error;
+            if (Replay.Error != null)
+                IsComplete = false;
+            if (Replay.Replayed && (Replay.Image != null))
+                this.Data = Replay.Image;
 
             int sb = SuperBlockOffset;
             BlockSize = BinaryPrimitives.ReadUInt32LittleEndian(this.Data.AsSpan(sb + 0x28));

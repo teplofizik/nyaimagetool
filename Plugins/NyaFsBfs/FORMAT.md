@@ -156,6 +156,30 @@ Node (1024 bytes): `left_link`, `right_link`, `overflow_link` (int64 each),
 - Regular directories include `"."` (own inode) and `".."` (parent inode).
   Attribute directories have no `.`/`..` entries.
 
+## Journal
+
+The journal is a contiguous run of `log_blocks.length` blocks at
+`ToBlock(log_blocks)`. `log_start`/`log_end` are logical positions whose value
+modulo `log_size` selects a ring position. A clean volume has `flags = 'CLEN'`
+and `log_start == log_end`; `flags = 'DIRT'` (or differing pointers) means the
+log is pending.
+
+Each log entry is one `run_array` block followed by the data blocks for its
+runs, in run order. The `run_array` block contains (little-endian):
+
+| Offset | Size | Meaning |
+|-------:|-----:|---------|
+| 0 | 4 | `count` (number of runs, 1..126) |
+| 4 | 4 | `max_runs` stored as `min((block_size - 8) / 8, 127)` |
+| 8 | count*8 | `block_run` entries (alloc AG, start, length) |
+
+`replay` walks `cur = log_start % log_size` until it equals
+`log_end % log_size`: read the array at `cur`, copy `sum(run.length)` blocks
+sequentially from `(cur + 1)` wrapping at `log_size` to the run target blocks,
+then advance `cur = (cur + 1 + sum(length)) % log_size`. A logged block targeting
+block 0 must contain a valid superblock. Haiku's `Journal::ReplayLog` is the
+reference implementation (`src/add-ons/kernel/file_systems/bfs/Journal.cpp`).
+
 ## Haiku package (.hpkg)
 
 Big-endian format 2.1. Header (80 bytes, offsets):
