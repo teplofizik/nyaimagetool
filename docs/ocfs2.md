@@ -66,7 +66,18 @@ store rootfs.img ramfs ocfs2
   round-trip, nested directories, 320-entry directory, multi-MB multi-extent
   file, extent tree with unwritten range, symlinks, devices/fifo/socket,
   inline xattrs, `local-mount`, rejects and the `store` pipeline.
+- `NyaFsTests/Ocfs2JournalTests.cs` (4): dirty journal replay
+  (`/hello.txt` updated to `OCFS2 REPLAYED!!`, uncommitted `/other.txt` write
+  ignored, caller `byte[]` unchanged), clean base and real fixture, plugin
+  import, corrupt JBD2 superblock fallback. Fixtures
+  `Fixtures/ocfs2/ocfs2-journal-base.img.gz` and
+  `ocfs2-journal-dirty.img.gz`, generator
+  `tools/make_ocfs2_journal_fixture.py`.
 - Oracle (`fsck.ocfs2` 1.8.9, `debugfs.ocfs2` in WSL; no kernel mount):
+  - `fsck.ocfs2 -fFy` on `ocfs2-journal-dirty.img.gz` reports `Replaying
+    slot 0's journal.` / `Slot 0's journal replayed successfully.`, updates
+    block 1307 to `OCFS2 REPLAYED!!`, leaves block 1308 unchanged, clears the
+    journal dirty flag and finishes with `All passes succeeded.`
   - `fsck.ocfs2 -fn` — “All passes succeeded.” for the compat/tree/xattr
     fixtures, real default `mkfs.ocfs2` images with 1 KiB/2 KiB/4 KiB blocks,
     a 160 MiB writer volume with two cluster groups, the `local-mount` variant
@@ -78,13 +89,42 @@ store rootfs.img ramfs ocfs2
     expected label/UUID/geometry; extent trees and `slotmap` match.
 - Fixtures: `NyaFsTests/Fixtures/ocfs2/ocfs2-{compat,tree,xattr,default,default-b1024,default-b2048}.img.gz`.
 
+## JBD2 journal replay
+
+OCFS2 stores one JBD2 journal file per node slot in the system directory as
+`journal:NNNN` (the writer creates `journal:0000`, a 4 MiB JBD2 file with a
+valid big-endian superblock). When the reader opens an OCFS2 volume it locates
+the `journal:*` entries in the system directory, maps each journal inode's
+extent list to physical blocks and replays dirty journals through the shared
+JBD2 replay engine (`Jbd2JournalReplay`):
+
+- JBD2 superblock v1/v2 (big-endian), block size equal to the OCFS2 block
+  size, `s_maxlen` bounded by the journal inode size; no-checksum (legacy),
+  checksum v3, revoke blocks, escaped blocks, descriptor/commit tags and
+  checksums are supported through the same logic verified for ext4;
+- committed transactions are applied to a copy of the volume (only patched
+  blocks are copied into the image; the caller's `byte[]` is never mutated);
+- an OCFS2 volume formatted by mkfs/NyaFs has `s_start = 1` with an empty
+  journal block 1; such a journal (whose first block has no matching JBD2
+  header) is treated as clean;
+- each slot journal is processed in sorted `journal:*` order; if any journal is
+  corrupt or cannot be replayed, `JournalError` is set, `IsComplete=false`,
+  and the committed image is kept.
+
+`Ocfs2Reader` exposes `JournalPresent`, `JournalDirty`, `JournalReplayed`,
+`JournalReplayedBlocks` and `JournalError` (in addition to `IsComplete`).
+Limitations: only journal recovery is implemented (no mount-time orphan
+cleanup, slot-map/quota recovery or journal reset); slot journals are read
+only through the inode extent list (no extent-tree depth >1 assumption beyond
+the reader's normal extent-tree parser); the writer still emits a clean
+journal (`ij_flags` clear, `s_start=1` empty).
+
 ## Limitations
 
 - The writer has no extent blocks: more than 243 extents in one inode is
   rejected with a clear error.
 - No xattr writing (rejected by `CheckFilesystem`), no inline-data, sparse or
-  unwritten creation, no indexed-directory creation, no hardlink identity and
-  no journal replay.
+  unwritten creation, no indexed-directory creation, no hardlink identity.
 - Only 4 KiB block/cluster volumes are written; the reader supports 1/2/4 KiB
   block images.
 - `BaseFsWriter` does not dispatch sockets, so the `store` pipeline drops them
