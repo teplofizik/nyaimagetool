@@ -18,7 +18,7 @@
 
   <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
-    <PackageReference Include="NyaFs" Version="1.35.3" />
+    <PackageReference Include="NyaFs" Version="1.36.0" />
   </ItemGroup>
 
 </Project>
