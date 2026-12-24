@@ -52,6 +52,24 @@ metadata lives in a special `.filetable` file.
   data), FIFO, sockets, char/block devices. Directories have `size == 0`.
 - Reserved fids 1..5 are hidden from the file tree; root uid/gid/mode are
   reported through `IRootFsInfo`.
+- Optional deleted-file recovery: `new QnxEtfsReader(Data, SourceName,
+  RecoverDeleted: true)` (or `new QnxEtfsReader(Data, null, true)`). The live
+  tree is unchanged otherwise; without the flag no `/lost+found` is created.
+  Properties: `RecoverDeleted`, `RecoveryIncomplete`,
+  `RecoveredFileCount`. All active transaction pages are replayed in
+  `(sequence, physical page)` order while keeping page history; every
+  historical `.filetable` snapshot is rebuilt, and a regular-file slot
+  (`fid >= 6`) that disappears (or is marked `pfid == 0xFFFF`) is reported as
+  deleted. Its parent path comes from the previous snapshot, and its content
+  is reconstructed from the latest historical page of each `(fid, cluster)`
+  as of the deletion point. Renames that keep the same fid are not treated as
+  deletions. Layout:
+  - `/lost+found/deleted/<parent-path>/<name>` — complete recovered file;
+  - `/lost+found/incomplete/<parent-path>/<name>` — a required cluster page
+    was absent/reused before deletion; missing bytes are `0xFF` and
+    `RecoveryIncomplete = true`.
+  Names containing `/` or NUL become `_`; collisions get `~2`, `~3`, ...
+  suffixes. Only regular files are recovered.
 
 ## Writer
 
@@ -82,10 +100,14 @@ fresh linear transaction image:
   and insufficient page count are rejected.
 
 Limitations: no garbage collection/wear levelling, no deleted transaction
-history, no multi-page contiguous transaction (`nclusters` fixed to 1), no
-big-endian ETFS output (all known ETFS images are little-endian), no
-bad-block handling (`.badblks` is informational), no original page-size
-auto-preservation across `load`/`store` (use `etfs.page-size` when needed).
+history generation by the writer, no multi-page contiguous transaction
+(`nclusters` fixed to 1), no big-endian ETFS output (all known ETFS images
+are little-endian), no bad-block handling (`.badblks` is informational), no
+original page-size auto-preservation across `load`/`store` (use
+`etfs.page-size` when needed). Recovery is read-only, works on regular files
+only, and reconstructs historical filetable snapshots in `(sequence, page)`
+order; it does not verify deleted entries against later cluster reuse beyond
+marking missing pages incomplete.
 
 ## Verification
 
@@ -106,6 +128,13 @@ auto-preservation across `load`/`store` (use `etfs.page-size` when needed).
   run in WSL) reads our 1024-byte and 512-byte writer images: all visible
   files, nested paths, extension long name, symlink target, modes and
   contents match.
+- `NyaFsTests/QnxRecoveryTests.cs`: real `etfs-test_image.bin.gz` with
+  recovery enabled finds `lost+found/deleted/this_file_is_removed` (16 bytes
+  from historical page 353 before the fid 8 slot was reused at page 360);
+  a modified copy with page 353's transaction record erased yields
+  `lost+found/incomplete/this_file_is_removed` (16 bytes of `0xFF`,
+  `RecoveryIncomplete = true`) while the live tree still has its 12 entries;
+  default readers have no `/lost+found`.
 - CLI `load ... ls / ... store ... ramfs qnxetfs` round-trip works.
 
 References: `NetherlandsForensicInstitute/qnxmount` ETFS spec/interface,

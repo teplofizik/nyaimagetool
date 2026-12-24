@@ -82,8 +82,31 @@ Special extent texts:
 - One partition is mounted as `/`. If an image contains several partitions
   they are exposed as `/partition1`, `/partition2`, ... (each with the
   partition's root metadata).
-- Hidden raw history: deleted/superseded extents are not exposed in the
-  live tree (they remain on flash; a recovery API is not implemented).
+- Hidden raw history: by default deleted/superseded extents are not exposed
+  in the live tree.
+- Optional deleted-file recovery: `new QnxEfsReader(Data, SourceName,
+  RecoverDeleted: true)` (or `new QnxEfsReader(Data, null, true)`) scans all
+  extents of every generation and attaches a synthetic `/lost+found`
+  directory under each partition root that has recovered items. The live
+  tree is otherwise unchanged; without the flag no `/lost+found` is created.
+  Reader properties: `RecoverDeleted`, `RecoveryIncomplete` (true when a
+  candidate chain is broken/unrecoverable) and `RecoveredFileCount`.
+  Layout:
+  - `/lost+found/deleted/<parent-path>/<name>` — deleted directory entries
+    whose data chain resolves (newest supersede version and newest dirent by
+    `NO_SUPER`, mtime, physical unit/extent);
+  - `/lost+found/unrecoverable/<parent-path>/<name>` — named deleted files
+    whose chain hits a free/live/wrong-type/reused extent (0 bytes,
+    `RecoveryIncomplete = true`);
+  - `/lost+found/old/<parent-path>/<name>` — leftover deleted or superseded
+    extent runs attributed to the file (live or deleted) whose directory
+    entry still reaches them;
+  - `/lost+found/unnamed/unit<phys>_extent<index>` — runs of deleted or
+    superseded file extents no directory entry reaches.
+  Parent paths come from live directory chains including deleted/superseded
+  directory entry links; `/` and NUL in recovered names become `_`, and name
+  collisions get `~2`, `~3`, ... suffixes. Only regular files are recovered;
+  deleted directories/symlinks/devices are not.
 - No inode numbers exist in EFS; `InodeId` is not reported. Root
   uid/gid/mode come from the root directory entry.
 - `VolumeBytes` is the single partition size, or the whole image size for
@@ -120,10 +143,11 @@ precedence over `efs.units`. The writer emits a single bare EFS partition
   NO_NEXT on last chain extent, EXT_LAST on the last header of each unit;
   ECC bytes are `0xFF`; pointers are little/big endian per `efs.endian`.
 
-Limitations: no deleted-file recovery, no transaction/supersede history
-generation, no multi-partition raw wrapper preservation, no native
-`mkefs` oracle; device major/minor are not stored by EFS (reader returns
-0:0).
+Limitations: no transaction/supersede history generation by the writer, no
+multi-partition raw wrapper preservation, no native `mkefs` oracle; device
+major/minor are not stored by EFS (reader returns 0:0). Recovery is read-only
+and only handles regular files (directories, symlinks and device nodes are not
+recovered); it does not modify the image.
 
 ## Verification
 
@@ -143,6 +167,14 @@ generation, no multi-partition raw wrapper preservation, no native
   writer round-trips at unit sizes 4096 (LE/BE) and 512 (LE) with nested
   directories, long names, empty files/dirs, FIFO, symlink, 6 KB multi-
   extent file, and invalid input rejection.
+- `NyaFsTests/QnxRecoveryTests.cs`: EFS recovery on the synthetic LE/BE
+  fixtures recovers the same six candidates as `qnxprobe`'s
+  `recover_deleted()` / `efs.known.json` (old.log, gone.bin, unrecoverable
+  broken.dat, old gone.bin extent, old current.log extent, unnamed run) with
+  matching SHA-256 in both byte orders; real `efs-qnx.img.gz` recovers
+  `deleted/this_file_is_removed` (16 bytes, equal to the live
+  `this_file_is_a_copy`) and `old/this_file_is_large` (10240-byte superseded
+  range), while default readers have no `/lost+found`.
 - Independent `qnxmount` EFS parser (Kaitai spec generated from QNX
   `f3s_spec.h`, run in WSL) reads our 4096-byte LE writer image: all 11
   visible entries, nested paths, long name, modes, symlink target and file
