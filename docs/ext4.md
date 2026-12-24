@@ -38,6 +38,16 @@ flex_bg, sparse_super, resize_inode, orphan_file).
     `i_blocks = 0`, `EXT4_INLINE_DATA_FL`; inline directories store `..` in
     `i_block[0..3]` plus two dirent areas (56 + 68 bytes) and synthesize
     `.`/`..`; larger files/directories fall back to extents/blocks;
+  - **sparse files / unwritten extents** (option `ext4.sparse-files`:
+    `auto` default, `true`, `false`): the reader reports holes (extent gaps or
+    zero classic block-map pointers) and uninitialized extents (`ee_len >
+    32768`) in `FilesystemEntry.FileRanges`; the writer consumes
+    `FilesystemItem.File.FileRanges` through `IFilesystemSparseBuilder`, skips
+    hole blocks and encodes Unwritten extents as `ee_len = 32768 + len`
+    (ext2/ext3 represent holes with zero block-map pointers and degrade
+    Unwritten to Hole). `auto` preserves source ranges, `true` generates holes
+    for all-zero blocks when the source has no sparse ranges, `false` ignores
+    ranges and writes dense data; sparse/unwritten files bypass `inline_data`;
   - device nodes use the kernel `old_encode_dev` encoding
     (`(major << 8) | minor`, major ≤ 0xFFF, minor ≤ 0xFF), fixed in 1.23.1;
   - **flex_bg** (`s_log_groups_per_flex = 4`): all block bitmaps, inode bitmaps
@@ -138,6 +148,13 @@ flex_bg, sparse_super, resize_inode, orphan_file).
 - `NyaFsTests/ExtWriterTests.cs` — UTF-8 names on ext2/ext3/ext4 (Cyrillic
   directory and file name, byte length != char length) and device major/minor
   round-trip (`1:3`, `8:1`).
+- `NyaFsTests/SparseFilesTests.cs` — sparse/unwritten ranges: ext4 Hole +
+  Unwritten round-trip, plugin import/rewrite, `auto`/`true`/`false` policy
+  (dense, generated zero-block holes, all-hole file), ext2/ext3 classic block
+  map holes, XFS Hole + Unwritten round-trip and policy, and reading ranges
+  from the real `xfs_v5_sample` fixture. Oracle: `e2fsck -fn` clean on the
+  sparse/unwritten ext4 image and `xfs_repair -n` clean on the sparse/unwritten
+  XFS image.
 - `NyaFsTests/Ext4InlineDataTests.cs` — 7 tests: option off keeps the classic
   layout; files 0/1/60/61/100/127/128 inline vs 129/4096 extents; directories
   (empty, 1, 4, 5, 9, 20 entries); inline + xattr/hardlink/timestamps; reading
@@ -214,4 +231,10 @@ flex_bg, sparse_super, resize_inode, orphan_file).
 - 64-bit high halves are written as zero; the in-memory writer is limited to
   < 2 GiB and the streaming writer handles ≥ 2 GiB; volumes below ~1.2 MiB are
   rejected.
-- No sparse file creation.
+- Sparse/unwritten ranges are block-granular (whole blocks only, including a
+  zero-filled final partial block as a hole); partial-block holes and
+  `fallocate` preallocation semantics beyond Hole/Unwritten are not modeled.
+  `ext2`/`ext3` have no unwritten flag and write Unwritten as Hole;
+  `inline_data` files always stay dense. `ext4.sparse-files` defaults to
+  `auto` (preserve source ranges); `true` generates holes from all-zero blocks
+  only when the input has no sparse ranges, `false` forces dense output.
