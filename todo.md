@@ -534,7 +534,7 @@ Journals/logs are currently read as-is; writers emit clean volumes. That covers 
 - [ ] **ReiserFS 3.6**: journal (8193 blocks), replay transactions on a dirty volume.
 - [ ] **OCFS2**: per-slot JBD2 journals; reader doesn't replay.
 - [ ] **GFS2**: node journal (`journal0`); only clean volumes are supported now.
-- [ ] **HFS+**: journal (`kHFSPlusJrnlInfo` / journal extent), replay when unmount state != clean.
+- [x] **HFS+**: done 2026-12-24 (NyaFs 1.38.0) - `HfsPlusJournalReplay` replays the in-FS journal into an image copy: volume header Journaled bit/journalInfoBlock -> JIB (BE flags/offset/size, NeedInit/external), `JNLx`/`JHDR` header (BE/LE, checksum, start/end/size/blhdr_size/jhdr_size), circular `block_list_header` chunks (checksum, block_info, CHECK_CHECKSUMS, killed blocks, wrap, coalesce by target offset=bnum*bsize). `HfsPlusReader`: `IReadCompleteness`/`IsComplete` + `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; errors fall back to the committed tree. Fixtures base/dirty + generator `make_hfsplus_journal_fixture.py`, `HfsPlusJournalTests` 4/4 (HFS+ group 28/28). Unsupported: external journal, old JHDR, relocation/history; writer emits no journal.
 - [ ] **UBIFS**: replay journal heads (main area) on dirty master/log; log-structured JFFS2/YAFFS2/UBI are scanned and need no separate replay.
 
 General approach: prefer applying committed records to an in-memory copy/overlay (don't modify the file), report `journal=dirty / not replayed` and `IsComplete=false` when replay is missing or fails; for `store` either reject dirty volumes explicitly or replay before building. Tests: synthetic dirty images with one transaction + fixtures, oracles (`e2fsck -p`, `ntfsfix`, `xfs_repair`, `bfs_shell checkfs`, etc.).
