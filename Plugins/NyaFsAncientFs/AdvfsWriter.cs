@@ -28,6 +28,7 @@ namespace NyaFsAncientFs
         private const uint TagSeq = 0x8001u;
         private const uint RootSetTagNum = 0xFFFFFFFEu; // -2
         private const byte TypeXtnTs = 1;
+        private const byte TypeXtraXtnTs = 5;
         private const byte TypeBfsAttr = 8;
         private const byte TypeFsStat = 255;
         private const uint ModeDir = 0x4000u;
@@ -46,9 +47,18 @@ namespace NyaFsAncientFs
             public bool IsDirectory;
             public bool IsSymLink;
             public byte[] Content;
+            public readonly List<FileRange> Ranges = new List<FileRange>();
+            public FileRangeKind[] Kinds;
             public readonly List<byte[]> Pages = new List<byte[]>();
-            public int DataPages;
+            public int FullExtentPages;
+            public int AllocatedDataPages;
+            public int OverflowCells;
             public uint DataStartPage;
+            public bool UseFrag;
+            public int FragSlot;
+            public int FragType;
+            public int TailLen;
+            public long TailOffset;
             public int BmtCell;
         }
 
@@ -57,6 +67,7 @@ namespace NyaFsAncientFs
             public Node Root;
             public readonly List<Node> Nodes = new List<Node>();
             public uint MaxTagNum;
+            public int OdsVersion;
             public int BmtPages;
             public int TagDirPages;
             public int BmtFirstPage = 3;
@@ -65,6 +76,9 @@ namespace NyaFsAncientFs
             public int DataFirstPage;
             public int SbmFirstPage;
             public int SbmPages = 1;
+            public int FragStartPage;
+            public int FragDataPages;
+            public byte[] FragBuffer = Array.Empty<byte>();
             public long VolumePages;
             public long DomainSec;
             public int DomainUsec;
@@ -73,6 +87,9 @@ namespace NyaFsAncientFs
 
         public string FilesetName = "default";
         public long VolumeSize = 0; // 0 = auto
+        public int OdsVersion = 4; // 3 or 4
+        public bool FragTails = true;
+        public SparsePolicy SparseFiles = SparsePolicy.Auto;
 
         private byte[] FsData;
         public override bool HasRawStreamData => FsData != null;
@@ -151,8 +168,10 @@ namespace NyaFsAncientFs
                     throw new InvalidOperationException("AdvFS fileset name must be printable ASCII");
             if ((VolumeSize != 0) && ((VolumeSize % PageSize) != 0))
                 throw new InvalidOperationException("AdvFS volume size must be a multiple of 8192 bytes");
+            if ((OdsVersion != 3) && (OdsVersion != 4))
+                throw new InvalidOperationException("AdvFS writer supports ODS version 3 or 4");
 
-            var L = new LayoutPlan();
+            var L = new LayoutPlan { OdsVersion = OdsVersion };
             DateTime Now = DateTime.UtcNow;
             long Sec = new DateTimeOffset(Now).ToUnixTimeSeconds();
             L.DomainSec = Sec;
@@ -187,34 +206,102 @@ namespace NyaFsAncientFs
                     throw new InvalidOperationException("AdvFS directory is too large");
             }
 
-            int UserCount = L.Nodes.Count - 1;
-            int TotalCells = 5 + UserCount;
+            int RootCell = (OdsVersion >= 4) ? 4 : 9;
+            int FirstUserCell = RootCell + 1;
+            long NextFragSlot = 0;
+            foreach (Node N in L.Nodes)
+            {
+                if (N.IsDirectory)
+                {
+                    N.FullExtentPages = N.Pages.Count;
+                    N.AllocatedDataPages = N.Pages.Count;
+                    N.Kinds = null;
+                    N.OverflowCells = 0;
+                    N.UseFrag = false;
+                    continue;
+                }
+                long Size = N.Content.Length;
+                int LogicalPages = (int)((Size + PageSize - 1) / PageSize);
+                int TailLen = (int)(Size % PageSize);
+                if (FragTails && (TailLen > 0) && (TailLen <= 7 * 1024))
+                {
+                    N.UseFrag = true;
+                    N.FullExtentPages = LogicalPages - 1;
+                    N.FragType = (TailLen + 1023) / 1024;
+                    N.FragSlot = (int)NextFragSlot;
+                    N.TailLen = TailLen;
+                    N.TailOffset = Size - TailLen;
+                    NextFragSlot += N.FragType;
+                }
+                else
+                {
+                    N.UseFrag = false;
+                    N.FullExtentPages = LogicalPages;
+                    N.FragSlot = 0;
+                    N.FragType = 0;
+                    N.TailLen = 0;
+                    N.TailOffset = Size;
+                }
+                long ExtentBytes = (long)N.FullExtentPages * PageSize;
+                if (N.FullExtentPages > 0)
+                    N.Kinds = FileRangeUtil.BuildBlockKinds(N.Content, ExtentBytes,
+                        PageSize, N.Ranges, SparseFiles);
+                else
+                    N.Kinds = Array.Empty<FileRangeKind>();
+                int DataPages = 0;
+                for (int I = 0; I < N.FullExtentPages; I++)
+                    if (N.Kinds[I] == FileRangeKind.Data)
+                        DataPages++;
+                N.AllocatedDataPages = DataPages;
+                int DescCount = ComputeExtentDescriptorCount(N);
+                N.OverflowCells = (DescCount > 2) ? ((DescCount - 2 + 31) / 32) : 0;
+            }
+
+            if (NextFragSlot > (Int32.MaxValue / 1024))
+                throw new InvalidOperationException("AdvFS frag area is too large");
+            L.FragBuffer = new byte[(int)(NextFragSlot * 1024)];
+            foreach (Node N in L.Nodes)
+            {
+                if (!N.UseFrag)
+                    continue;
+                Buffer.BlockCopy(N.Content, (int)N.TailOffset, L.FragBuffer,
+                    N.FragSlot * 1024, N.TailLen);
+            }
+            L.FragDataPages = (L.FragBuffer.Length + PageSize - 1) / PageSize;
+
+            L.Root.BmtCell = RootCell;
+            int NextCell = FirstUserCell;
+            foreach (Node N in L.Nodes)
+            {
+                if (N == L.Root)
+                    continue;
+                N.BmtCell = NextCell;
+                NextCell += 1 + N.OverflowCells;
+            }
+            int TotalCells = NextCell;
             L.BmtPages = Math.Max(1, (TotalCells + 27) / 28);
             L.TagDirPages = Math.Max(1, (int)(L.MaxTagNum / 1022u) + 1);
-            L.BmtFirstPage = 3;
+            L.BmtFirstPage = (OdsVersion >= 4) ? 3 : 2;
             L.BfsdirFirstPage = L.BmtFirstPage + L.BmtPages;
             L.TagDirFirstPage = L.BfsdirFirstPage + 1;
             L.DataFirstPage = L.TagDirFirstPage + L.TagDirPages;
 
-            // Assign BMT cells and data pages.
-            L.Root.BmtCell = 4;
-            int NextCell = 5;
-            foreach (Node N in L.Nodes)
-            {
-                if (N != L.Root)
-                    N.BmtCell = NextCell++;
-                if (N.IsDirectory)
-                    N.DataPages = N.Pages.Count;
-                else
-                    N.DataPages = (N.Content.Length + PageSize - 1) / PageSize;
-            }
             long Cursor = L.DataFirstPage;
+            if (L.FragDataPages > 0)
+            {
+                L.FragStartPage = (int)Cursor;
+                Cursor += L.FragDataPages;
+            }
+            else
+            {
+                L.FragStartPage = 0;
+            }
             foreach (Node N in L.Nodes)
             {
-                if (N.DataPages > 0)
+                if (N.AllocatedDataPages > 0)
                 {
                     N.DataStartPage = (uint)Cursor;
-                    Cursor += N.DataPages;
+                    Cursor += N.AllocatedDataPages;
                 }
                 else
                 {
@@ -308,9 +395,12 @@ namespace NyaFsAncientFs
                         N.Children.Add(BuildChild(C, N, ChildSeen, Depth + 1));
                     break;
                 case FilesystemItemType.File:
-                    N.Content = ((File)Item).Content ?? Array.Empty<byte>();
+                    var F = (File)Item;
+                    N.Content = F.Content ?? Array.Empty<byte>();
                     if (N.Content.LongLength > Int32.MaxValue)
                         throw new InvalidOperationException("AdvFS file is too large");
+                    for (int I = 0; I < F.FileRanges.Count; I++)
+                        N.Ranges.Add(F.FileRanges[I]);
                     break;
                 case FilesystemItemType.SymLink:
                     N.IsSymLink = true;
@@ -454,6 +544,107 @@ namespace NyaFsAncientFs
             ClosePage();
         }
 
+        private static int ComputeExtentDescriptorCount(Node N)
+        {
+            if (N.IsDirectory)
+                return 2;
+            if (N.FullExtentPages <= 0)
+                return 1;
+            int Runs = 0;
+            bool Started = false;
+            bool PrevData = false;
+            for (int I = 0; I < N.FullExtentPages; I++)
+            {
+                bool IsData = N.Kinds[I] == FileRangeKind.Data;
+                if (!Started)
+                {
+                    Started = true;
+                    PrevData = IsData;
+                    Runs = 1;
+                }
+                else if (IsData != PrevData)
+                {
+                    Runs++;
+                    PrevData = IsData;
+                }
+            }
+            return Runs + 1; // + final terminator boundary
+        }
+
+        private static List<(uint BsPage, uint VdBlk)> BuildNodeDescriptors(Node N)
+        {
+            var Desc = new List<(uint, uint)>();
+            if (N.IsDirectory)
+            {
+                Desc.Add((0, N.DataStartPage * BlocksPerPage));
+                Desc.Add(((uint)N.Pages.Count, XtntTerm));
+                return Desc;
+            }
+            if (N.FullExtentPages <= 0)
+            {
+                Desc.Add((0, XtntTerm));
+                return Desc;
+            }
+            int DataOrdinal = 0;
+            int I = 0;
+            while (I < N.FullExtentPages)
+            {
+                bool IsData = N.Kinds[I] == FileRangeKind.Data;
+                int Start = I;
+                while ((I < N.FullExtentPages) && ((N.Kinds[I] == FileRangeKind.Data) == IsData))
+                    I++;
+                int Len = I - Start;
+                uint Blk;
+                if (IsData)
+                {
+                    Blk = (N.DataStartPage + (uint)DataOrdinal) * BlocksPerPage;
+                    DataOrdinal += Len;
+                }
+                else
+                {
+                    Blk = XtntTerm;
+                }
+                Desc.Add(((uint)Start, Blk));
+            }
+            Desc.Add(((uint)N.FullExtentPages, XtntTerm));
+            return Desc;
+        }
+
+        private static byte[] BuildXtnTsBodyEx(List<(uint BsPage, uint VdBlk)> Desc,
+            uint ChainRaw, out List<byte[]> OverflowBodies)
+        {
+            var B = new byte[76];
+            WriteU32(B, 0, 0);
+            WriteU32(B, 4, 0);
+            WriteU32(B, 8, ChainRaw);
+            WriteU32(B, 20, BlocksPerPage);
+            WriteU16(B, 56, 1);
+            int Primary = Math.Min(2, Desc.Count);
+            WriteU16(B, 58, (ushort)Primary);
+            for (int I = 0; I < Primary; I++)
+            {
+                WriteU32(B, 60 + I * 8, Desc[I].BsPage);
+                WriteU32(B, 64 + I * 8, Desc[I].VdBlk);
+            }
+            OverflowBodies = new List<byte[]>();
+            int Idx = 2;
+            while (Idx < Desc.Count)
+            {
+                int Chunk = Math.Min(32, Desc.Count - Idx);
+                var Body = new byte[260];
+                WriteU16(Body, 0, BlocksPerPage);
+                WriteU16(Body, 2, (ushort)Chunk);
+                for (int I = 0; I < Chunk; I++)
+                {
+                    WriteU32(Body, 4 + I * 8, Desc[Idx + I].BsPage);
+                    WriteU32(Body, 8 + I * 8, Desc[Idx + I].VdBlk);
+                }
+                OverflowBodies.Add(Body);
+                Idx += Chunk;
+            }
+            return B;
+        }
+
         private static byte[] BuildXtnTsBody(uint DataStartPage, int Pages)
         {
             var B = new byte[76];
@@ -512,7 +703,8 @@ namespace NyaFsAncientFs
         }
 
         private static byte[] BuildFsStatBody(uint TagNum, uint Mode, uint Uid, uint Gid,
-            ulong Size, uint Nlink, uint ParentTagNum, DateTime Modified)
+            ulong Size, uint Nlink, uint ParentTagNum, DateTime Modified,
+            uint FragSlot = 0, uint FragType = 0, uint FragPageOffset = 0)
         {
             var B = new byte[88];
             WriteU32(B, 0, TagNum);
@@ -532,10 +724,10 @@ namespace NyaFsAncientFs
             WriteU32(B, 56, 0);
             WriteU32(B, 60, ParentTagNum);
             WriteU32(B, 64, TagSeq);
-            WriteU32(B, 68, 0);
-            WriteU32(B, 72, 0);
+            WriteU32(B, 68, FragSlot);
+            WriteU32(B, 72, FragType);
             WriteU32(B, 76, Nlink);
-            WriteU32(B, 80, 0);
+            WriteU32(B, 80, FragPageOffset);
             WriteU32(B, 84, 0);
             return B;
         }
@@ -596,71 +788,42 @@ namespace NyaFsAncientFs
             WriteU32(Fake, MagicOffset, Magic);
             PutPage(Image, MagicPage, Fake);
 
-            // Page 2: RBMT page 0 (ODS v4).
-            var Rbmt = new byte[PageSize];
-            FillOtherCells(Rbmt);
-            WriteU32(Rbmt, 12, (4u << 27) | 0u); // pg_id_ver megaVersion=4, pageId=0
-            WriteU32(Rbmt, 4, 0);
-            WriteU32(Rbmt, 0, (0u << 5) | 7u); // next free cell 7
-            WriteU32(Rbmt, 8, 20);
-            WriteMcell(Rbmt, 0, 0xFFFFFFFFu, 0, RootSetTagNum, 0, 6u,
-                (TypeXtnTs, BuildXtnTsBody((uint)RootPageFirst, 1)));
-            WriteMcell(Rbmt, 1, 0xFFFFFFFFu, 1, RootSetTagNum, 0, 0,
-                (TypeXtnTs, BuildXtnTsBody((uint)L.SbmFirstPage, L.SbmPages)));
-            WriteMcell(Rbmt, 2, 0xFFFFFFFFu, 2, RootSetTagNum, 0, 0,
-                (TypeXtnTs, BuildXtnTsBody((uint)L.BfsdirFirstPage, 1)));
-            {
-                byte[] EmptyMap = BuildXtnTsBody(0, 0);
-                WriteMcell(Rbmt, 3, 0xFFFFFFFFu, 3, RootSetTagNum, 0, 0,
-                    (TypeXtnTs, EmptyMap));
-            }
-            WriteMcell(Rbmt, 4, 0xFFFFFFFFu, 4, RootSetTagNum, 0, 0,
-                (TypeXtnTs, BuildXtnTsBody((uint)L.BmtFirstPage, L.BmtPages)));
-            {
-                var Misc = new byte[76];
-                WriteU32(Misc, 20, BlocksPerPage);
-                WriteU16(Misc, 56, 1);
-                WriteU16(Misc, 58, 2);
-                WriteU32(Misc, 60, 0);
-                WriteU32(Misc, 64, 0);
-                WriteU32(Misc, 68, 2);
-                WriteU32(Misc, 72, XtntTerm);
-                WriteMcell(Rbmt, 5, 0xFFFFFFFFu, 5, RootSetTagNum, 0, 0,
-                    (TypeXtnTs, Misc));
-            }
-            {
-                var Vd = new byte[36];
-                WriteI32(Vd, 0, (int)L.DomainSec);
-                WriteI32(Vd, 4, L.DomainUsec);
-                WriteU32(Vd, 8, 2); // cleanly dismounted
-                WriteU16(Vd, 12, 1);
-                WriteU32(Vd, 16, VolBlocks);
-                WriteU32(Vd, 20, BlocksPerPage);
-                WriteU32(Vd, 24, BlocksPerPage);
-                WriteU32(Vd, 28, 128);
-                WriteU32(Vd, 32, 1);
-                var Dmn = new byte[20];
-                WriteI32(Dmn, 0, (int)L.DomainSec);
-                WriteI32(Dmn, 4, L.DomainUsec);
-                WriteU32(Dmn, 8, 256);
-                WriteU32(Dmn, 12, RootSetTagNum);
-                WriteU32(Dmn, 16, 0);
-                var Mattr = new byte[48];
-                WriteU32(Mattr, 0, 1);
-                WriteU32(Mattr, 12, 0);
-                WriteU32(Mattr, 16, 0);
-                WriteU32(Mattr, 20, 0755);
-                WriteU16(Mattr, 24, 1);
-                WriteU16(Mattr, 26, 0);
-                WriteU32(Mattr, 28, RootSetTagNum);
-                WriteU32(Mattr, 32, 0);
-                WriteU32(Mattr, 36, 0xFFFFFFF7u);
-                WriteU32(Mattr, 40, 0);
-                WriteU32(Mattr, 44, 512);
-                WriteMcell(Rbmt, 6, 0xFFFFFFFFu, 0, RootSetTagNum, 0, 0,
-                    ((byte)3, Vd), ((byte)4, Dmn), ((byte)15, Mattr));
-            }
-            PutPage(Image, RootPageFirst, Rbmt);
+            int Ver = L.OdsVersion;
+            bool V4 = Ver >= 4;
+            int FilesetPrimaryCell = V4 ? 1 : 6;
+            int FilesetAttrCell = V4 ? 2 : 7;
+            int FragCell = V4 ? 3 : 8;
+            int RootCell = V4 ? 4 : 9;
+            int FirstUserCell = RootCell + 1;
+
+            var Vd = new byte[36];
+            WriteI32(Vd, 0, (int)L.DomainSec);
+            WriteI32(Vd, 4, L.DomainUsec);
+            WriteU32(Vd, 8, 2); // cleanly dismounted
+            WriteU16(Vd, 12, 1);
+            WriteU32(Vd, 16, VolBlocks);
+            WriteU32(Vd, 20, BlocksPerPage);
+            WriteU32(Vd, 24, BlocksPerPage);
+            WriteU32(Vd, 28, 128);
+            WriteU32(Vd, 32, 1);
+            var Dmn = new byte[20];
+            WriteI32(Dmn, 0, (int)L.DomainSec);
+            WriteI32(Dmn, 4, L.DomainUsec);
+            WriteU32(Dmn, 8, 256);
+            WriteU32(Dmn, 12, RootSetTagNum);
+            WriteU32(Dmn, 16, 0);
+            var Mattr = new byte[48];
+            WriteU32(Mattr, 0, 1);
+            WriteU32(Mattr, 12, 0);
+            WriteU32(Mattr, 16, 0);
+            WriteU32(Mattr, 20, 0755);
+            WriteU16(Mattr, 24, 1);
+            WriteU16(Mattr, 26, 0);
+            WriteU32(Mattr, 28, RootSetTagNum);
+            WriteU32(Mattr, 32, 0);
+            WriteU32(Mattr, 36, 0xFFFFFFF7u);
+            WriteU32(Mattr, 40, 0);
+            WriteU32(Mattr, 44, 512);
 
             // BMT pages.
             var BmtPageBufs = new byte[L.BmtPages][];
@@ -668,9 +831,10 @@ namespace NyaFsAncientFs
             {
                 BmtPageBufs[P] = new byte[PageSize];
                 FillOtherCells(BmtPageBufs[P]);
-                WriteU32(BmtPageBufs[P], 12, (4u << 27) | (uint)P);
+                WriteU32(BmtPageBufs[P], 12, ((uint)Ver << 27) | (uint)P);
                 WriteU32(BmtPageBufs[P], 4, (P + 1 < L.BmtPages) ? (uint)(P + 1) : 0xFFFFFFFFu);
             }
+            bool[] UsedCells = new bool[L.BmtPages * 28];
             void PutBmtCell(int GlobalCell, uint TagNum, uint SetNum, uint SetSeq,
                 uint NextGlobalCell, params (byte Type, byte[] Body)[] Records)
             {
@@ -681,25 +845,108 @@ namespace NyaFsAncientFs
                     NextRaw = ((uint)(NextGlobalCell / 28) << 5) | (uint)(NextGlobalCell % 28);
                 WriteMcell(BmtPageBufs[PageIdx], Local, TagNum, TagSeq,
                     SetNum, SetSeq, NextRaw, Records);
+                UsedCells[GlobalCell] = true;
             }
-            // Cell 0 left as NIL (dummy root metadata slot).
-            PutBmtCell(1, 1, RootSetTagNum, 0, 2,
+            void PutNodeCell(int GlobalCell, Node N, uint TagNum, uint Mode,
+                uint Nlink, ulong Size, uint ParentTag, uint FragSlot,
+                uint FragType, uint FragPageOffset)
+            {
+                var Desc = BuildNodeDescriptors(N);
+                int OverflowFirst = GlobalCell + 1;
+                uint ChainRaw = (N.OverflowCells > 0)
+                    ? (((uint)(OverflowFirst / 28) << 5) | (uint)(OverflowFirst % 28))
+                    : 0u;
+                byte[] XtnBody = BuildXtnTsBodyEx(Desc, ChainRaw, out List<byte[]> OverflowBodies);
+                if (OverflowBodies.Count != N.OverflowCells)
+                    throw new InvalidOperationException("AdvFS extent overflow cell mismatch");
+                PutBmtCell(GlobalCell, TagNum, 1, TagSeq, 0xFFFFFFFFu,
+                    (TypeXtnTs, XtnBody),
+                    (TypeFsStat, BuildFsStatBody(TagNum, Mode, N.Item.User, N.Item.Group,
+                        Size, Nlink, ParentTag, N.Item.Modified,
+                        FragSlot, FragType, FragPageOffset)));
+                for (int I = 0; I < OverflowBodies.Count; I++)
+                {
+                    int OCell = OverflowFirst + I;
+                    uint NextG = (I + 1 < OverflowBodies.Count)
+                        ? (uint)(OCell + 1) : 0xFFFFFFFFu;
+                    PutBmtCell(OCell, TagNum, 1, TagSeq, NextG,
+                        (TypeXtraXtnTs, OverflowBodies[I]));
+                }
+            }
+
+            if (V4)
+            {
+                // Page 2: RBMT page 0 (ODS v4).
+                var Rbmt = new byte[PageSize];
+                FillOtherCells(Rbmt);
+                WriteU32(Rbmt, 12, (4u << 27) | 0u);
+                WriteU32(Rbmt, 4, 0);
+                WriteU32(Rbmt, 0, (0u << 5) | 7u);
+                WriteU32(Rbmt, 8, 20);
+                WriteMcell(Rbmt, 0, 0xFFFFFFFFu, 0, RootSetTagNum, 0, 6u,
+                    (TypeXtnTs, BuildXtnTsBody((uint)RootPageFirst, 1)));
+                WriteMcell(Rbmt, 1, 0xFFFFFFFFu, 1, RootSetTagNum, 0, 0,
+                    (TypeXtnTs, BuildXtnTsBody((uint)L.SbmFirstPage, L.SbmPages)));
+                WriteMcell(Rbmt, 2, 0xFFFFFFFFu, 2, RootSetTagNum, 0, 0,
+                    (TypeXtnTs, BuildXtnTsBody((uint)L.BfsdirFirstPage, 1)));
+                WriteMcell(Rbmt, 3, 0xFFFFFFFFu, 3, RootSetTagNum, 0, 0,
+                    (TypeXtnTs, BuildXtnTsBody(0, 0)));
+                WriteMcell(Rbmt, 4, 0xFFFFFFFFu, 4, RootSetTagNum, 0, 0,
+                    (TypeXtnTs, BuildXtnTsBody((uint)L.BmtFirstPage, L.BmtPages)));
+                WriteMcell(Rbmt, 5, 0xFFFFFFFFu, 5, RootSetTagNum, 0, 0,
+                    (TypeXtnTs, BuildXtnTsBody(0, 2)));
+                WriteMcell(Rbmt, 6, 0xFFFFFFFFu, 0, RootSetTagNum, 0, 0,
+                    ((byte)3, Vd), ((byte)4, Dmn), ((byte)15, Mattr));
+                PutPage(Image, RootPageFirst, Rbmt);
+            }
+            else
+            {
+                // ODS v3: page 2 is BMT page 0 and holds the reserved cells.
+                PutBmtCell(0, 0xFFFFFFFFu, RootSetTagNum, 0, 0xFFFFFFFFu,
+                    (TypeXtnTs, BuildXtnTsBody((uint)L.BmtFirstPage, L.BmtPages)));
+                PutBmtCell(1, 0xFFFFFFFFu, RootSetTagNum, 0, 0xFFFFFFFFu,
+                    (TypeXtnTs, BuildXtnTsBody((uint)L.SbmFirstPage, L.SbmPages)));
+                PutBmtCell(2, 0xFFFFFFFFu, RootSetTagNum, 0, 0xFFFFFFFFu,
+                    (TypeXtnTs, BuildXtnTsBody((uint)L.BfsdirFirstPage, 1)));
+                PutBmtCell(3, 0xFFFFFFFFu, RootSetTagNum, 0, 0xFFFFFFFFu,
+                    (TypeXtnTs, BuildXtnTsBody(0, 0)));
+                PutBmtCell(4, 0xFFFFFFFFu, RootSetTagNum, 0, 0xFFFFFFFFu,
+                    ((byte)3, Vd), ((byte)4, Dmn), ((byte)15, Mattr));
+                PutBmtCell(5, 0xFFFFFFFFu, RootSetTagNum, 0, 0xFFFFFFFFu,
+                    (TypeXtnTs, BuildXtnTsBody(0, 2)));
+            }
+
+            PutBmtCell(FilesetPrimaryCell, 1, RootSetTagNum, 0, (uint)FilesetAttrCell,
                 (TypeXtnTs, BuildXtnTsBody((uint)L.TagDirFirstPage, L.TagDirPages)));
-            PutBmtCell(2, 1, RootSetTagNum, 0, 0xFFFFFFFFu,
+            PutBmtCell(FilesetAttrCell, 1, RootSetTagNum, 0, 0xFFFFFFFFu,
                 (TypeBfsAttr, BuildBfsAttrBody(FilesetName, L.DomainSec, L.DomainUsec)));
-            // Tag 1: fileset frag file metadata (unused, dense extents writer).
-            PutBmtCell(3, 1, 1, TagSeq, 0xFFFFFFFFu,
-                (TypeXtnTs, BuildXtnTsBody(0, 0)),
-                (TypeFsStat, BuildFsStatBody(1, ModeReg | 0644u, 0, 0, 0, 1, 2, DateTime.UtcNow)));
+            // Tag 1: fileset frag file (real 1 KiB slot storage when frag tails are used).
+            var FragDesc = new List<(uint BsPage, uint VdBlk)>();
+            if (L.FragDataPages > 0)
+            {
+                FragDesc.Add((0, (uint)L.FragStartPage * BlocksPerPage));
+                FragDesc.Add(((uint)L.FragDataPages, XtntTerm));
+            }
+            else
+            {
+                FragDesc.Add((0, XtntTerm));
+            }
+            byte[] FragXtn = BuildXtnTsBodyEx(FragDesc, 0, out List<byte[]> FragOverflow);
+            if (FragOverflow.Count != 0)
+                throw new InvalidOperationException("AdvFS frag extent overflow");
+            PutBmtCell(FragCell, 1, 1, TagSeq, 0xFFFFFFFFu,
+                (TypeXtnTs, FragXtn),
+                (TypeFsStat, BuildFsStatBody(1, ModeReg | 0644u, 0, 0,
+                    (ulong)L.FragBuffer.Length, 1, 2, DateTime.UtcNow)));
 
             var TagCells = new Dictionary<uint, int>();
-            TagCells[1] = 3;
-            TagCells[2] = 4;
+            TagCells[1] = FragCell;
+            TagCells[2] = RootCell;
             foreach (Node N in L.Nodes)
                 if (N != L.Root)
                     TagCells[N.TagNum] = N.BmtCell;
 
-            // Root directory tag 2 in cell 4.
+            // Root directory tag 2.
             {
                 Node R = L.Root;
                 uint Perm = R.Item.Mode & 0xFFF;
@@ -709,12 +956,10 @@ namespace NyaFsAncientFs
                 foreach (Node C in R.Children)
                     if (C.IsDirectory)
                         ChildDirs++;
-                PutBmtCell(4, 2, 1, TagSeq, 0xFFFFFFFFu,
-                    (TypeXtnTs, BuildXtnTsBody(R.DataStartPage, R.DataPages)),
-                    (TypeFsStat, BuildFsStatBody(2, ModeDir | Perm, R.Item.User, R.Item.Group,
-                        (ulong)R.DataPages * PageSize, (uint)(2 + ChildDirs), 2, R.Item.Modified)));
+                PutNodeCell(RootCell, R, 2, ModeDir | Perm, (uint)(2 + ChildDirs),
+                    (ulong)R.Pages.Count * PageSize, 2, 0, 0, 0);
             }
-            int Cell = 5;
+            int Cell = FirstUserCell;
             foreach (Node N in L.Nodes)
             {
                 if (N == L.Root)
@@ -731,7 +976,7 @@ namespace NyaFsAncientFs
                             SubDirs++;
                     Mode = ModeDir | Perm;
                     Nlink = (uint)(2 + SubDirs);
-                    Size = (ulong)N.DataPages * PageSize;
+                    Size = (ulong)N.Pages.Count * PageSize;
                 }
                 else if (N.IsSymLink)
                 {
@@ -744,24 +989,19 @@ namespace NyaFsAncientFs
                     Size = (ulong)N.Content.Length;
                 }
                 uint ParentTag = (N.Parent == null) ? 2u : N.Parent.TagNum;
-                PutBmtCell(Cell, N.TagNum, 1, TagSeq, 0xFFFFFFFFu,
-                    (TypeXtnTs, BuildXtnTsBody(N.DataStartPage, N.DataPages)),
-                    (TypeFsStat, BuildFsStatBody(N.TagNum, Mode, N.Item.User, N.Item.Group,
-                        Size, Nlink, ParentTag, N.Item.Modified)));
+                uint FSlot = N.UseFrag ? (uint)N.FragSlot : 0u;
+                uint FType = N.UseFrag ? (uint)N.FragType : 0u;
+                uint FPage = N.UseFrag ? (uint)N.FullExtentPages : 0u;
+                PutNodeCell(Cell, N, N.TagNum, Mode, Nlink, Size, ParentTag, FSlot, FType, FPage);
                 N.BmtCell = Cell;
-                Cell++;
+                Cell += 1 + N.OverflowCells;
             }
             for (int P = 0; P < L.BmtPages; P++)
             {
                 int Used = 0;
                 for (int C = 0; C < 28; C++)
-                {
-                    int G = P * 28 + C;
-                    if (G == 0)
-                        continue;
-                    if ((G >= 1 && G <= 4) || (G >= 5 && G < 5 + (L.Nodes.Count - 1)))
+                    if (UsedCells[P * 28 + C])
                         Used++;
-                }
                 WriteU32(BmtPageBufs[P], 8, (uint)(28 - Used));
                 WriteU32(BmtPageBufs[P], 0, ((uint)P << 5) | 0u);
                 PutPage(Image, L.BmtFirstPage + P, BmtPageBufs[P]);
@@ -780,7 +1020,8 @@ namespace NyaFsAncientFs
                 WriteU32(Bfs, 20, 1);
                 WriteU16(Bfs, 16 + 1 * 8, 0x8001);
                 WriteU16(Bfs, 16 + 1 * 8 + 2, 1);
-                WriteU32(Bfs, 16 + 1 * 8 + 4, ((0u) << 5) | 1u); // BMT page 0 cell 1
+                uint PrimRaw = ((uint)(FilesetPrimaryCell / 28) << 5) | (uint)(FilesetPrimaryCell % 28);
+                WriteU32(Bfs, 16 + 1 * 8 + 4, PrimRaw);
                 for (int I = 2; I < 1022; I++)
                 {
                     WriteU16(Bfs, 16 + I * 8, 0);
@@ -846,21 +1087,35 @@ namespace NyaFsAncientFs
                 PutPage(Image, L.TagDirFirstPage + P, TagPages[P]);
             }
 
+            // Frag data pages (1 KiB slot storage).
+            if (L.FragDataPages > 0)
+                Buffer.BlockCopy(L.FragBuffer, 0, Image, L.FragStartPage * PageSize,
+                    L.FragBuffer.Length);
+
             // Node data pages.
             foreach (Node N in L.Nodes)
             {
-                if (N.DataPages <= 0)
-                    continue;
-                int BaseOff = (int)(N.DataStartPage * PageSize);
                 if (N.IsDirectory)
                 {
+                    int BaseOff = (int)(N.DataStartPage * PageSize);
                     for (int P = 0; P < N.Pages.Count; P++)
                         Buffer.BlockCopy(N.Pages[P], 0, Image,
                             BaseOff + P * PageSize, PageSize);
                 }
-                else
+                else if (N.AllocatedDataPages > 0)
                 {
-                    Buffer.BlockCopy(N.Content, 0, Image, BaseOff, N.Content.Length);
+                    int Physical = (int)N.DataStartPage;
+                    for (int P = 0; P < N.FullExtentPages; P++)
+                    {
+                        if (N.Kinds[P] != FileRangeKind.Data)
+                            continue;
+                        long Src = (long)P * PageSize;
+                        int Len = (int)Math.Min(PageSize, Math.Max(0, N.Content.Length - Src));
+                        if (Len > 0)
+                            Buffer.BlockCopy(N.Content, (int)Src, Image,
+                                Physical * PageSize, Len);
+                        Physical++;
+                    }
                 }
             }
 

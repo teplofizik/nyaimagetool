@@ -128,8 +128,19 @@ namespace NyaFsAncientFs
             public int RecordOffset;
         }
 
+        private sealed class VolumeInfo
+        {
+            public byte[] Data;
+            public long Pages;
+            public uint VdIndex;
+            public readonly List<Extent> BmtMap = new List<Extent>();
+        }
+
         private readonly byte[] Data;
         private readonly long VolumePages;
+        private readonly VolumeInfo PrimaryVolume;
+        private readonly List<VolumeInfo> Volumes = new List<VolumeInfo>();
+        private readonly Dictionary<uint, VolumeInfo> VolumeByVd = new Dictionary<uint, VolumeInfo>();
         private readonly List<Extent> BmtMap = new List<Extent>();
         private readonly List<Extent> RbmtMap = new List<Extent>();
         private readonly List<Extent> BfsdirExtents = new List<Extent>();
@@ -159,6 +170,17 @@ namespace NyaFsAncientFs
             }
         }
         public long VolumeBytes => Data.Length;
+        public int VolumeCount => Volumes.Count;
+        public long TotalVolumeBytes
+        {
+            get
+            {
+                long Total = 0;
+                foreach (var V in Volumes)
+                    Total += V.Data.Length;
+                return Total;
+            }
+        }
         public long FileSystemPageSize => PageSize;
         public long DomainIdSec { get; private set; }
         public int DomainIdUsec { get; private set; }
@@ -170,18 +192,30 @@ namespace NyaFsAncientFs
         private BfTag RootTag => new BfTag { Num = RootTagNum, Seq = 0 };
 
         public AdvfsReader(byte[] Data, string SourceName = null, string FilesetName = null)
+            : this(new[] { Data }, SourceName, FilesetName)
         {
-            this.Data = Data ?? throw new ArgumentNullException(nameof(Data));
-            if (Data.Length < MagicAbsoluteOffset + 4)
+        }
+
+        public AdvfsReader(IReadOnlyList<byte[]> InputVolumes, string SourceName = null,
+            string FilesetName = null)
+        {
+            if ((InputVolumes == null) || (InputVolumes.Count == 0))
+                throw new ArgumentException("At least one AdvFS volume is required", nameof(InputVolumes));
+            byte[] PrimaryData = InputVolumes[0] ?? throw new ArgumentNullException(nameof(InputVolumes));
+            if (PrimaryData.Length < MagicAbsoluteOffset + 4)
                 throw new InvalidOperationException("Not an AdvFS volume (image too small)");
-            if (ReadU32(Data, (int)MagicAbsoluteOffset) != Magic)
+            if (ReadU32(PrimaryData, (int)MagicAbsoluteOffset) != Magic)
                 throw new InvalidOperationException("Not an AdvFS volume (bad magic)");
 
-            VolumePages = Data.Length / PageSize;
-            if (VolumePages <= FirstBmtPage)
+            long Pages = PrimaryData.Length / PageSize;
+            if (Pages <= FirstBmtPage)
                 throw new InvalidOperationException("AdvFS volume is too small");
 
-            if (!ReadPage(FirstBmtPage, out byte[] Page0))
+            PrimaryVolume = new VolumeInfo { Data = PrimaryData, Pages = Pages };
+            Data = PrimaryData;
+            VolumePages = Pages;
+
+            if (!ReadPageFromVolume(PrimaryVolume, FirstBmtPage, out byte[] Page0))
                 throw new InvalidOperationException("AdvFS BMT page 0 is missing");
 
             OdsVersion = (int)((ReadU32(Page0, 12) >> 27) & 0x1F);
@@ -189,6 +223,15 @@ namespace NyaFsAncientFs
                 throw new InvalidOperationException("Unsupported AdvFS ODS version " + OdsVersion);
 
             ReadDomain(Page0);
+
+            PrimaryVolume.VdIndex = PrimaryVdIndex;
+            PrimaryVolume.BmtMap.AddRange(BmtMap);
+            Volumes.Add(PrimaryVolume);
+            VolumeByVd[PrimaryVolume.VdIndex] = PrimaryVolume;
+
+            for (int I = 1; I < InputVolumes.Count; I++)
+                AttachSecondaryVolume(InputVolumes[I]);
+
             EnumerateFilesets();
             SelectFileset(FilesetName);
             if (!ResolveFilesetTagExtents(SelectedFileset.DirTag, out FsTagExtents))
@@ -204,6 +247,66 @@ namespace NyaFsAncientFs
                     Nlink = 2
                 };
             }
+        }
+
+        private void AttachSecondaryVolume(byte[] VolumeData)
+        {
+            if (Volumes.Count >= 8)
+                throw new InvalidOperationException("AdvFS supports at most 8 volumes");
+            if (VolumeData == null)
+                throw new ArgumentNullException(nameof(VolumeData));
+            if (VolumeData.Length < MagicAbsoluteOffset + 4)
+                throw new InvalidOperationException("Not an AdvFS volume (image too small)");
+            if (ReadU32(VolumeData, (int)MagicAbsoluteOffset) != Magic)
+                throw new InvalidOperationException("Not an AdvFS volume (bad magic)");
+            long Pages = VolumeData.Length / PageSize;
+            if (Pages <= FirstBmtPage)
+                throw new InvalidOperationException("AdvFS volume is too small");
+            var Vol = new VolumeInfo { Data = VolumeData, Pages = Pages };
+            if (!ReadPageFromVolume(Vol, FirstBmtPage, out byte[] Page0))
+                throw new InvalidOperationException("AdvFS volume metadata page 0 is missing");
+            int Ver = (int)((ReadU32(Page0, 12) >> 27) & 0x1F);
+            if (Ver != OdsVersion)
+                throw new InvalidOperationException("AdvFS volume ODS version does not match the domain");
+            if (!FindRecordInPage(Page0, BsrDmnAttr, out byte[] Dmn, out _, out int DmnLen, out _) ||
+                (DmnLen < 20))
+                throw new InvalidOperationException("AdvFS secondary volume has no domain attributes");
+            if ((ReadI32(Dmn, 0) != (int)DomainIdSec) ||
+                (ReadI32(Dmn, 4) != DomainIdUsec))
+                throw new InvalidOperationException("AdvFS secondary volume belongs to a different domain");
+
+            uint VdIndex = 0;
+            if (FindRecordInPage(Page0, BsrVdAttr, out byte[] VdRec, out _, out int VdLen, out _) &&
+                (VdLen >= 36))
+                VdIndex = ReadU16(VdRec, 12);
+            if (VdIndex == 0)
+                VdIndex = (uint)Volumes.Count + 1;
+            if (VolumeByVd.ContainsKey(VdIndex))
+                throw new InvalidOperationException("Duplicate AdvFS volume index " + VdIndex);
+            Vol.VdIndex = VdIndex;
+
+            if (OdsVersion >= 4)
+            {
+                var RbmtTmp = new List<Extent>();
+                if (!BuildMetaExtentMap(Vol, Page0, 0, null, RbmtTmp))
+                    throw new InvalidOperationException("Cannot build secondary AdvFS RBMT extent map");
+                if (!BuildMetaExtentMap(Vol, Page0, 4, RbmtTmp, Vol.BmtMap))
+                    throw new InvalidOperationException("Cannot build secondary AdvFS BMT extent map");
+            }
+            else
+            {
+                if (!BuildMetaExtentMap(Vol, Page0, 0, null, Vol.BmtMap))
+                    throw new InvalidOperationException("Cannot build secondary AdvFS BMT extent map");
+            }
+            Volumes.Add(Vol);
+            VolumeByVd[VdIndex] = Vol;
+        }
+
+        private VolumeInfo GetVolume(uint VdIndex)
+        {
+            if ((VdIndex == 0) || (VdIndex == PrimaryVdIndex))
+                return PrimaryVolume;
+            return VolumeByVd.TryGetValue(VdIndex, out VolumeInfo Vol) ? Vol : null;
         }
 
         public static bool IsAdvfs(byte[] Data)
@@ -232,16 +335,21 @@ namespace NyaFsAncientFs
         private static BfTag ReadTag(byte[] B, int O) =>
             new BfTag { Num = ReadU32(B, O), Seq = ReadU32(B, O + 4) };
 
-        private bool ReadPage(uint Page, out byte[] Buf)
+        private static bool ReadPageFromVolume(VolumeInfo Vol, uint Page, out byte[] Buf)
         {
             Buf = null;
+            if (Vol == null)
+                return false;
             long Off = (long)Page * PageSize;
-            if ((Off < 0) || (Off + PageSize > Data.Length))
+            if ((Off < 0) || (Off + PageSize > Vol.Data.Length))
                 return false;
             Buf = new byte[PageSize];
-            Buffer.BlockCopy(Data, (int)Off, Buf, 0, PageSize);
+            Buffer.BlockCopy(Vol.Data, (int)Off, Buf, 0, PageSize);
             return true;
         }
+
+        private bool ReadPage(uint Page, out byte[] Buf) =>
+            ReadPageFromVolume(PrimaryVolume, Page, out Buf);
 
         private McellInfo GetMcell(byte[] Page, int Cell)
         {
@@ -363,17 +471,19 @@ namespace NyaFsAncientFs
         private bool ReadBmtPage(uint VdIndex, uint BmtPageNum, out byte[] Page)
         {
             Page = null;
-            if ((VdIndex != 0) && (VdIndex != PrimaryVdIndex))
+            uint Vd = (VdIndex == 0) ? PrimaryVdIndex : VdIndex;
+            VolumeInfo Vol = GetVolume(Vd);
+            if (Vol == null)
             {
                 IsComplete = false;
                 return false;
             }
-            if (!ResolveMapPage(BmtMap, BmtPageNum, out uint VolPage))
+            if (!ResolveMapPage(Vol.BmtMap, BmtPageNum, out uint VolPage))
             {
                 IsComplete = false;
                 return false;
             }
-            if (!ReadPage(VolPage, out Page))
+            if (!ReadPageFromVolume(Vol, VolPage, out Page))
             {
                 IsComplete = false;
                 return false;
@@ -413,7 +523,7 @@ namespace NyaFsAncientFs
             }
         }
 
-        private bool BuildMetaExtentMap(byte[] Page0, int CellIdx,
+        private bool BuildMetaExtentMap(VolumeInfo Vol, byte[] Page0, int CellIdx,
             List<Extent> ResolveMap, List<Extent> MapOut)
         {
             MapOut.Clear();
@@ -445,7 +555,7 @@ namespace NyaFsAncientFs
                     IsComplete = false;
                     break;
                 }
-                if (!ReadPage(VolPage, out byte[] ChainPage))
+                if (!ReadPageFromVolume(Vol, VolPage, out byte[] ChainPage))
                 {
                     IsComplete = false;
                     break;
@@ -524,24 +634,24 @@ namespace NyaFsAncientFs
 
             if (OdsVersion >= 4)
             {
-                if (!BuildMetaExtentMap(Page0, 0, null, RbmtMap))
+                if (!BuildMetaExtentMap(PrimaryVolume, Page0, 0, null, RbmtMap))
                     throw new InvalidOperationException("Cannot build AdvFS RBMT extent map");
-                if (!BuildMetaExtentMap(Page0, 4, RbmtMap, BmtMap))
+                if (!BuildMetaExtentMap(PrimaryVolume, Page0, 4, RbmtMap, BmtMap))
                     throw new InvalidOperationException("Cannot build AdvFS BMT extent map");
             }
             else
             {
-                if (!BuildMetaExtentMap(Page0, 0, null, BmtMap))
+                if (!BuildMetaExtentMap(PrimaryVolume, Page0, 0, null, BmtMap))
                     throw new InvalidOperationException("Cannot build AdvFS BMT extent map");
             }
 
-            if (!ReadExtentsFromPrimaryPage(Page0, 2, OdsVersion >= 4 ? RbmtMap : BmtMap,
-                    false, 0, BfsdirExtents))
+            if (!ReadExtentsFromPrimaryPage(PrimaryVolume, Page0, 2,
+                    OdsVersion >= 4 ? RbmtMap : BmtMap, false, 0, BfsdirExtents))
                 throw new InvalidOperationException("Cannot read AdvFS BFSDIR extent map");
         }
 
-        private bool ReadExtentsFromPrimaryPage(byte[] PrimaryPage, int CellIdx,
-            List<Extent> ChainResolveMap, bool DomainMode, uint PrimaryVd,
+        private bool ReadExtentsFromPrimaryPage(VolumeInfo PrimaryVol, byte[] PrimaryPage,
+            int CellIdx, List<Extent> ChainResolveMap, bool DomainMode, uint PrimaryVd,
             List<Extent> OutExtents)
         {
             OutExtents.Clear();
@@ -557,33 +667,46 @@ namespace NyaFsAncientFs
             }
 
             int MapType = ReadI32(Xr, 0);
-            bool IsStripe = (MapType == 2);
+            bool IsStripe = (MapType == 2) && DomainMode;
+            uint SegmentSize = ReadU32(Xr, 24);
             uint ChainMcid = ReadU32(Xr, 8);
-            uint ChainVd = PrimaryVd;
+            uint PrimVd = DomainMode ? ((PrimaryVd == 0) ? PrimaryVdIndex : PrimaryVd) : 0u;
+            uint ChainVd = PrimVd;
             if (DomainMode && (ReadU32(Xr, 4) != 0))
                 ChainVd = ReadU32(Xr, 4);
-            uint PrimVd = DomainMode ? PrimaryVd : 0;
 
             var Raw = new List<Extent>();
             int xcnt = ReadU16(Xr, 58);
             AddExtentsFromArray(Xr, 60, xcnt, 2, PrimVd, Raw, out _);
 
+            var ColStarts = new List<int>();
             bool FoundShadow = false;
             int Hops = 0;
-            int Columns = 0;
             while ((ChainMcid != 0) && (Hops < MaxExtentChainHops))
             {
                 uint ChainPg = ChainMcid >> 5;
                 int ChainCell = (int)(ChainMcid & 31);
-                if (!ResolveMapPage(ChainResolveMap, ChainPg, out uint VolPage))
+                byte[] ChainPage;
+                if (DomainMode)
                 {
-                    IsComplete = false;
-                    return false;
+                    if (!ReadBmtPage(ChainVd, ChainPg, out ChainPage))
+                    {
+                        IsComplete = false;
+                        return false;
+                    }
                 }
-                if (!ReadPage(VolPage, out byte[] ChainPage))
+                else
                 {
-                    IsComplete = false;
-                    return false;
+                    if (!ResolveMapPage(ChainResolveMap, ChainPg, out uint VolPage))
+                    {
+                        IsComplete = false;
+                        return false;
+                    }
+                    if (!ReadPageFromVolume(PrimaryVol, VolPage, out ChainPage))
+                    {
+                        IsComplete = false;
+                        return false;
+                    }
                 }
                 var ChainMc = GetMcell(ChainPage, ChainCell);
                 if (ChainMc == null)
@@ -599,8 +722,6 @@ namespace NyaFsAncientFs
                         IsComplete = false;
                         return false;
                     }
-                    if (IsStripe)
-                        Columns++;
                     int xc = ReadU16(Xtra, 2);
                     AddExtentsFromArray(Xtra, 4, xc, 32, ExtVd, Raw, out _);
                 }
@@ -617,7 +738,14 @@ namespace NyaFsAncientFs
                         FoundShadow = true;
                     }
                     if (IsStripe)
-                        Columns++;
+                    {
+                        if (ColStarts.Count >= 16)
+                        {
+                            IsComplete = false;
+                            return false;
+                        }
+                        ColStarts.Add(Raw.Count);
+                    }
                     int xc = ReadU16(Shadow, 6);
                     AddExtentsFromArray(Shadow, 8, xc, 31, ExtVd, Raw, out _);
                 }
@@ -631,14 +759,110 @@ namespace NyaFsAncientFs
                 Hops++;
             }
 
-            if (IsStripe && (Columns > 1))
+            if (IsStripe && (ColStarts.Count >= 2))
             {
-                // Multi-column stripe interleaving requires all column volumes;
-                // single-volume images do not need it.
-                IsComplete = false;
+                if (SegmentSize == 0)
+                {
+                    IsComplete = false;
+                    return false;
+                }
+                ColStarts.Add(Raw.Count);
+                return StripeInterleave(Raw, ColStarts, SegmentSize, OutExtents);
             }
 
             OutExtents.AddRange(Raw);
+            return true;
+        }
+
+        private bool StripeInterleave(List<Extent> Raw, List<int> ColStarts,
+            uint SegmentSize, List<Extent> OutExtents)
+        {
+            int Cols = ColStarts.Count - 1;
+            if ((Cols < 1) || (Cols > 16) || (SegmentSize == 0))
+                return false;
+            ulong Total64 = 0;
+            for (int C = 0; C < Cols; C++)
+            {
+                int Start = ColStarts[C];
+                int End = ColStarts[C + 1];
+                uint Max = 0;
+                for (int I = Start; I < End; I++)
+                {
+                    uint Cand = (Raw[I].VdBlk == XtntTerm || Raw[I].VdBlk == PermHole)
+                        ? Raw[I].BsPage : (Raw[I].BsPage + 1);
+                    if (Cand > Max) Max = Cand;
+                }
+                Total64 += Max;
+            }
+            if (Total64 > uint.MaxValue)
+            {
+                IsComplete = false;
+                return false;
+            }
+            uint Total = (uint)Total64;
+            uint FPage = 0;
+            while (FPage < Total)
+            {
+                uint Seg = FPage / SegmentSize;
+                uint InSeg = FPage % SegmentSize;
+                int Col = (int)(Seg % (uint)Cols);
+                uint Xm = (Seg / (uint)Cols) * SegmentSize + InSeg;
+                int CStart = ColStarts[Col];
+                int CCount = ColStarts[Col + 1] - CStart;
+
+                uint Blk = XtntTerm;
+                uint Vd = 0;
+                uint Run = uint.MaxValue;
+                for (int I = 0; I < CCount; I++)
+                {
+                    Extent E = Raw[CStart + I];
+                    if (Xm < E.BsPage)
+                        continue;
+                    uint End = (I + 1 < CCount) ? Raw[CStart + I + 1].BsPage : uint.MaxValue;
+                    if (Xm >= End)
+                        continue;
+                    Vd = E.VdIndex;
+                    Run = End - Xm;
+                    if ((E.VdBlk == XtntTerm) || (E.VdBlk == PermHole))
+                    {
+                        Blk = E.VdBlk;
+                    }
+                    else
+                    {
+                        ulong B = (ulong)E.VdBlk + (ulong)(Xm - E.BsPage) * BlocksPerPage;
+                        Blk = (B > uint.MaxValue) ? XtntTerm : (uint)B;
+                    }
+                    break;
+                }
+
+                uint N = SegmentSize - InSeg;
+                if (Run < N) N = Run;
+                if ((Total - FPage) < N) N = Total - FPage;
+                if (N == 0) N = 1;
+
+                bool Merged = false;
+                if (OutExtents.Count > 0)
+                {
+                    Extent Prev = OutExtents[OutExtents.Count - 1];
+                    bool PrevHole = (Prev.VdBlk == XtntTerm) || (Prev.VdBlk == PermHole);
+                    bool CurHole = (Blk == XtntTerm) || (Blk == PermHole);
+                    if (PrevHole && CurHole && (Prev.VdBlk == Blk))
+                    {
+                        Merged = true;
+                    }
+                    else if (!PrevHole && !CurHole && (Prev.VdIndex == Vd) &&
+                        (((ulong)Prev.VdBlk + (ulong)(FPage - Prev.BsPage) * BlocksPerPage) == Blk))
+                    {
+                        Merged = true;
+                    }
+                }
+                if (!Merged)
+                {
+                    OutExtents.Add(new Extent { BsPage = FPage, VdBlk = Blk, VdIndex = Vd });
+                }
+                FPage += N;
+            }
+            OutExtents.Add(new Extent { BsPage = Total, VdBlk = XtntTerm, VdIndex = 0 });
             return true;
         }
 
@@ -659,8 +883,15 @@ namespace NyaFsAncientFs
                     return false;
                 }
                 if (TryFindRecord(Page, Mc, BsrXtnTs, out _, out _))
-                    return ReadExtentsFromPrimaryPage(Page, Cell, BmtMap, true,
-                        (Vd == 0) ? PrimaryVdIndex : Vd, OutExtents);
+                {
+                    VolumeInfo Vol = GetVolume(Vd);
+                    if (Vol == null)
+                    {
+                        IsComplete = false;
+                        return false;
+                    }
+                    return ReadExtentsFromPrimaryPage(Vol, Page, Cell, null, true, Vd, OutExtents);
+                }
                 uint Next = Mc.NextMcid;
                 if ((Next == 0) || (Hop == MaxChainHops))
                     return false;
@@ -738,22 +969,26 @@ namespace NyaFsAncientFs
             VdIndex = PrimaryVdIndex;
             BmtPageNum = 0;
             CellIdx = 0;
-            uint MaxPages = BmtScanPages(BmtMap);
-            for (uint Pg = 0; Pg < MaxPages; Pg++)
+            foreach (VolumeInfo Vol in Volumes)
             {
-                if (!ReadBmtPage(PrimaryVdIndex, Pg, out byte[] Page))
-                    continue;
-                for (int C = 0; C < CellsPerPage; C++)
+                uint MaxPages = BmtScanPages(Vol.BmtMap);
+                for (uint Pg = 0; Pg < MaxPages; Pg++)
                 {
-                    var Mc = GetMcell(Page, C);
-                    if ((Mc == null) || (Mc.Tag.Num == 0))
+                    if (!ReadBmtPage(Vol.VdIndex, Pg, out byte[] Page))
                         continue;
-                    if ((Mc.Tag.Num == TargetTagNum) &&
-                        (Mc.SetTag.Num == FsTag.Num))
+                    for (int C = 0; C < CellsPerPage; C++)
                     {
-                        BmtPageNum = Pg;
-                        CellIdx = C;
-                        return true;
+                        var Mc = GetMcell(Page, C);
+                        if ((Mc == null) || (Mc.Tag.Num == 0))
+                            continue;
+                        if ((Mc.Tag.Num == TargetTagNum) &&
+                            (Mc.SetTag.Num == FsTag.Num))
+                        {
+                            VdIndex = Vol.VdIndex;
+                            BmtPageNum = Pg;
+                            CellIdx = C;
+                            return true;
+                        }
                     }
                 }
             }
@@ -1012,19 +1247,20 @@ namespace NyaFsAncientFs
             if (Blk == XtntTerm)
                 return true; // sparse hole: zero page, no perm hole
             uint Vd = Extents[Found].VdIndex;
-            if ((Vd != 0) && (Vd != PrimaryVdIndex))
+            VolumeInfo Vol = GetVolume(Vd);
+            if (Vol == null)
             {
                 IsComplete = false;
                 return false;
             }
             long DiskBlock = (long)Blk + (long)(PageNum - Extents[Found].BsPage) * BlocksPerPage;
-            if (DiskBlock < 0 || DiskBlock > uint.MaxValue)
+            if ((DiskBlock < 0) || (DiskBlock > uint.MaxValue))
             {
                 IsComplete = false;
                 return false;
             }
             uint VolPage = (uint)(DiskBlock / BlocksPerPage);
-            if (!ReadPage(VolPage, out byte[] Page))
+            if (!ReadPageFromVolume(Vol, VolPage, out byte[] Page))
             {
                 IsComplete = false;
                 return false;
@@ -1080,7 +1316,8 @@ namespace NyaFsAncientFs
             if (Blk == XtntTerm)
                 return true;
             uint Vd = Extents[Found].VdIndex;
-            if ((Vd != 0) && (Vd != PrimaryVdIndex))
+            VolumeInfo Vol = GetVolume(Vd);
+            if (Vol == null)
             {
                 IsComplete = false;
                 return false;
@@ -1092,7 +1329,7 @@ namespace NyaFsAncientFs
                 return false;
             }
             uint VolPage = (uint)(DiskBlock / BlocksPerPage);
-            if (!ReadPage(VolPage, out byte[] Page))
+            if (!ReadPageFromVolume(Vol, VolPage, out byte[] Page))
             {
                 IsComplete = false;
                 return false;
@@ -1603,6 +1840,31 @@ namespace NyaFsAncientFs
             return new DeviceInfo(0, 0);
         }
 
+        private List<FileRange> GetSparseRanges(BfTag FileTag, ulong Size)
+        {
+            var Result = new List<FileRange>();
+            if (Size == 0)
+                return Result;
+            if (!ResolveTagMcell(FsTagExtents, SelectedFileset.DirTag, FileTag,
+                out uint Vd, out uint Pg, out int Cell))
+                return Result;
+            if (!FindXtnTsMcell(Vd, Pg, Cell, out uint XVd, out uint XPg, out int XCell))
+                return Result;
+            var Ext = new List<Extent>();
+            if (!ReadExtentsViaChainDom(XVd, XPg, XCell, Ext))
+                return Result;
+            for (int I = 0; (I + 1) < Ext.Count; I++)
+            {
+                if ((Ext[I].VdBlk != XtntTerm) && (Ext[I].VdBlk != PermHole))
+                    continue;
+                long Start = (long)Ext[I].BsPage * PageSize;
+                long End = Math.Min((long)Ext[I + 1].BsPage * PageSize, (long)Size);
+                if (End > Start)
+                    FileRangeUtil.AddRange(Result, Start, End, FileRangeKind.Hole, (long)Size);
+            }
+            return Result;
+        }
+
         public FilesystemEntry[] ReadDir(string Path)
         {
             if (!ResolvePath(Path, out BfTag Tag))
@@ -1672,6 +1934,12 @@ namespace NyaFsAncientFs
                     InodeId = E.Tag.Num,
                     LinkCount = (Nlink == 0) ? 1u : Nlink
                 };
+                if (Type == FilesystemItemType.File)
+                {
+                    var Ranges = GetSparseRanges(E.Tag, Size);
+                    if (Ranges.Count > 0)
+                        Entry.FileRanges.AddRange(Ranges);
+                }
                 Result.Add(Entry);
             }
             return Result.ToArray();
@@ -1682,6 +1950,22 @@ namespace NyaFsAncientFs
             if (!ReadDirectoryEntries(Tag, out List<DirEntryInfo> Entries))
                 return false;
             return Entries.Count > 0;
+        }
+
+        public bool TryGetFragInfo(string Path, out uint Slot, out uint Type, out uint PageOffset)
+        {
+            Slot = 0;
+            Type = 0;
+            PageOffset = 0;
+            if (!ResolvePath(Path, out BfTag Tag))
+                return false;
+            if (!FindRecordInTagChain(FsTagExtents, SelectedFileset.DirTag, Tag,
+                BmtrFsStat, out byte[] Rec, out int RecLen) || (RecLen < 84))
+                return false;
+            Slot = ReadU32(Rec, 68);
+            Type = ReadU32(Rec, 72);
+            PageOffset = ReadU32(Rec, 80);
+            return true;
         }
 
         public bool TryGetRootFsItem(out uint User, out uint Group, out uint Mode)

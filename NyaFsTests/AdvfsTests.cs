@@ -376,6 +376,180 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Advfs_MultiVolume_StripedV3AndV4()
+        {
+            foreach (int Ver in new[] { 3, 4 })
+            {
+                byte[] V1 = ReadFixture("advfs-v" + Ver + "-stripe-vol1.vdisk.gz");
+                byte[] V2 = ReadFixture("advfs-v" + Ver + "-stripe-vol2.vdisk.gz");
+                Assert.True(AdvfsReader.IsAdvfs(V1));
+                Assert.True(AdvfsReader.IsAdvfs(V2));
+                var Reader = new AdvfsReader(new[] { V1, V2 });
+                Assert.True(Reader.IsComplete);
+                Assert.Equal(Ver, Reader.OdsVersion);
+                Assert.Equal(2, Reader.VolumeCount);
+                Assert.Equal(2u, Reader.DeclaredVolumeCount);
+                Assert.Equal(2L * 64L * 1024L * 1024L, Reader.TotalVolumeBytes);
+                Assert.Equal("striped_fs", Reader.FilesetName);
+                var Root = Reader.ReadDir("/");
+                Assert.Equal(new[] { ".tags", "quota.group", "quota.user", "stripe_small.bin", "stripe_test.bin" },
+                    Root.Select(E => E.ShortName).OrderBy(N => N, StringComparer.Ordinal).ToArray());
+                var Big = Reader.Read("/stripe_test.bin");
+                var Small = Reader.Read("/stripe_small.bin");
+                Assert.NotNull(Big);
+                Assert.NotNull(Small);
+                Assert.Equal(32768, Big.Length);
+                Assert.Equal(2048, Small.Length);
+                Assert.Equal(Ver == 3 ? 617454444u : 2909353797u, PosixCksum(Big));
+                Assert.Equal(Ver == 3 ? 4101904063u : 731383727u, PosixCksum(Small));
+                Assert.True(Reader.IsComplete);
+            }
+
+            // Mixing volumes from different domains/versions must be rejected.
+            byte[] V3a = ReadFixture("advfs-v3-stripe-vol1.vdisk.gz");
+            byte[] V4b = ReadFixture("advfs-v4-stripe-vol2.vdisk.gz");
+            Assert.Throws<InvalidOperationException>(() => new AdvfsReader(new[] { V3a, V4b }));
+            Assert.Throws<ArgumentException>(() => new AdvfsReader(Array.Empty<byte[]>()));
+        }
+
+        [Fact]
+        public void Advfs_Writer_SparseAndFragTails()
+        {
+            const int Page = AdvfsWriter.PageSize;
+            var SparseMulti = new byte[8 * Page];
+            for (int P = 0; P < 8; P += 2)
+                for (int I = 0; I < Page; I++)
+                    SparseMulti[P * Page + I] = (byte)((P * 37 + I * 7 + 3) & 0xFF);
+            var GenZeros = new byte[3 * Page];
+            for (int I = 0; I < Page; I++)
+            {
+                GenZeros[I] = (byte)(I + 1);
+                GenZeros[2 * Page + I] = (byte)(255 - I);
+            }
+            var AllHole = new byte[3 * Page];
+            var FragSmall = new byte[5000];
+            for (int I = 0; I < FragSmall.Length; I++)
+                FragSmall[I] = (byte)((I * 11 + 5) & 0xFF);
+            var FragPartial = new byte[12000];
+            for (int I = 0; I < FragPartial.Length; I++)
+                FragPartial[I] = (byte)((I * 13 + 7) & 0xFF);
+            var TailLarge = new byte[Page + 7500];
+            for (int I = 0; I < TailLarge.Length; I++)
+                TailLarge[I] = (byte)((I * 5 + 1) & 0xFF);
+
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            var SMulti = new FFile("sparse_multi.bin", 0, 0, 0x1A4, SparseMulti);
+            for (int P = 1; P < 8; P += 2)
+                SMulti.FileRanges.Add(new FileRange(P * Page, Page, FileRangeKind.Hole));
+            Fs.Fs.Root.Items.Add(SMulti);
+            var AHole = new FFile("allhole.bin", 0, 0, 0x1A4, AllHole);
+            AHole.FileRanges.Add(new FileRange(0, 3 * Page, FileRangeKind.Hole));
+            Fs.Fs.Root.Items.Add(AHole);
+            Fs.Fs.Root.Items.Add(new FFile("genzeros.bin", 0, 0, 0x1A4, GenZeros));
+            Fs.Fs.Root.Items.Add(new FFile("fragsmall.txt", 0, 0, 0x1A4, FragSmall));
+            Fs.Fs.Root.Items.Add(new FFile("fragpartial.bin", 0, 0, 0x180, FragPartial));
+            Fs.Fs.Root.Items.Add(new FFile("taillarge.bin", 0, 0, 0x1A4, TailLarge));
+            Fs.Fs.Root.Items.Add(new FFile("empty.bin", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.SymLink("sym", 0, 0, 0x1FF, "../tiny"));
+
+            var Writer = new AdvfsWriter
+            {
+                FilesetName = "sparsefs",
+                VolumeSize = 4 * 1024 * 1024,
+                FragTails = true,
+                SparseFiles = SparsePolicy.Generate
+            };
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            byte[] Image = Writer.RawStream;
+            var Reader = new AdvfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("sparsefs", Reader.FilesetName);
+
+            Assert.Equal(SparseMulti, Reader.Read("/sparse_multi.bin"));
+            Assert.Equal(AllHole, Reader.Read("/allhole.bin"));
+            Assert.Equal(GenZeros, Reader.Read("/genzeros.bin"));
+            Assert.Equal(FragSmall, Reader.Read("/fragsmall.txt"));
+            Assert.Equal(FragPartial, Reader.Read("/fragpartial.bin"));
+            Assert.Equal(TailLarge, Reader.Read("/taillarge.bin"));
+            Assert.Empty(Reader.Read("/empty.bin"));
+            Assert.Equal("../tiny", Reader.ReadLink("/sym"));
+
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(new[] {
+                new FileRange(Page, Page, FileRangeKind.Hole),
+                new FileRange(3 * Page, Page, FileRangeKind.Hole),
+                new FileRange(5 * Page, Page, FileRangeKind.Hole),
+                new FileRange(7 * Page, Page, FileRangeKind.Hole)
+            }, Root.Single(E => E.ShortName == "sparse_multi.bin").FileRanges.ToArray());
+            Assert.Equal(new[] { new FileRange(0, 3 * Page, FileRangeKind.Hole) },
+                Root.Single(E => E.ShortName == "allhole.bin").FileRanges.ToArray());
+            Assert.Equal(new[] { new FileRange(Page, Page, FileRangeKind.Hole) },
+                Root.Single(E => E.ShortName == "genzeros.bin").FileRanges.ToArray());
+
+            // Frag tails: small (5000B -> 5 KiB), partial (3808B tail -> 4 KiB, page 1),
+            // large tail 7500B (>7 KiB) stays dense in extents, empty has none.
+            Assert.True(Reader.TryGetFragInfo("/fragsmall.txt", out uint Slot1, out uint Type1, out uint PageOff1));
+            Assert.Equal(5u, Type1);
+            Assert.Equal(0u, PageOff1);
+            Assert.True(Reader.TryGetFragInfo("/fragpartial.bin", out uint Slot2, out uint Type2, out uint PageOff2));
+            Assert.Equal(4u, Type2);
+            Assert.Equal(1u, PageOff2);
+            Assert.True(Reader.TryGetFragInfo("/taillarge.bin", out _, out uint Type3, out _));
+            Assert.Equal(0u, Type3);
+            Assert.True(Reader.TryGetFragInfo("/empty.bin", out _, out uint Type4, out _));
+            Assert.Equal(0u, Type4);
+            Assert.True(Reader.TryGetFragInfo("/sym", out _, out uint TypeSym, out uint PageSym));
+            Assert.Equal(1u, TypeSym); // "../tiny" is 7 bytes -> 1 KiB frag
+            Assert.Equal(0u, PageSym);
+            Assert.True(Reader.IsComplete);
+
+            // Dense mode ignores ranges and frag tails.
+            var DenseWriter = new AdvfsWriter
+            {
+                FilesetName = "densefs",
+                VolumeSize = 4 * 1024 * 1024,
+                FragTails = false,
+                SparseFiles = SparsePolicy.Dense
+            };
+            Assert.True(DenseWriter.CheckFilesystem(Fs));
+            DenseWriter.WriteFs(Fs);
+            var DenseReader = new AdvfsReader(DenseWriter.RawStream);
+            Assert.Equal(SparseMulti, DenseReader.Read("/sparse_multi.bin"));
+            Assert.Equal(GenZeros, DenseReader.Read("/genzeros.bin"));
+            Assert.Equal(FragSmall, DenseReader.Read("/fragsmall.txt"));
+            Assert.Equal(FragPartial, DenseReader.Read("/fragpartial.bin"));
+            var DenseRoot = DenseReader.ReadDir("/");
+            Assert.Empty(DenseRoot.Single(E => E.ShortName == "sparse_multi.bin").FileRanges);
+            Assert.Empty(DenseRoot.Single(E => E.ShortName == "genzeros.bin").FileRanges);
+            Assert.True(DenseReader.TryGetFragInfo("/fragsmall.txt", out _, out uint DenseFrag, out _));
+            Assert.Equal(0u, DenseFrag);
+            Assert.True(DenseReader.IsComplete);
+
+            // Plugin options and validation.
+            var Plugin = new AdvfsFilesystemPlugin();
+            Fs.SetFilesystemOption("advfs", "name", "OPTFS");
+            Fs.SetFilesystemOption("advfs", "size", "4m");
+            Fs.SetFilesystemOption("advfs", "version", "4");
+            Fs.SetFilesystemOption("advfs", "sparse-files", "true");
+            Fs.SetFilesystemOption("advfs", "frag-tails", "true");
+            Assert.True(Plugin.CheckFilesystem(Fs));
+            var PWriter = Plugin.GetFilesystemWriter(Fs);
+            PWriter.WriteFs(Fs);
+            var PReader = new AdvfsReader(PWriter.RawStream);
+            Assert.Equal(SparseMulti, PReader.Read("/sparse_multi.bin"));
+            Assert.True(PReader.TryGetFragInfo("/fragpartial.bin", out _, out uint PType, out uint PPage));
+            Assert.Equal(4u, PType);
+            Assert.Equal(1u, PPage);
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.sparse-files", "auto", out _));
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.sparse-files", "false", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.sparse-files", "bad", out _));
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.frag-tails", "false", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.frag-tails", "maybe", out _));
+        }
+
+        [Fact]
         public void Advfs_Writer_OptionsAndRejects()
         {
             var Plugin = new AdvfsFilesystemPlugin();
@@ -417,6 +591,65 @@ namespace NyaFsTests
             LongName.Fs.Root.Mode = 0x1ED;
             LongName.Fs.Root.Items.Add(new FFile(new string('x', 256), 0, 0, 0x1A4, new byte[] { 1 }));
             Assert.False(Plugin.CheckFilesystem(LongName));
+        }
+
+        [Fact]
+        public void Advfs_Writer_V3RoundTrip()
+        {
+            var Big = new byte[10000];
+            for (int I = 0; I < Big.Length; I++)
+                Big[I] = (byte)((I * 17 + 11) & 0xFF);
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Modified = new DateTime(2024, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+            Fs.Fs.Root.Items.Add(new FFile("hello.txt", 10, 20, 0x1A4,
+                Encoding.ASCII.GetBytes("v3 hello")) { Modified = Fs.Fs.Root.Modified });
+            Fs.Fs.Root.Items.Add(new FFile("big.bin", 0, 0, 0x180, Big) { Modified = Fs.Fs.Root.Modified });
+            Fs.Fs.Root.Items.Add(new FFile("empty.bin", 0, 0, 0x1A4, Array.Empty<byte>()));
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.SymLink("sym", 0, 0, 0x1FF, "hello.txt"));
+            var Sub = new FDir("sub", 0, 0, 0x1ED);
+            Sub.Items.Add(new FFile("nested.txt", 0, 0, 0x1A4, Encoding.ASCII.GetBytes("nested v3")));
+            Fs.Fs.Root.Items.Add(Sub);
+
+            var Plugin = new AdvfsFilesystemPlugin();
+            Fs.SetFilesystemOption("advfs", "name", "V3VOL");
+            Fs.SetFilesystemOption("advfs", "size", "4m");
+            Fs.SetFilesystemOption("advfs", "version", "3");
+            Assert.True(Plugin.CheckFilesystem(Fs));
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            byte[] Image = Writer.RawStream;
+            Assert.Equal(4 * 1024 * 1024, Image.Length);
+            Assert.True(AdvfsReader.IsAdvfs(Image));
+
+            var Reader = new AdvfsReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal(3, Reader.OdsVersion);
+            Assert.Equal("V3VOL", Reader.FilesetName);
+            var Root = Reader.ReadDir("/");
+            Assert.Equal(new[] { "big.bin", "empty.bin", "hello.txt", "sub", "sym" },
+                Root.Select(E => E.ShortName).OrderBy(N => N, StringComparer.Ordinal).ToArray());
+            Assert.Equal(10u, Root.Single(E => E.ShortName == "hello.txt").User);
+            Assert.Equal(20u, Root.Single(E => E.ShortName == "hello.txt").Group);
+            Assert.Equal("v3 hello", Encoding.ASCII.GetString(Reader.Read("/hello.txt")));
+            Assert.Equal(Big, Reader.Read("/big.bin"));
+            Assert.Empty(Reader.Read("/empty.bin"));
+            Assert.Equal("hello.txt", Reader.ReadLink("/sym"));
+            Assert.Equal("nested v3", Encoding.ASCII.GetString(Reader.Read("/sub/nested.txt")));
+            Assert.True(Reader.IsComplete);
+
+            // Plugin import of v3 generated image.
+            var Imported = new LinuxFilesystem();
+            Plugin.GetFilesystemReader(Image).ReadToFs(Imported);
+            Assert.True(Imported.ReadComplete);
+            Assert.Equal(Big, ((FFile)Imported.Fs.Root.Items.Single(I => I.ShortFilename == "big.bin")).Content);
+
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.version", "4", out _));
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.version", "3", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.version", "2", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.version", "5", out _));
+            var BadWriter = new AdvfsWriter { OdsVersion = 5, VolumeSize = 4 * 1024 * 1024 };
+            Assert.False(BadWriter.CheckFilesystem(Fs));
         }
 
         private static void BigEndianWrite(byte[] B, int O, uint V)
