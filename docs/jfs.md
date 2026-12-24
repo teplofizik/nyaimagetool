@@ -62,6 +62,58 @@ readable by the Linux driver and jfsutils. Large directories become a three-leve
 dtree (inline root, internal pages, leaf pages); separator keys continue across
 page boundaries, as required by fsck.
 
+## Journal replay
+
+When the aggregate uses the default inline log (`JFS_INLINELOG`, `0x800` in
+`s_flag`) and `s_logpxd` points inside the volume, `JfsReader` opens the
+journal superblock in log page 1 (magic `0x87654321`, version ≤ 1, geometry
+matching the aggregate block size). State `LOGREDONE` (`1`) means the log is
+clean and no replay is performed. Otherwise the journal is dirty and its
+transactions are replayed into a copy of the image; the caller's `byte[]` is
+never modified.
+
+Replay reads the log pages backwards from the end of the log:
+
+- Each log page has an 8-byte header and an 8-byte trailer with the page
+  sequence number and `eor` end-of-record offset; `findEndOfLog()` uses the
+  same binary search as jfsutils and reconciles partially written header/
+  trailer pairs.
+- Records are 36-byte little-endian `lrd` descriptors followed by after-image
+  data. Reading starts at `logEnd` and stops at the newest `LOG_SYNCPT`
+  (`sync == 0`) or at the address named by a `LOG_SYNCPT` with a non-zero
+  `sync` field (older records are already checkpointed).
+- `LOG_COMMIT` adds the transaction id to the committed set. A record is
+  applied only for a committed transaction; its `backchain == 0` record
+  removes the commit entry. Uncommitted tail transactions are ignored.
+- `LOG_REDOPAGE` carries a fileset/inode, a redo type, `l2linesize` and a
+  target `pxd_t` page extent. The payload is a sequence of after-image
+  segments; each segment is followed by a 4-byte `lvd` (`offset`, `length`
+  in line units) and the segments are parsed backwards exactly like jfsutils.
+  Supported redo types are `LOG_INODE` (128-byte dinode lines), `LOG_DTREE`
+  (32-byte slots), `LOG_XTREE` (16-byte XAD slots, clearing `XAD_NEW`/
+  `XAD_EXTENDED`), the `LOG_BTROOT` variants (inode root offsets), `LOG_DATA`
+  (16-byte lines) and generic page line segments. Segments are applied
+  newest-first and only to bytes not already replaced by a newer record.
+- `LOG_NOREDOPAGE` and `LOG_NOREDOINOEXT` register page filters that suppress
+  older after-images for the affected page(s), matching the LIFO filters used
+  by logredo.
+- `LOG_UPDATEMAP` is parsed but ignored: it only updates the aggregate block
+  map, not file metadata or data.
+
+`JfsReader` exposes `JournalPresent`, `JournalDirty`, `JournalReplayed`,
+`JournalReplayedBlocks`, `JournalError` and `IsComplete` (`IReadCompleteness`).
+An invalid journal superblock, page header/record range, or after-image
+segment sets `JournalError`, `IsComplete=false`, `JournalReplayed=false` and
+falls back to the committed image. `JournalReplayedBlocks` counts the
+distinct target pages patched in the replay copy.
+
+Limitations: only the inline log is replayed (external log devices are not
+opened); allocation-map side effects of `LOG_INODE`, `LOG_NOREDOINOEXT` and
+`LOG_UPDATEMAP` (IAG/inode-map and dmap updates) are not re-applied; the
+`NoRedoFile` filter and root-specific NoRedoPage slots are approximated by a
+page-wide filter; record lengths must be a multiple of 4 as written by the
+kernel/JFS utilities. The writer still creates a clean `LOGREDONE` journal.
+
 ## Notes
 
 - Extended attributes are written and read; POSIX ACLs are not read or written.
