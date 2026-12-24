@@ -40,6 +40,7 @@ namespace NyaFsAncientFs
         private readonly byte[] Data;
         private readonly int SectorSize;
         private readonly int SectorCount;
+        private readonly bool PackedBoot;
         private readonly Node Root;
         private readonly Dictionary<string, Node> Nodes = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
 
@@ -65,13 +66,16 @@ namespace NyaFsAncientFs
             SectorSize = Data[4] | (Data[5] << 8);
             if ((SectorSize != 128) && (SectorSize != 256) && (SectorSize != 512))
                 throw new InvalidOperationException("Unsupported ATR sector size");
-            SectorCount = (Data.Length - HeaderSize) / SectorSize;
-            if (SectorCount < 16)
+            if (Data.Length < HeaderSize + 128 * 4)
                 throw new InvalidOperationException("ATR image is too small");
 
-            byte[] Boot = ReadSector(1);
-            if (Boot == null)
-                throw new InvalidOperationException("SpartaDOS boot sector is missing");
+            // Sector 1 is always stored at the start of the data area. For
+            // 256-byte ATR images the standard layout packs the three 128-byte
+            // boot sectors before the 256-byte sectors begin; some tools write
+            // full 256-byte slots for all sectors instead. Pick the layout that
+            // matches the file length once the sector count is known.
+            byte[] Boot = new byte[128];
+            Buffer.BlockCopy(Data, HeaderSize, Boot, 0, 128);
 
             Version = Boot[0x20];
             if ((Version != 0x11) && (Version != 0x20) && (Version != 0x21))
@@ -88,7 +92,18 @@ namespace NyaFsAncientFs
             BitmapCount = Boot[0x0F];
             BitmapFirst = ReadU16(Boot, 0x10);
 
-            if ((TotalSectors == 0) || (TotalSectors > SectorCount) || (FreeSectors > TotalSectors))
+            long Available = Data.Length - HeaderSize;
+            long FullBytes = (long)TotalSectors * SectorSize;
+            long PackedBytes = (TotalSectors >= 3)
+                ? 3L * 128 + (long)(TotalSectors - 3) * SectorSize
+                : long.MaxValue;
+            if (SectorSize == 128)
+                PackedBoot = false;
+            else
+                PackedBoot = Math.Abs(Available - PackedBytes) < Math.Abs(Available - FullBytes);
+            SectorCount = TotalSectors;
+
+            if ((TotalSectors == 0) || (FreeSectors > TotalSectors))
                 throw new InvalidOperationException("SpartaDOS sector counts do not fit the image");
             if ((RootMap < 1) || (RootMap > TotalSectors) || (BitmapCount == 0) ||
                 (BitmapFirst < 1) || (BitmapFirst + BitmapCount - 1 > TotalSectors) ||
@@ -124,14 +139,30 @@ namespace NyaFsAncientFs
             }
         }
 
-        private int SectorOffset(int Sector) => HeaderSize + (Sector - 1) * SectorSize;
+        private int SectorOffset(int Sector)
+        {
+            if (PackedBoot)
+            {
+                if (Sector <= 3)
+                    return HeaderSize + (Sector - 1) * 128;
+                return HeaderSize + 3 * 128 + (Sector - 4) * SectorSize;
+            }
+            return HeaderSize + (Sector - 1) * SectorSize;
+        }
 
         private byte[] ReadSector(int Sector)
         {
-            if ((Sector < 1) || (Sector > SectorCount))
+            if ((Sector < 1) || (Sector > TotalSectors))
                 return null;
+            int Offset = SectorOffset(Sector);
+            int Length = (PackedBoot && (Sector <= 3)) ? 128 : SectorSize;
+            if ((Offset < 0) || (Offset + Length > Data.Length))
+            {
+                IsComplete = false;
+                return null;
+            }
             var Result = new byte[SectorSize];
-            Buffer.BlockCopy(Data, SectorOffset(Sector), Result, 0, SectorSize);
+            Buffer.BlockCopy(Data, Offset, Result, 0, Math.Min(Length, SectorSize));
             return Result;
         }
 
@@ -396,6 +427,51 @@ namespace NyaFsAncientFs
 
         public DeviceInfo ReadDevice(string Path) => null;
 
+        private List<FileRange> GetFileSparseRanges(uint Map, uint Length)
+        {
+            var Result = new List<FileRange>();
+            if ((Length == 0) || (Map == 0) || (Map > TotalSectors))
+                return Result;
+            int Wanted = (int)((Length + (uint)SectorSize - 1) / (uint)SectorSize);
+            var SeenMaps = new HashSet<uint>();
+            uint Current = Map;
+            int Index = 0;
+            while ((Current != 0) && (Index < Wanted))
+            {
+                if ((Current > TotalSectors) || !SeenMaps.Add(Current))
+                {
+                    IsComplete = false;
+                    break;
+                }
+                byte[] MapSector = ReadSector((int)Current);
+                if (MapSector == null)
+                {
+                    IsComplete = false;
+                    break;
+                }
+                for (int Offset = 4; (Offset + 2 <= SectorSize) && (Index < Wanted); Offset += 2)
+                {
+                    uint Sector = ReadU16(MapSector, Offset);
+                    if (Sector > TotalSectors)
+                    {
+                        IsComplete = false;
+                        break;
+                    }
+                    if (Sector == 0)
+                    {
+                        long Start = (long)Index * SectorSize;
+                        long End = Math.Min(Start + SectorSize, Length);
+                        FileRangeUtil.AddRange(Result, Start, End, FileRangeKind.Hole, Length);
+                    }
+                    Index++;
+                }
+                Current = ReadU16(MapSector, 0);
+            }
+            if (Index < Wanted)
+                IsComplete = false;
+            return Result;
+        }
+
         public FilesystemEntry[] ReadDir(string Path)
         {
             Node Dir = Find(Path);
@@ -415,6 +491,12 @@ namespace NyaFsAncientFs
                     Modified = Child.Modified,
                     Created = DateTime.MinValue
                 };
+                if (!Child.IsDirectory)
+                {
+                    var Ranges = GetFileSparseRanges(Child.Map, Child.Size);
+                    if (Ranges.Count > 0)
+                        Entry.FileRanges.AddRange(Ranges);
+                }
                 Result.Add(Entry);
             }
             return Result.ToArray();

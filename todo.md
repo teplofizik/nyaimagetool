@@ -1,553 +1,306 @@
-# TODO
-
-## Streaming (done, NyaFs 1.3.0)
-All built-in filesystem writers implement `IFilesystemStreamBuilder`; NAND/disk
-slots and multi-volume UBI stream via `PlanSlot.WriteData`/`RegionStream`/
-`PebStore`. Remaining: FIT/Android/CIMG and vendor containers as large slots
-still use the `byte[]` fallback (see `docs/build_plan.md`, «Ограничения»).
-
-## Filesystems
-CPIO: (done)
-* `CpioFsBuilder` now supports `070702` and raw-record preservation
-  (`Raw(CpioNode)`); `NyaFsSwupdate/SwuWriter` uses the shared builder.
-  Byte-identical unchanged SWU and dirty-payload rebuilds are covered by tests.
-* `SwuWriter` also refreshes `filename`/`sha256` pairs in `sw-description`
-  for changed payloads and can re-sign `sw-description.sig` via
-  `set container swu.sign-key <profile>`; without a profile it emits a stale-signature warning.
-CramFS Big Endian (done)
-VFAT, EXT3/EXT4 base (done)
-ISO9660 (done)
-exFAT (done)
-EROFS (reader: uncompressed, LZ4/LZMA/DEFLATE/Zstd, big pcluster, ztailpacking, chunks, fragments; writer: LZ4 compact 4B/2B + big pcluster + ztailpacking + whole-file/tail fragments + inline/shared/long-prefix xattrs with plain fallback; CLI options)
-
-F2FS writer (reader+writer ready; NyaFs 1.0.4x):
-* compression: ZSTD/LZ4/LZO/LZORLE done (`set ramfs f2fs.compression zstd|lz4|lzo|lzorle`).
-  LZORLE now uses a real LZO1X-RLE stream (`LZO1xRleCompressor`), including zero runs; the decoder handles the `17,1` RLE bitstream header.
-* compression supports inode + 2 direct nodes + 2 indirect + double-indirect;
-  cluster size configurable: `set ramfs f2fs.compression.cluster 16K|32K|...|1M`
-  (log 2..8, fixed previously at log=2/16 KiB).
-* unified raw-stream API in `ImageFormat.Compressors` — **optional refactor, not planned**:
-  implementations exist (`Lz4Raw`, NyaLZO raw LZO/LZO-RLE, `ZStd` frame) and F2FS
-  selects them directly. Revisit only if adding a new F2FS algorithm or
-  plugin-based compressors for F2FS.
-
-Detection of filesystem limitations before writing! Uid/Gid, mode.
-Scan filesystem: detect elf arch, etc...
-
-## Packages (done; NyaFs 1.3.1)
-One package = one file: gzip/zstd(tar) with `PACKAGE` control (key: value, unknown
-keys preserved — extensible) and a `data/` tree. Commands:
-`pkg info`, `pkg add`, `pkg create` (fs subtree), `pkg createdir` (local dir),
-`pkg adddir` (dependency/conflict resolve from a directory), `pkg meta`
-(set/remove metadata and repack).
-Done:
-* xattr via PAX `SCHILY.xattr.*`; long paths (GNU long name); special files
-  (char/block/fifo) supported.
-* richer metadata: `depends`/`conflicts`/`provides`, version operators
-  `>= <= = > <`, circular-dependency detection, `provides` in both installed-DB
-  checks and candidate resolution.
-* create from a local directory (CLI) and compression choice `gzip|zstd`.
-Remaining (not planned): package repository/index; single `pkg add` does not
-auto-resolve dependencies by design — use `pkg adddir`.
-
-## Not supported (later)
-
-### Filesystems
-EXT3/EXT4, XFS, Minix, NTFS and HFS are implemented; CP/M and MFS are external plugins; Btrfs is not implemented.
-
-UBIFS: reader + writer.
-
-### Compression
-- LZO write (lzop container) — implemented (LZO1X-1 + Adler32).
-- Brotli, lzip (.lz), compress (.Z), 7z/LZMA2-container, zpaq, rzip — not implemented.
-- XZ write via NyaXZ is LZMA2-only: no BCJ/delta filters, full-reset chunks
-  (lower ratio than native xz). Read side handles LZMA2, BCJ, Delta and verifies
-  CRC32/CRC64/SHA-256.
-- XZ decompression: NyaXZ uses its own stateful LZMA2/XZ decoder (no SharpCompress)
-  — multi-block, LZMA2 continuation and uncompressed chunks, BCJ/Delta filters,
-  verified CRC32/CRC64/SHA-256. Concatenated `.xz` streams after the first one are
-  ignored.
-- NyaFs no longer references SharpCompress: SquashFS/CramFS zlib uses SharpZipLib
-  (already required for BZip2/ZIP) and SquashFS xz uses NyaXZ.
-- Keenetic/ZNBG writer: SquashFS compression and block size from the source image
-  are preserved in NyaFs 1.4.6+ (xz + 512 KiB in the tested 2.04 image), so a
-  dirty rootfs can be rebuilt in place. TLV.NDM signatures are still not verified
-  (read-only).
-
-### Archives (deferred, not needed now)
-`archive` supports ZIP and TAR (including compressed TAR). 7z and RAR are not
-implemented; no current need.
-
-- 7z read-only: SharpCompress (MIT) covers solid blocks, encoded headers,
-  BCJ/BCJ2 filters and AES. Low/medium effort; ~0.5-1 day for a basic plugin.
-- RAR read-only: SharpCompress covers RAR4/RAR5 basics, but solid/encrypted
-  headers, multi-volume and recovery records vary by archive; ~1-2 days basic,
-  more for robust coverage.
-- Integration: `SevenZipArchivePlugin` (`.7z`) and `RarArchivePlugin` (`.rar`)
-  plus `GetArchives`/help/tests; the `archive` command needs no changes for
-  single-file archives.
-- Blockers/decisions before implementation:
-  - `ArchivePlugin.Open(byte[])` is single-file; multi-volume `.7z.001` /
-    `.partN.rar` needs a source abstraction or explicit rejection.
-  - no password support in `archive`; add `set archive.password` or an optional
-    argument (needed for encrypted 7z headers before `list`).
-  - SFX `.exe` and exotic filters are separate edge cases.
-- Do not implement writing: RAR is proprietary; 7z write is unnecessary.
-- Tests when done: plain/solid 7z, RAR4, RAR5, broken archive.
-
-### Composite / vendor images
-OpenWRT.
-D-Link SHRS (DIR-3040): private decryptor done (`NyaFsDLinkEncrypted`, SHRS/AES-128-CBC, SHA-512 checks; key not public). Remaining: signature verification, safe re-encrypt/re-sign (dlink-decrypt has an encrypt mode but signatures are fake), and corpus samples.
-D-Link: reader for WRGG/WRGN/HDR0/cr6b/uImage done (WRGG + WRGN expose their embedded squashfs 2.x rootfs; cr6b rootfs offsets 0x05000000/0x06000000/0x0a000000/0x0c000000 covered). `DLK6` section container is also done (`image.dlink-dlk`: DIR-140L/506L/510L/640L, early DWR-921; rootfs/web/app SquashFS sections, kernel section stays vendor-compressed). Remaining: HDR0 payload decryption (keys), the `BDCO` body codec (DI-1750/DI-2630/DI-3660; container header is parsed by `image.bdco`, the payload is exposed verbatim — LZSS/LZJB/LZNT1/LZ4/LZF/FastLZ/LZO1X/deflate/LZMA/bzip2 all rejected, see `Plugins/NyaFsDLink/SURVEY.md`), RU signature verification/regeneration (MD5 + salts), and write support for uImage+rootfs images. `encrpted_img` (DIR-X) and `encimg` (DIR-822/842/850L, DAP-1665/2610, DIR-2610) from `devttys0/delink` are implemented (`image.dlink-encrpted`/`image.dlink-encimg`, round-trip tested, no vendor samples yet). Still unimplemented: `MH01`/`R95` cameras, TLV, DAP-1610 — until real samples show up.
-Keenetic: legacy ZNBG reader/writer done; `TLV.NDM` reader (marker, 0x20000 block,
-tags 1/0x12/17, kernel/tlv/rootfs) implemented from the SDK `unpack.sh` and
-validated on real KN-1010 3.09/4.03/5.02, KN-1811 5.02, KN-3710/KN-2310/KN-2110 5.02. Signature (`ndmfw`)
-is not verified; TLV images are read-only. Remaining: test other models/platforms
-and long-term signature handling.
-
-### Fujifilm `FPUPDATE.DAT` (research, deferred)
-Read-only segment layout + extract; no current need.
-
-- Public `fujihack` has no DAT parser; `fffw/ffun` (split/decompress/rebuild DAT,
-  ELF conversion, Linux subsystem) is unpublished.
-- Known from the wiki: header = `type` (model-code size), `code[]`, `version1/2`,
-  `checksum`, `device_type`; payload is bitwise NOT (`~`); checksum is a simple
-  byte sum. `type`/model determines the header layout.
-- `ffun` notes: DAT is split into segments, compressed segments are decompressed,
-  Linux can be extracted; ELF includes ARM only (RL78/IBIS, DSP, video codecs,
-  AI are separate cores/subsystems).
-- First step: recognize header + bit-flip, expose segments as Unknown children
-  with `role`/`arch`/`load address`/`compression`/`checksum` metadata and
-  `archive`-like extract; nested Linux/SquashFS then loads through normal
-  recursion. Writer only after the segment table and compressor are understood.
-- Needs samples, segment table/compressor details, model/header-size table.
-- Do not add Fuji-specific logic to the core; if this is implemented, the generic
-  gap is per-child metadata (`ContainedImage.Options`) and a string architecture
-  (RL78/IBIS are not in `CPU`).
-- License: `fujihack` is GPL-3.0, `fffw` is separate; use findings/specs, do not
-  copy code into the MIT core.
-
-### Ewon Flexy `ewonfwr.edf` / `.edfs` (research, deferred)
-Read-only decrypt + nested SquashFS; no current need.
-
-- 2019 PTP article (firmware 13.x, old `.edf`): plaintext header, encrypted blob
-  starts at `0x140`; Blowfish with a hardcoded key in the Ewon binary, IV in the
-  firmware header; CRC32 of the encrypted blob at `0xB0`; a second `CRC16x2` at
-  `0xA8` was not reproduced. Decrypted payload is SquashFS (`/opt/ewon`).
-- NAND dump is ordinary UBI + rootfs + Ewon SquashFS, already covered by the
-  UBI/UBIFS/SquashFS plugins.
-- Firmware 15.0+ uses a new `.EDFS` secure image; the article and offsets above
-  only cover the old `.edf`. Ewon support pages now offer `.edf` for <15.0 and
-  `.edfs` for >=15.0.
-- Link availability: the article's old `websupport.ewon.biz` download links are
-  dead/TLS-broken; current firmware is behind the HMS/Ewon support product pages
-  (no direct public sample). The article contains only header screenshots, no
-  sample file, key, parser, or CRC16x2 implementation.
-- First step: header parse + list; decrypt only when a key/sample is available.
-  Key via KeyStore/plugin keys, IV from the header. Writer blocked by the unknown
-  CRC16x2; unchanged images can be passthrough.
-- This fits the existing encrypted-composite pattern (TP-Link/D-Link/DJI);
-  core changes are not required.
-
-### UEFI firmware FV/FFS (research, deferred)
-Read-only firmware-volume extraction; not the same as disk boot.
-
-- UEFI firmware image (SPI/BIOS `.bin`/`.fd`/`.cap`): Firmware Volumes (FV) ->
-  FFS files -> sections, GUIDed sections, PE32 modules, Tiano/LZMA compression,
-  NVRAM/VSS, capsule updates. Disk ESP is separate: it is just FAT + PE/COFF
-  `.efi` files.
-- `yeggor/uefi_retool` (MIT, archived): Python `uefi-firmware-parser` + IDA,
-  extracts executable images and firmware components; read-only, no writer.
-- Read-only FV/FFS parser is feasible (public spec, `uefi-firmware-parser` as an
-  oracle); writer is hard (FV/FFS checksums, alignment, compression, signatures,
-  capsules) and usually unnecessary.
-- First step: list/extract FV/FFS modules as opaque/PE children, preserve raw
-  layout; no core changes beyond generic PE metadata.
-- Samples: vendor BIOS updates, `uefi-firmware-parser` test corpus, coreboot/
-  EDK2 builds. Do not conflate with ESP/GPT/MBR work.
-
-### Bootloader mkimage images (deferred, samples needed)
-Not implemented yet (only enum names exist in `ImageType`/`FitHelper`):
-`kwbimage`, `imximage`, `imx8image`, `imx8mimage`, `ublimage`, `omapimage`,
-`aisimage`, `pblimage`, `mxsimage`, `gpimage`, `atmelimage`, `socfpgaimage(_v1)`,
-`x86_setup`, `lpc32xximage`, `rkimage`, `rksd`, `rkspi`, `zynqimage`,
-`zynqmpimage`, `zynqmpbif`, `vybridimage`, `tee`, `pmmc`, `stm32image`,
-`mtk_image`, `copro`, `sunxi_egon`, `sunxi_toc0`.
-
-Where to get samples/specs:
-- `mkimage -T <type>` reference images (header/layout only; payloads are vendor-specific).
-- Vendor GitHub releases, OpenWrt firmware selector, Armbian, board vendor update files.
-- These are mostly SPL/U-Boot/bootloader images, not kernel/rootfs; a reasonable first
-  step is detect + opaque preserve + extract, then editing if a format is understood.
-- Already covered but different formats: Rockchip RKFW/RKnano, Allwinner WTY
-  (PhoenixSuit), Android boot/vendor_boot, U-Boot FIT/legacy/env.
-
-Done: bare arm64/riscv `Image`, all legacy uImage header types, U-Boot environment
-(`env` first-class + commands in `NyaFsUboot`), Android boot v4 (signature preserved),
-Android vendor_boot v3/v4, FIT script, TVIP.
-
-### TAR specifics
-Hard links (stored as regular files), sparse files, pax extended headers, GNU sparse.
-
-## Bugfix
-Root node mode!..
-
-## Boot sectors / arbitrary image elements
-
-- ISO9660: сохранять загрузочный сектор / El Torito boot image как отдельный
-  элемент образа, а не терять при `load`/`store`.
-- Зависит от общего хранения произвольных (свободных) типов элементов образа.
-- Disk boot / ESP: GPT/MBR + FAT already work; `.efi` is just PE/COFF. Remaining:
-  PE metadata (machine/subsystem/sections) for reporting and preserving the
-  El Torito/hybrid EFI boot image; writer is a normal FAT file replacement.
-  This is separate from UEFI firmware FV/FFS parsing.
-
-## Composite Images
-Android boot image: v0-4 reader/writer (v4 boot signature preserved)
-Android vendor_boot: v3/v4 (fragments/table/dtb/bootconfig; RW)
-TVIP firmware
-OpenWRT
-Legacy uImage: kernel/kernel_noload/ramdisk/filesystem/flat_dt/multi (RW);
-standalone/firmware/script/vendor are opaque payloads (extract/import/passthrough)
-FIT: kernel/ramdisk/fdt/script (script is an opaque element; config script link preserved)
-U-Boot environment: NyaFsUboot plugin (first-class `load`/`store` + env load/save/list/get/set/unset/import/export/new/size/layout/redundant)
-Raw MBR/GPT disk images (done: `DiskImagePlugin` + `DiskImageWriter`, primary + extended MBR + GPT)\nIceRiver `.bgz` (hidden `NyaFsIceRiver` plugin: AES-256-CBC + gzip/tar; read/write; direct `.bgz` extension or `load ... all bgz`; ICM168 3.2.15 / custom KS0 Pro/KS5L/KS5M keys unknown)\nDetectionCapabilities (`Magic`/`Extension`/`ExplicitFormat`) + `ImageData.SourceName` + forced `load ... all <format>`
-
-## Encryption
-FIT encryption (AES)
-
-## Plugins
-Plugin system
-* Change all fs readers/writers to plugin-base system, provided by NyaPlugin class: Provide reader, provide writer
-* Change all compressors as plugins
-* Change all image formats as plugins
-* Change all commands to plugin
-Editing filesystem: change users/groups/rights (partial: FsIdentityDatabase, named chown/chgrp, user/group list/add/del)
-Lua scripts as commands: open file, edit, save
-
-Filesystem i/o
-  [optional] Filesystem compression wrapper [cramfs, squashfs has internal compression, additional compression is not needed]
-    [optional] Image
-
-
-##  Additional images processing
-Uboot (TVIP)
-Secondary bootloader (Android)
-Recovery DTB (Android)
-Different resources (TVIP splash)
-
-## Commands
-User/Group id change for all system: from -> to
-
-
-## Remote access
-Access, adding and editing files from exist commanders like mc, WinSCP and other:
-SCP
-SFTP
-FTP
-NFS
-
-TFTP: return different images based on requested filename
-
-## Links
-1. [filesystems info](https://gitlab.arm.com/linux-arm/linux-ae/-/tree/WIP-pmu-nmi/fs)
-- Merged BMU writer: done (BmuMergeWriter, inner re-sign, offsets/sizes, whole-file CRC32 with zeroed CRC field).
-
-## Legacy vendor containers
-- ABV4 относится к Actions Semiconductor, не к Allwinner LiveSuit; отдельный формат, нужен образец.
-- Allwinner LiveSuit / PhoenixSuit / zdisk: старые форматы без доступных образцов; не путать с PhoenixCard (PHOENIX_CARD_IMG) и WTY.
-
-## Filesystem backlog (reviewed; samples/targets needed)
-Rule: do not add a format without a real sample or a concrete device; detection-only
-is acceptable when the magic/extension is clear.
-
-Already covered / not a new format:
-- DOS-FAT: supported as FAT12/16/32.
-- SmartMedia DOS-FAT: FAT data area; raw SmartMedia needs SSFDC OOB/ECC mapping.
-- FileX (Azure RTOS): FAT/exFAT-compatible; LevelX is a NAND wear-leveling layer,
-  not a filesystem format.
-- LogFS: removed from Linux 4.10 (2016), complex journal/inode-file design, no
-  samples; defer.
-- FLogFS (b.nahill): tiny append-only NAND logging FS for Cortex-M, no dirs,
-  needs raw OOB dump; defer.
-
-Open source/spec exists, read-only feasible (high effort unless noted):
-- Btrfs: generateable/mountable in WSL, but reader scope is very large (CoW/checksums/trees); deferred.
-- minix fs: done (dev, read-only) — v1/v2/v3, 14/30/60-char names, fixtures via mkfs.minix.
-- ReiserFS: read-only, obsolete/complex; low priority.
-- NTFS: done (dev, read-only) - MFT/FILE_NAME tree, resident/non-resident DATA runlists, mkntfs fixture.
-- HFS (classic, Mac OS Standard): done (dev, read-only) - MDB, catalog B-tree, extents overflow, hfsutils fixture.
-- CP/M 2.2/3: done (dev, external `NyaFsAncientFs` plugin) - read-only reader (8.3 names, user areas, 8/16-bit pointers, skew, extents) plus fresh `ibm-3740` repack writer; cpmtools fixtures.
-- TRS-80 DMK (CP/M): done (dev, external `NyaFsAncientFs` plugin, read-only) - DMK IDAM extraction, 40T/18S/256B Model 4 CP/M geometry, skew 2; real `CPM QC.dmk` validated against cpmtools `trsg`.
-- TRS-80 TRSDOS/LDOS (DMK): done (dev, external `NyaFsAncientFs` plugin, read-only) - track 20/17 directory, 32-byte entries, extent list, 3-sector granules; real `CHURCH DATA` sample0/sample1 validated. FXDE chains and date/protection metadata remain.
-- Tandy CoCo Disk BASIC (`.dsk`): done (dev, external `NyaFsAncientFs` plugin, read-only) - track 17 directory, granule-map chains, 9-sector granules; real `Robert Rhythm` 35T image validated against `cocofs`.
-- ImageDisk (`.imd`): done (dev, external `NyaFsAncientFs` plugin) - uniform tracks copied, mixed-sector tracks packed into the largest sector size and padded; real `DISKUTIL IMPORTANT.imd` loads through CoCo, `CPM.imd` mixed geometry parsed.
-- WOZ Apple II 5.25" (`.woz`): done (dev, external `NyaFsAncientFs` plugin) - WOZ1/WOZ2, TMAP/TRKS, 6-and-2 GCR, ProDOS logical order; real ProDOS WOZ validated. DOS 3.3/13-sector remain.
-- SCP Apple II flux (`.scp`): done (dev, external `NyaFsAncientFs` plugin) - SCP flux/TDH, zero gaps, PLL, 6-and-2 GCR, ProDOS order; validated with a clean Greaseweazle-generated SCP. Copy-protected/error SCPs remain unsupported.
-- MFS (Macintosh File System): done (dev, external `NyaFsAncientFs` plugin, read-only) - MDB, packed 12-bit VABM, flat directory, data forks; synthetic 400 KiB fixture.
-- Disk Copy 4.2 wrapper: done (dev, external `NyaFsAncientFs` plugin) - 84-byte header/tag unwrap; validated on real Finder 1.0 System Disk.image.
-- StuffIt 1.x/3.x: done (dev, external `NyaFsAncientFs` plugin) - SIT!/rLau parser, method 0 and 13 LZ+Huffman; real System 1.1 archive validated.
-- StuffIt remaining: static-table method 13, methods 1/2/3/5/8/14/15, StuffIt 5 (`SIT5`), encrypted entries, resource forks (both forks currently only data fork is exposed).
-- Early Mac CD archives: `cd.html` is an article/history page with no direct CD downloads; the referenced 400K/800K disk archives are already covered through MFS/HFS + StuffIt/Disk Copy 4.2.
-- UNIX V6 filesystem (PDP-11 RX50): done (dev, external `NyaFsAncientFs` plugin, read-only) - superblock, 32-byte inodes, 16-byte dirs, direct + ILARG files, device nodes; real `ra1boot.rx50` validated.
-- Commodore DOS (`.d64`): done (dev, external `NyaFsAncientFs` plugin, read-only) - BAM, directory/file chains, PETSCII, 35-track; real C128/C64 images validated.
-- Amiga OFS/FFS (`.adf`): done (dev, external `NyaFsAncientFs` plugin) - root hash, dirs/files, FFS block lists, OFS nextData chains; real ADFs validated; fresh 880K FFS repack writer (flat root, max 72 blocks/file).
-- Atari DOS 2.x (`.atr`): done (dev, external `NyaFsAncientFs` plugin) - ATR header, sector 360 directory, contiguous files; real DOS 2.5 images validated; fresh 720x128 repack writer.
-- Apple ProDOS 8 (`.po`): done (dev, external `NyaFsAncientFs` plugin) - volume/directory blocks, seedling/sapling/tree, subdirs; real AppleWorks images validated; fresh 140K flat-root repack writer.
-- AXFS: compressed XIP read-only; project is dead; low priority.
-- SquashFS 1.x/2.x/3.x and the LZMA `qshs`/`shsq` variants (DD-WRT/BCM47xx), plus big-endian 4.0 (`sqsh`): only 4.0 little-endian is read today. Real DD-WRT WR1043ND sample (3.1 BE, magic `qshs`) is available; a separate read-only 3.x reader is feasible but sizeable. Deferred.
-- MnemoFS (NuttX): NAND log FS, paper/source; no samples.
-- STORfs: MCU log FS, open source; no samples.
-- Reliance Edge: commercial, source under license, no public on-disk spec.
-- EFS: ambiguous (SGI EFS has docs; vendor "Embedded FS" is proprietary).
-
-Vendor/closed, no public on-disk spec (skip unless a sample/NDA appears):
-- Cypress FFS (source gated), EFTS (QNX), EdgeFS (Tuxera), TargetFFS-NAND,
-  SafeFLASH (HCC), emFile (SEGGER), rl-flashfs (Keil), TrueFFS/NTFL (DiskOnChip).
-- MNFS: research FS (mobile multimedia NAND, 2006), paper only.
-## BANG catalog backlog (binaryanalysis-ng)
-
-Reference: https://github.com/armijnhemel/binaryanalysis-ng
-Parser tree: `src/bang/parsers/<category>/<format>/` (995 parsers; categories:
-archivers, filesystem, firmware, executable, image, media, system, ...).
-Each parser has `signatures`/`extensions`; many formats have a Kaitai `.ksy`
-spec and test data under `test/testdata/unpackers/`.
-Device/format notes: `doc/firmware-test-notes.md`.
-
-License note: BANG is GPL-3.0. Reading the code/spec for understanding is fine,
-but do not copy code into this project; implement independently from the on-disk
-format facts (magics, offsets, checksums).
-
-Use this list as a roadmap; formats are only added when there is a real sample
-or a concrete device target. Priorities are ordered by sample availability and
-expected payoff.
-
-### Priority A - sample/spec already available
-
-- [x] TP-Link/Mercusys/Mercury MiniFS (`fs.minifs`, read-only): DONE in public `NyaFsTpLinkMinifs` (v1/v2/v3); magic
-  `MINIFS\0...`; versions 1/2/3. Our Archer C6 v4 sample is v3
-  (`test/tplink/c6-firmware1.bin` @0x157000, or `chunk2_minifs.bin`):
-  `version=3`, `num_files=362`, `largest_file=395008`, `name_table=5116`.
-  BANG spec: `filesystem/tplink_minifs/tplink_minifs.ksy`; reference samples:
-  RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808; paper arXiv:2407.05064.
-  LZMA blobs may contain several files (v3), paths/hashes in v2.
-- [x] SEAMA container (`image.seama`) - DONE in public `NyaFsDLink` (multi-record, DIR-600 revB LZMA image); magic `5E A3 A4 17`; image + metadata;
-  common on Netgear/D-Link NAND. Reference sample: DIR-600 revC1 firmware.
-- [x] D-Link FPKG (`image.dlink-fpkg`) - DONE in public `NyaFsDLink` (DFL-TEST test.pkg); magic `FPKG`; files with names in the
-  header. Complements existing wrgg/HDR0/cr6b support.
-- [x] bFLT (uClinux executable, detection/extraction): DONE in public `NyaFsBflt`
-  (`image.bflt`); magic `bFLT`; version 1-4, plain and gzip (flag 0x4),
-  gzdata/XIP detected but not decoded; exposes text/data/relocations.
-  Validated on Foscam FI8908W plain + gzip v4 executables.
-- [x] CBFS (coreboot filesystem, read-only): DONE in public `NyaFsCbfs`
-  (`fs.cbfs`); components `LARCHIVE` + master header `ORBC`; deleted/free-space
-  entries (type 0xFFFFFFFF) skipped; component paths become directories.
-  Validated on libreboot 20241206 x200_4mb SeaBIOS ROM (4 MiB, 26 components).
-- [ ] YAFFS2 (NAND filesystem, read-only): no fixed magic; chunk headers
-  `03 00 00 00 01 00 00 00 FF FF` (and variants). BANG has 38 test files.
-- [x] AVB/vbmeta (`image.avb`): DONE in public `NyaFsAvb`; magic `AVB0`;
-  header + hash/signature/public key, property/hash/hashtree/cmdline/chain
-  descriptors; read-only metadata. Validated on a real Android 11 vbmeta.img.
-- [x] Android OTA payload (`image.android-update`): DONE in public
-  `NyaFsAndroid` as `image.android-ota`; magic `CrAU`; protobuf manifest,
-  full-payload extraction and SHA-256 verification; delta operations needing
-  the source are reported only. Validated on official AOSP sample payloads.
-- [x] Android imgdata (`image.android-imgdata`): DONE in public `NyaFsAndroid`;
-  magic `IMGDATA!`; header + 40-byte entries, RLE splash images exposed as
-  PNG children; read-only. Validated on the Nexus 5 hhz20h imgdata partition.
-
-### Image metadata (new plugin, read-only)
-
-- [x] `image.image-info` (aliases `imageinfo`, `img-info`, `photo`, `exif`):
-  DONE in public `NyaFsImageInfo`; header-only metadata for JPEG/PNG/GIF/BMP/
-  TIFF/WebP/HEIF/AVIF; dimensions, color/compression, frames, EXIF (camera,
-  orientation, exposure, GPS), ICC/XMP/text presence; no pixel decoding.
-  Validated with small JPEG/GIF/PNG/BMP/TIFF/WebP/AVIF fixtures.
-
-### Priority B - common vendor/SoC containers (sample needed)
-
-- [x] Spreadtrum PAC (`.pac`) - DONE in public `NyaFsAndroid` (`image.spd-pac`): 0x84C header (packer/product/firmware
-  versions, `FA FF FA FF` @0x844, entry count/offset), 0xA14 entries with UTF-16 id/name/version, size, flags, absolute
-  data offset, load addresses; entries exposed as lazy children, truncated PACs still parse. Validated on a real
-  `IQ436_SW_20140315_SW10_FLY.pac` (SC7710G, 21 entries) and a synthetic two-entry fixture; read-only.
-- [x] MediaTek LK image (`image.mtk`): DONE in public `NyaFsAndroid`; magic
-  `0x58881688`; 512-byte LK header (name/load address/mode) + payload,
-  exposed as `lk.bin`; read-only. Synthetic header/payload tests.
-- [x] Nokia/FIH NB0 (`.nb0`) - DONE in public `NyaFsAndroid` (`image.nb0`): u32 entry count + 64-byte entries
-  (lo/hi offset+size, name[48]); no magic, selected by `.nb0` extension and validated by the last-entry-ends-at-EOF rule.
-  Partitions exposed as lazy children. Spec: nb0-unpack `ksy/nb0.ksy` (CC0). Real header validated by range
-  reading the 2 GB Nokia PLE-3320 ZIP: 47 contiguous entries ending exactly at 4 817 871 623 bytes (3 KB table
-  kept as a fixture). Read-only.
-- [x] Samsung/Android DHTB - DONE in public `NyaFsAndroid` (`image.dhtb`): 512-byte header (`DHTB`+v1, SHA-256 @8,
-  payload size LE @0x30) + `ANDROID!` boot image at 0x200; SHA-256 verified, vendor trailer preserved/reported,
-  payload exposed as `boot`. Validated on a real SM-T280 boot.img (14,065,684-byte payload, 660-byte trailer) and a
-  synthetic fixture; read-only.
-- [x] Qualcomm QCDT (`image.qcdt`): DONE in public `NyaFsAndroid`; magic
-  `QCDT`; v1/v2/v3 tables, each entry exposes its FDT as `dtb0`/`dtb1`/...;
-  platform/variant/subtype/SOC revision/PMIC metadata; read-only. Validated
-  on a v1 synthetic sample built from a real DTB.
-- [x] Rockchip RKBoot (`MiniLoaderAll`) - DONE in public `NyaFsRockchip` (`image.rkboot`): packed 0x66 header (`BOOT`/`LDR `,
-  version/merge/date/chip, 471/472/loader entry groups, sign/rc4), 0x39 entries with UCS2 names, trailing rkdeveloptool
-  CRC32 (poly 0x04C10DB7). Entries exposed as lazy children. Validated on a real RK3188 loader from the yk976 firmware
-  (4 entries, CRC ok) and on the RKFW-embedded `MiniLoaderAll.bin`; RKFW plugin priority raised to 120 so the RKAF image is
-  not mistaken for a raw flash dump. Read-only.
-- [x] D-Link DIR-600M C1 web-UI firmware (`image.dlink-dir600m`): DONE in
-  public `NyaFsAndroid`; `DIR600M` header + 28 LZMA-alone streams exposed as
-  `stream00.bin`…`stream27.bin`; read-only. Real v3.08 image validated.
-- [x] D-Link DWR-953/DWR-956/DIR-400 release image (`image.dlink-rtl`): DONE
-  in public `NyaFsAndroid`; LZMA kernel + raw SquashFS rootfs (`hsqs`/`sqsh`),
-  exposes `kernel.bin` and `rootfs`; `DetectBeforeCompression` keeps the
-  trailing rootfs. Real DWR-956, DWR-953 and DIR-400 samples validated;
-  read-only.
-- [x] D-Link DWR-921 release image (`image.dlink-dwr921`): DONE in public
-  `NyaFsAndroid`; uImage kernel + raw SquashFS rootfs, exposes `kernel` and
-  `rootfs`; read-only. Real 4.0.2 sample validated.
-- [x] Android/Qualcomm/LG bootloader (`BOOTLDR!`): DONE in public
-  `NyaFsAndroid` as `image.bootldr`; header + 68-byte image table, exposes
-  `sbl1`/`tz`/`rpm`/`aboot`/`sdi`/`imgdata`; nested `imgdata` and `tz`/`rpm`
-  detection works. Validated on the Nexus 5 hhz20h bootloader.
-- [ ] Huawei boot image: magic `3C D6 1A CE`.
-- [x] Samsung TEEGRIS TZAR - DONE in public `NyaFsTeegris` (`fs.tzar`): 16-byte header (`7F A5 54 41` magic,
-  flags, total size, file count) + `i32 name_len, i32 data_len, name+NUL, data` records; paths split into
-  directories, files read-only. Header guess confirmed on a real `startup.tzar` from a Samsung Exynos9820 kernel
-  tree (27 TEE libs/TAs, 5 044 890 B); export verified by SHA-256. Tests `TzarTests.cs`; read-only.
-  Still open: `.fls` (Samsung legacy flash file) needs a sample.
-- [x] BDL firmware package (`ibdl`) - DONE in public `NyaFsBdl` (`image.bdl`): 2345-byte header, `ipkg` packages,
-  276-byte entries with package-relative offsets, files exposed as lazy children. Spec: `theubusu/unixtract`
-  `src/formats/bdl`; synthetic fixtures only. Read-only.
-- [x] Sercomm router firmware - DONE in public `NyaFsSercomm` (`image.sercomm`): 0xA0 header (type1/type2), derived AES-256-CBC
-  key (MD5 chains + Sercomm hexdigest quirk + permutation table), gzip stage-2 records exposed as blocks. Validated by a
-  Type 1 round-trip test; vendor image (Speedport W724V Type C / Entry 2 / Neo) still to be fetched for field validation. Read-only.
-- [x] Luxul LXL firmware - DONE in public `NyaFsLuxul` (`image.lxl`): `LXL#` header v0-v3 (flags/board/release,
-  blobs offset+len), payload exposed as `image`, `D#` certificate/signature blobs as children. Spec: OpenWrt
-  `firmware-utils/src/lxlfw.c`; validated with synthetic v1/v3 fixtures. Read-only.
-- [x] PX4 firmware - DONE in public `NyaFsPx4` (`image.px4`): `.px4` is a JSON manifest (`magic` `PX4FWv2`, board/version/git
-  fields, `image`/`parameter_xml`/`airframe_xml` as base64+zlib), decoded fields exposed as `image`, `parameters.xml`,
-  `airframe.xml`. Validated on `modalai_voxl2-io_default.px4` (PX4-Autopilot v1.18.0); read-only.
-
-### Priority C - camera/IoT vendor formats (sample needed)
-
-- [x] Reolink/Swann PAK - DONE in public `NyaFsPak` (`image.pak`): magic `13 59 72 32`
-  (`0x32725913`), 32/64-bit header (magic, CRC32, type), then `name[32] version[24] start len`
-  sections and 76-byte MTD parts; section count derived from the first section start.
-  Sections exposed as lazy children (BCL1/uImage/SquashFS detected normally); CRC verified on
-  the full image. Validated on Reolink D400 136_20121001 (5 068 155 B, 11 sections, CRC ok,
-  rootfs 253 entries + Linux 4.1.0 kernel). Spec: `pakler` 0.2.0 (MIT). Read-only.
-- [x] Anjvision/Anjoy - DONE in public `NyaFsAnjoy` (`image.anjoy`): `ANJOY888` +
-  checksum + total size; info block (version 3, kernel offset/size, kernel CRC32,
-  board model), uImage kernel + SquashFS rootfs. Real FCA30/MC300/MC500L samples;
-  kernel CRC32 verified, outer checksum algorithm still unknown. `AnjoyTests.cs`.
-- [x] INSTAR BNEG - DONE in public `NyaFsInstar` (`image.bneg`): 20-byte header
-  (`BNEG`, major/minor 1.1, kernel/rootfs lengths), children `kernel`/`rootfs`.
-  Real IN-2905 v2 sample: kernel = ZIP with `linux.bin` (bFLT), rootfs = big-endian
-  ROMFS (115 entries). Spec: binaryanalysis-ng `instar_bneg.ksy` (MIT); tests
-  `BnegTests.cs`; read-only. Newer `update.pkg` is also done: `archive.instar-pkg`
-  restores permuted `PK\x03\x07`/`PK\x01\x08`/`PK\x05\x09` signatures, drops the 128-byte
-  trailer and reuses the ZIP reader (real IN-8015 sample, 368 files, `InstarPkgTests`).
-- [ ] Milbeaut (Fujitsu): magic `MILBEAUT`.
-- [ ] Sunplus burn file: magic `SUNP BURN FILE\0\0`.
-- [ ] Zcomax: magic `firm` (`66 69 72 6D`).
-- [ ] GDFW: magic `GDFW`.
-- [ ] LOD: magic `#$mode=flsh_spi32m`.
-- [ ] AH00 / AIH0: magic `AH00` / `AIH0`.
-- [ ] Ambarella container: magic `90 EB 24 A3` @0x818 (we already have
-  Amba ROMFS and private Z-CAM/FiMi variants; this is the generic container).
-- [ ] Linux x86 bzImage: `HdrS` @514 (if not already covered by the kernel
-  readers).
-
-### Filesystem backlog additions
-
-- [ ] PFS (`PFS/0.9\0`, plus 40-byte entry variant).
-- [x] Parrot PLF - DONE in public `NyaFsParrot` (`fs.plf`): `PLF!` header 56,
-  20-byte entries, 0x09 filesystem elements (dirs/files/symlinks, gzip payloads),
-  partitions exposed as `part_*`. Real Bebop 2 4.7.1 sample (1313 entries, 388
-  symlinks); spec `InfectedPacket/vulture`; tests `PlfTests`.
-- [ ] WDK 2.0 (`WDK 2.0\0` @18; LZMA inodes).
-- [ ] D-Link ROMFS (`ROMFS v9` @16).
-- [ ] DTO (`D7 B7 AB 1E`).
-- [ ] SquashFS 1.x/2.x/3.x + LZMA `qshs`/`shsq` + BE `sqsh` (already tracked
-  above; DD-WRT WR1043ND sample available).
-
-### Archive/compressor coverage
-
-We have: gzip, bzip2, xz, lzma, lzo, lz4, zstd, tar, zip, cpio.
-Missing (BANG has parsers):
-- [ ] 7z (general archive, not only the DJI nested case).
-- [ ] cab, wim, xar, mozilla_mar, rpm, ar.
-- [ ] lzip, lrzip, snappy, stone, zchunk, compress (.Z), lz4legacy.
-- [ ] respack, ds_store, appledouble, android_backup.
-Add on demand; several are easy magic+index parsers.
-
-### Executable formats
-
-- [ ] bFLT (priority A above).
-- [ ] BTF, NAPP header, PEF, SWF, WebAssembly, xo65.
-- [ ] DEX/VDEX (Android) and Java class files.
-- [ ] LLVM IR wrapper.
-
-### Other BANG categories
-
-Images/media/fonts/documents/browser/system files are out of scope for firmware
-containers unless a concrete device needs them.
-
-### Useful BANG sample sources
-
-- `test/testdata/unpackers/` (yaffs2, xar, lzip, snappy, srec, ihex, simg,
-  squashfs, jffs2, ...).
-- `doc/firmware-test-notes.md` (router/camera firmware -> formats, including
-  SEAMA/D-Link, bFLT/Foscam, Amba/ROMFS, MemFS).
-- MiniFS samples: RE450(V4) 210531, TL-WA850RE(EU) V7.0 250808.
-
-## Old phones
-
-- [x] Sony Ericsson BABE (`.mbn`/`.fbn`) - DONE in public `NyaFsSonyEricsson` (`image.babe`):
-  header `BA BE`/`0xBEBA`, version 2-4, block table with load addresses; K750 samples
-  (285/81/4 blocks), spec `farid1991/seftool` (GPL-2.0). Tests `BabeTests`.
-  semcfs inside `.fbn` is not parsed yet (FAR PhoneFS = OBEX; SEFStool/main2raw closed).
-
-## 2026-12-14: ext4 - remaining after 1.26.1 (practical value)
-
-Done in 1.26: mke2fs default profile (flex_bg, sparse_super, resize_inode, orphan_file, dir_nlink/large_file/huge_file, signed hash) and htree dir_index (dx_root/dx_node/leaves, HALF_MD4, <=2 levels, read+write).
-
-- [x] **Verify metadata_csum in the reader** (done 2026-12-23, NyaFs 1.35.2) - `Ext2FsReader` implements `IReadCompleteness` (`IsComplete`, `ChecksumErrors`/`ChecksumErrorCount`, full `VerifyMetadataChecksums()` scan); lazily verifies superblock, group descriptors, bitmaps (skipping `*_UNINIT`), inodes, dir/dx/extent/xattr blocks; `ExtChecksum` has the primitives. `NyaFsTests/ExtChecksumTests.cs` 14/14 (real mke2fs fixtures + corruption of every metadata kind). Checked against e2fsprogs `csum.c`; orphan-file blocks, backup superblocks and JBD2 replay were still not checked then (JBD2 replay added in 1.35.3).
-- [x] **File holes / unwritten extents (sparse)** (NyaFs 1.45.0, 2026-12-24) - universal `FileRange` (`Hole`/`Unwritten`, `FilesystemEntry.FileRanges`/`Items.File.FileRanges`), `IFilesystemSparseBuilder` wired through `BaseFsReader`/`BaseFsWriter`; ext2/3/4 and XFS readers report Hole/Unwritten ranges and writers honor them (ext4 unwritten `ee_len > 32768`, XFS unwritten startoff bit 63; ext2/3 holes via zero block-map pointers, Unwritten degrades to Hole). Options `ext4/ext2/ext3/xfs.sparse-files`: `auto` (default) preserves source ranges, `true` generates holes for all-zero blocks only when the input has no sparse ranges, `false` writes dense; `inline_data` is bypassed for sparse files. Tests `NyaFsTests/SparseFilesTests.cs` 5/5 (ext4 auto/true/false/all-hole, ext2/ext3 holes, XFS real fixture + round-trip + policies); `e2fsck -fn` and `xfs_repair -n` clean on sparse/unwritten images. Limitations: ranges are block-granular (full blocks and a zero partial last block), no partial-block holes or `fallocate` unwritten generation; other filesystems still write dense.
-- [ ] **ea_inode** (value: low-medium) - xattrs larger than one external block (rare big/many attributes); normal `security.selinux`/`user.*` already fit.
-- [ ] **Random `s_hash_seed`, write TEA/legacy hashes** (value: low) - seed 0 and HALF_MD4 are valid and pass e2fsck/mount; only differs from mke2fs output.
-- [ ] **large_dir / 3-level htree (>1.5M names)** (value: low) - unrealistic on <2 GiB images; currently rejected cleanly.
-- [ ] **lost+found and 4-8 MiB journal like mke2fs** (value: cosmetic) - e2fsck/mount do not require them; only byte similarity to mkfs.
-- [ ] **64-bit high halves** (value: low) - >16 TiB volumes; the streaming writer already handles >=2 GiB with high=0.
-- [ ] **bigalloc, fscrypt, fsverity, casefold, project quotas** (value: low) - rare corporate/encrypted images; fscrypt also needs keys. Only if a real sample appears.
-
-Priority if revisited: metadata_csum verification -> sparse/unwritten (separate plan) -> ea_inode; the rest as samples appear.
-
-## 2026-12-20: Journal replay for dirty volumes — second priority
-
-Journals/logs are currently read as-is; writers emit clean volumes. That covers normal firmware images, but live snapshots or crash-unmounted volumes (DIRTY, log_start != log_end, etc.) may have inconsistent metadata. Deferred to the second queue until real dirty samples appear.
-
-- [x] **BFS (BeOS/Haiku)**: done 2026-12-24 (NyaFsBfs plugin) - `BfsJournalReplay` replays the dirty journal into an image copy: `flags=DIRT`/`log_start != log_end`, `run_array` entries (count/max_runs/runs), multiple entries and runs, log ring wrap, superblock-target validation; `BfsReader` exposes `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; errors fall back to the committed tree with `IsComplete=false`. Writer still emits a clean journal. Spec-shaped dirty fixture `bfs-log-dirty.img.gz`, generator `make_bfs_dirty_fixture.py`, `BfsJournalTests` 4/4; Haiku `bfs_shell` replays the same fixture and `checkfs -c` is clean.
-- [x] **ext2/3/4 (JBD2)**: done 2026-12-23 (NyaFs 1.35.3) - replay into an in-memory `BlockOverlayStore` before the superblock is opened; the source file is never modified. `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; internal journal inode 8, V1/V2, legacy no-checksum and CSUM_V3 (+64bit), tags with UUID/SAME_UUID, escaped data blocks, revoke blocks, uncommitted tail ignored, CRC32C descriptor/tag/commit/superblock; failures set `IsComplete=false` and keep the original store. `ExtJournalTests` 7/7. Unsupported: CSUM_V2, fast commits, external journal; backup superblock not used.
-- [x] **NTFS**: done 2026-12-24 (NyaFs 1.37.0) - `NtfsLogReplay` reads `$LogFile` via MFT record 2/runlist, parses v1.1 restart pages (RSTR + MST update sequence), dirty state (client_in_use_list/flags), RCRD pages and `LOG_RECORD`s, and applies committed redo actions to an image copy (`UpdateResidentValue`, `UpdateNonResidentValue` raw clusters, `SetNewAttributeSizes`, non-resizing `UpdateMappingPairs`, bitmap set/clear; MFT records via USA protect/deprotect). `NtfsReader` exposes `LogPresent/LogDirty/LogReplayed/LogReplayedActions/LogError` + `IsComplete`; errors fall back to the committed tree with `IsComplete=false`. Fixtures `ntfs-log-base.img.gz` / `ntfs-log-dirty.img.gz`, generator `make_ntfs_log_dirty_fixture.py`, `NtfsLogTests` 4/4 (NTFS group 38/38); `ntfsrecover` oracle replays the same fixture. Unsupported: log v2.0/fast-restart, multi-page records, undo, index-entry/attribute structural actions; writer emits a clean 0xFF `$LogFile`.
-- [x] **XFS**: done 2026-12-24 (NyaFs 1.36.0) - `XfsLogReplay` replays the internal log into an image copy: v2 log records, active chain by LSN/tail, unpacked cycle data, redo items `INODE` (core, bigtime/nrext64, DATA/EXT/ADATA/AEXT/DEV) and `BUF` (128-byte dirty map, inode-buffer `di_next_unlinked`, cancel table); a clean unmount record needs no replay. `XfsReader` implements `IReadCompleteness` + `LogPresent/LogDirty/LogReplayed/LogReplayedItems/LogError`; errors fall back to the committed tree with `IsComplete=false`. Real dirty fixture `xfs-log-dirty.img.gz` (320 MiB), generator `make_xfs_logtree_fixture.py`, `XfsLogTests` 4/4. Writer still emits a clean mkfs-style unmount record. Unsupported: continued ops/transactions spanning records, DBROOT/ABROOT, intent/done items, EFI/EFD/IUNLINK/ICREATE/DQUOT/quota/XMI/XMD, external logs, non-LE log format; log record CRCs and on-disk LSN skip rules are not verified.
-- [x] **Btrfs**: done 2026-12-24 (NyaFsBtrfs plugin) - reader replays the `log_root` tree log in memory: inode items, DIR_LOG_INDEX/ITEM ranges, DIR_INDEX/ITEM entries, extent items (overlap/truncate), xattr items; properties `LogTreePresent/LogTreeReplayed/LogTreeReplayedItems/LogTreeError`, malformed log falls back to the committed tree with `IsComplete=false`. Real dirty snapshot `btrfs-logtree-dirty.img.gz`; `BtrfsLogTests` 4/4. Writer still emits a clean snapshot. Not replayed: orphan cleanup, xattr deletions absent from the log, quota/relocation, snapshot history.
-- [x] **F2FS**: done 2026-12-24 (NyaFs 1.40.0) - `F2fsRollForwardReplay` scans the dirty-checkpoint (`CP_UMOUNT_FLAG` clear) warm-node fsync chain from `cur_node_segno/blkoff`, checks node footer `cp_ver` (plain/CRC/NOCRC), overlays NAT for `FSYNC_BIT` nodes and merges dentry-marked inode names (`i_pino/i_name`) into `ReadDir`; chain loop/error sets `RollForwardError`, `IsComplete=false` and falls back to the committed checkpoint tree. `F2fsFsReader` implements `IReadCompleteness` + `RollForwardPresent/Dirty/Replayed/ReplayedNodes/Error`; `F2fsCheckpoint` parses curseg fields/checksum. Fixtures base/dirty + generator `make_f2fs_rollforward_fixture.py`, `F2fsRollForwardTests` 4/4 (F2FS filter 17/17). Oracle `fsck.f2fs -f -d 1` records both fsync inodes/data and reports checks OK. Unsupported: warm-node chain only, read-only overlay, strict UTF-8 dentry add/replace, no rename-delete/orphan/quota/zoned; writer emits a clean checkpoint.
-- [x] **JFS/JFS2**: done 2026-12-24 (NyaFs 1.39.0) - `JfsJournalReplay` replays the inline log into an image copy: `s_logpxd`, log superblock (`LOGREDONE`/`LOGMOUNT`), log page header/trailer + `findEndOfLog`, backwards `lrd` record walk to `LOG_SYNCPT`, commit filtering (`LOG_COMMIT`/`backchain==0`), `LOG_REDOPAGE` after-image segments (`LOG_INODE`/`LOG_DTREE`/`LOG_XTREE`/`LOG_BTROOT`/`LOG_DATA`), newest-first byte dedupe, `LOG_NOREDOPAGE`/`LOG_NOREDOINOEXT` filters; `LOG_UPDATEMAP` is ignored. `JfsReader` implements `IReadCompleteness`/`IsComplete` + `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; errors fall back to the committed tree. Fixtures base/dirty + generator `make_jfs_journal_fixture.py`, `JfsJournalTests` 4/4. Oracle `jfs_fsck --replay_journal_only` (fixed jfsutils 1.1.15 source: distro package has an `afterdata` symbol collision). Unsupported: inline log only, external journal/allocation-map side effects (UPDATEMAP/IAG/dmap) not applied; writer emits a clean log.
-- [x] **ReiserFS 3.6**: done 2026-12-24 (NyaFs 1.42.0) - `ReiserfsJournalReplay` replays the internal standard journal (8192 data blocks at block 18 + header at block 8210): journal header fast path and full scan (descriptor `ReIsErLB` magic, matching commit at `(offset+len+1)%size`, transaction/mount ids, trans_max), desc/commit target list with wrap, volume/reserved-area checks, copy-on-write replay image, superblock re-read; `ReiserfsReader` exposes `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError` (+ `IsComplete`), errors fall back to the committed tree. Fixtures base/dirty + generator `make_reiserfs_journal_fixture.py`, `ReiserfsJournalTests` 4/4 (ReiserFS filter 30/30). Oracle `reiserfsck --check -y -f`: 2 transactions replayed, No corruptions found. Unsupported: external journal device, 3.5 fixtures, no checkpoint/writeback of the replayed journal; writer emits a clean journal.
-- [x] **OCFS2**: done 2026-12-24 (NyaFs 1.41.0) - `Jbd2JournalReplay.ReplayExternal` + `BlockOverlayStore.CopyPatchedTo` provide generic JBD2 replay; `Ocfs2Reader` finds `journal:*` system files, maps the journal inode through its extent list, treats a clean `s_start=1` with empty block 1 as clean, and applies committed JBD2 blocks to an image copy; errors set `JournalError`/`IsComplete=false` and fall back. `Ocfs2Reader` exposes `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`. Fixtures base/dirty + generator `make_ocfs2_journal_fixture.py`, `Ocfs2JournalTests` 4/4 (OCFS2 filter 29/29). Oracle `fsck.ocfs2 -fFy`: Replaying slot 0's journal, hello `OCFS2 REPLAYED!!`, other unchanged, All passes succeeded. Unsupported: orphan cleanup/slot-map/quota/journal reset; writer emits a clean journal.
-- [x] **GFS2**: done 2026-12-24 (NyaFs 1.43.0) - `Gfs2JournalReplay` + `Gfs2Reader`: maps `journal0` through `jindex` and its pointer tree, finds the newest valid log header (`gfs2_find_jhead`: binary search + forward scan, `lh_hash`/`lh_crc`/`lh_blkno` validation, clean on `GFS2_LOG_HEAD_UNMOUNT`), and scans the active region `[lh_tail, lh_blkno)` twice: pass 0 collects revoke descriptors/`LB` blocks (newest wins, wrap rule), pass 1 replays metadata descriptors (magic-checked) and JDATA entries (restoring `GFS2_MAGIC` when escaped); log headers inside the region are validated and skipped. Replay uses an image copy (caller buffer unchanged). `Gfs2Reader` exposes `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError` (+ `IsComplete`); errors fall back to the committed image with `IsComplete=false`. Writer fixed: `lh_crc` is now computed after `lh_addr`/`lh_jinode` are written. Fixtures `gfs2-journal-base.img.gz` / `gfs2-journal-dirty.img.gz`, generator `make_gfs2_journal_fixture.py`, `Gfs2JournalTests` 4/4 (GFS2 filter 26/26). Oracle `fsck.gfs2`: `-n` reports the dirty journal, `-y` replays `2 of 2 journaled data blocks` and `1 of 2 metadata blocks`, then all passes are clean. Unsupported: single `journal0` only, statfs updates and journal cleaning/writeback are not applied; writer emits a clean journal.
-- [x] **HFS+**: done 2026-12-24 (NyaFs 1.38.0) - `HfsPlusJournalReplay` replays the in-FS journal into an image copy: volume header Journaled bit/journalInfoBlock -> JIB (BE flags/offset/size, NeedInit/external), `JNLx`/`JHDR` header (BE/LE, checksum, start/end/size/blhdr_size/jhdr_size), circular `block_list_header` chunks (checksum, block_info, CHECK_CHECKSUMS, killed blocks, wrap, coalesce by target offset=bnum*bsize). `HfsPlusReader`: `IReadCompleteness`/`IsComplete` + `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; errors fall back to the committed tree. Fixtures base/dirty + generator `make_hfsplus_journal_fixture.py`, `HfsPlusJournalTests` 4/4 (HFS+ group 28/28). Unsupported: external journal, old JHDR, relocation/history; writer emits no journal.
-- [x] **UBIFS**: done 2026-12-24 (NyaFs 1.44.0) - `UbifsJournalReplay` + `UbifsReader` (`IReadCompleteness`/`IsComplete`, `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`): dirty master (`UBIFS_MST_DIRTY`), log-ring scan from `master.log_lnum` (CS with `cmt_no` check, REF nodes to buds validating `jhead/lnum/offs` and duplicates, stop on empty LEB/older sqnum), each bud LEB scanned from `bud.offs` (magic/len/CRC/pad), replay entries `INO` (nlink 0 = delete, O_TMPFILE re-link), `DATA`, `DENT`/`XENT` (target inum 0 = delete, parent+name match), `TRUN` (range-remove data blocks), sorted by `sqnum` and applied to the in-memory tree; errors set `JournalError`, keep the committed tree with `IsComplete=false`, caller buffer unchanged. Fixtures `ubifs-journal-base.img.gz` (19 LEBs, 3 files) / `ubifs-journal-dirty.img.gz` (update/add/delete/truncate, 2 bud LEBs), generator `make_ubifs_journal_fixture.py`, `UbifsJournalTests` 4/4 (UBIFS filter 16/16). Oracle note: the WSL kernel has no `ubifs`/`ubi` modules and `fsck.ubifs` needs `/dev/ubi`, so no kernel/fsck oracle was run; semantics were checked against `fs/ubifs/{replay.c,log.c,scan.c,recovery.c,tnc.c}`. Limitations: read-only overlay without master/log/LPT/lprops/orphan/size-recovery writeback; strict scan without torn-tail recovery; AUTH/HMAC not verified; mismatched master-copy recovery not implemented.
-
-General approach: prefer applying committed records to an in-memory copy/overlay (don't modify the file), report `journal=dirty / not replayed` and `IsComplete=false` when replay is missing or fails; for `store` either reject dirty volumes explicitly or replay before building. Tests: synthetic dirty images with one transaction + fixtures, oracles (`e2fsck -p`, `ntfsfix`, `xfs_repair`, `bfs_shell checkfs`, etc.).
-
-## 2026-12-21: Deleted-file recovery for QNX EFS/ETFS — DONE (2026-12-24)
-
-The `fs.qnxefs` and `fs.qnxetfs` readers have an opt-in recovery mode (`new QnxEfsReader(data, null, RecoverDeleted: true)` / `new QnxEtfsReader(data, null, RecoverDeleted: true)`) that exposes recovered regular files under `/lost+found` and leaves the default live tree unchanged.
-
-- [x] **QNX EFS (F3S)**: implemented in `Plugins/NyaFsAncientFs/QnxEfsReader.cs` (`RecoverDeleted`, `RecoveryIncomplete`, `RecoveredFileCount`). Ports the `qnxprobe` `recover_deleted()` scan: all `ALLOC`/`DELETE` extents not used by the live tree, supersede/next history chains, newest directory entry selection (`NO_SUPER`, mtime, unit/extent), chain validation against free/live/wrong-type/overlapping extents, leftover deleted/superseded extent attribution by live/deleted directory chains, and `/lost+found` categories `deleted/`, `unrecoverable/`, `old/`, `unnamed/` (parent paths preserved, names sanitized, `~N` collision suffixes). Unresolvable chains become empty `unrecoverable/` entries and set `RecoveryIncomplete`. Synthetic LE/BE fixtures recover all six `qnxprobe`/`efs.known.json` candidates with matching SHA-256; real `efs-qnx.img.gz` recovers `deleted/this_file_is_removed` (16 B, equal to live `this_file_is_a_copy`) and `old/this_file_is_large` (10240 B superseded extent).
-- [x] **QNX ETFS**: implemented in `Plugins/NyaFsAncientFs/QnxEtfsReader.cs` (same properties). Active transaction pages are replayed in `(sequence, physical page)` order with page history; historical `.filetable` snapshots detect regular-file slots (`fid >= 6`) that disappear or get `pfid == 0xFFFF`, parent path is taken from the previous snapshot, and content is rebuilt from pages present before deletion. Complete files go to `/lost+found/deleted/...`; missing/reused clusters are filled with `0xFF`, placed under `/lost+found/incomplete/...` and set `RecoveryIncomplete`. Historical renames on the same fid are not deletions. Real `etfs-test_image.bin.gz` recovers deleted `this_file_is_removed` from the historical fid 8 page; invalidating that page's transaction record yields `incomplete/this_file_is_removed` while the live tree stays intact.
-- [x] Tests: `NyaFsTests/QnxRecoveryTests.cs` 5/5 (EFS synthetic LE/BE, real QNX EFS recovery, real ETFS removed file, ETFS incomplete history) plus existing `QnxFlashFsTests` 15/15; default readers (`RecoverDeleted = false`) expose no `/lost+found` and keep the live tree unchanged. Docs `docs/qnxefs.md` and `docs/qnxetfs.md` updated. Recovery is read-only and regular-file-only.
-
-## 2026-12-24: SpartaDOS / BW-DOS (.atr) — stage 1 reader DONE
-
-- [x] Read-only SpartaDosReader + s.spartados plugin (aliases spartados/sparta-dos/bwdos/bw-dos/atari-spartados, Stage 1): ATR 128/256/512-byte sectors, boot sector version 0x11/0x20/0x21, root map, bitmap, sector-map chains with sparse sector 0, 23-byte directory entries (deleted skip, subdirectories, locked→0444, timestamps), multi-map files, nested directories, case-insensitive lookup, IsComplete/IDirectoryIdentity, VolumeName/Version/TotalSectors/FreeSectors/RootMap/IsFreeSector. Synthetic fixture spartados-test.atr.gz + generator make_spartados_fixture.py; NyaFsTests/SpartaDosTests.cs 4/4; docs docs/spartados.md.
-- [ ] Stage 2 (TODO): writer + real SDX/toolkit ATR fixtures and external checker.
+# TODO / backlog
+
+Источник идей: разбор OFRAK (2026-12-01, https://github.com/redballoonsecurity/ofrak).
+Память проекта: `plans/plan-0019`, `plans/plan-0020`, `decisions/dec-0011`.
+
+## OFRAK-производные
+
+### P1. NAND OOB/ECC эвристики (сделано; ждёт реальных дампов)
+- [x] `NyaFsNand`: классификация OOB — `ALL_FF`, `ECC_ONLY` (Linux MTD large-page:
+      `[0,40)` erased, `[40,64)` = 8×3 Hamming), `TAGGED` (YAFFS2 `FF 55` + 16B LE),
+      `MIXED`.
+- [x] small-page OOB (≤16 байт): byte 5 = bad-block marker, строгий порог FF вне BBM.
+- [x] exact Linux MTD soft-Hamming verify по 256-байтным секторам
+      (`ecc_sw_hamming_calculate`) как сигнал геометрии; сверено с C-референсом.
+- [x] YAFFS2 `n_bytes` sanity при выборе `(page, oob)`.
+- [x] `nandinfo`: OOB class, ECC `valid/checked`.
+- [x] Тесты: large-page (2048+64) valid/broken Hamming, YAFFS2 (2048+64),
+      small-page (512+16); существующие NandTests (OOB=0xFF) не ломаются.
+- [ ] Проверить на реальных дампах (BCH/иные layout'ы) — нужно 2-3 образца.
+
+### P2. UF2 и Intel HEX (read-only)
+- [x] `image.uf2` — 512-байтные блоки (`UF2\n`), payload, target address, family;
+      сборка `firmware.bin` по адресам, пропуски `0xFF`.
+- [x] `image.ihex` — записи Intel HEX (00/01/02/03/04/05), проверка CRC,
+      сборка `firmware.bin`, `entry`.
+- [x] Тесты `NyaFsTests/McuImageTests.cs` (UF2/IHEX round-trip, битые магии/CRC).
+- [x] Пропагация в `nyaimagetool` (проект + sln + tests csproj; 1.8.8, коммит `7e8010f`).
+
+### P3. Analyzer-атрибуты в `inspect` (сделано)
+- [x] entropy / strings / magic по ресурсу: `inspect --analyze`, `--entropy`,
+      `--strings`, `--magic` (`BlobAnalyzer`, сэмпл ≤16 МиБ).
+- [x] Тесты `NyaFsTests/BlobAnalyzerTests.cs` (энтропия, строки, magic, CLI).
+
+### P4. UEFI FV/FFS (read-only, при появлении корпуса)
+- [ ] Firmware Volume / FFS / sections; OFRAK зовёт `uefiextract`, мы можем нативно.
+- [ ] Отложено до реального образца.
+
+Не берём: rar/7z/apk, TRX (уже `NyaFsTrx`), SquashFS (наш шире: 1.x–4.0, LE/BE,
+writer), GUI/async/дизассемблеры.
+
+## Хэши образов и файлов (верификация)
+- [x] Команда `hash`:
+  - [x] файл на диске / образ (потоково, буфер 1 МиБ);
+  - [x] файл/каталог внутри загруженного образа (`File.Content`, raw-байты);
+  - [x] алгоритмы: SHA-256 (default), MD5, SHA-1.
+- [x] Вывод `<hex>  <path>` (совместим с `sha256sum`).
+- [x] `hash verify <manifest>` и `hash fs verify <manifest>`; алгоритм по длине хэша.
+- [x] Опционально: `sha256` в `inspect` (`--hash[=algo]`) и `ls --hash[=algo]`.
+- [x] Тесты `NyaFsTests/HashTests.cs` (local/FS verify, рекурсия).
+- [ ] Прогон на реальном >2 ГБ образе (стриминг уже есть; низкий приоритет).
+- [x] Пропагация в `nyaimagetool` (1.8.8, коммит `7e8010f`).
+
+## U-Boot / Android (из plan-0011)
+- [x] U-Boot environment: `crc32` + NUL-separated `key=value`, read/write
+      (`whats-env.bin` — реальный образец; `image.env`).
+- [x] Raw ARM64/RISC-V Linux `Image` (magic `ARM\x64` @0x38) и `Image.gz`
+      (`openwrt/...-imx8m-kernel.bin` — реальный образец).
+- [x] Legacy uImage: standalone(1)/firmware(5)/script(6)/filesystem(7)/kernel_noload(14)
+      — это отдельные payload'ы, маппинг в kernel не нужен; detect + payload работают.
+      Опционально осталось чтение `.scr` как файла.
+- [x] Android boot header v4 и `vendor_boot` (`VNDRBOOT`), reader + writer.
+- [x] FIT: свойство `script` (FIT boot script) в `FitPlugin.GetImages`.
+
+## Ждут образцов / корпуса
+- [ ] NAND с BCH/иными layout'ами — проверить P1 на 2-3 реальных дампах.
+- [ ] UEFI FV/FFS (P4) — нужен реальный BIOS/OVMF.
+- [ ] i.MX NAND FCB/DBBT (plan-0017) — нужен i.MX6/7 NAND-дамп.
+- [ ] Bootloader mkimage типы (plan-0012) — нужны образцы.
+- [ ] DJI xV4 / Android OTA `system.new.dat.br` (plan-0016).
+
+## Bootloaders (BB / ZYNQ)
+- [x] TI MLO (`BB/ref/MLO`): GP header (`size=0x40`, `addr=0x0C`) + `CHSETTINGS`
+      @0x14, second header @0x40, ARM SPL code @0x20B, U-Boot SPL strings
+      @0x14CE8; `u-boot.img` — обычный legacy uImage.
+- [x] `image.ti-mlo` read-only parser (GP header + CHSETTINGS + SPL payload); tests `TiMloTests.cs`; real `BB/ref/MLO` -> U-Boot SPL 2013.04, load 0x402F0400.
+- [x] Xilinx Zynq `BOOT.bin`/`mtd0`: 8 ARM векторов, `0xAA995566`/`XLNX` @0x20,
+      boot header, partition table @0x8C0 (0x40-байтные записи, имена
+      32-бит word-swapped: `Zynq7007_miner.elf`, `u-boot.elf`).
+- [x] `image.zynq-boot` read-only parser (boot header + image/partition tables, word-swapped names); tests `ZynqTests.cs`; real BOOT.bin/mtd0 -> 3 partitions.
+
+## NAND
+- [x] AM1130 `V2/.../NAND_Micron_s21_pro_2025.bin` (285 МБ): page 2048, oob 128,
+      block 128K, 13 regions, Android boot @0x1200000/@0x2200000, UBI
+      `config_data` (40 PEB) и `nvdada_log` (1480 PEB); bad blocks unknown,
+      Linux MTD Hamming не совпал (вендорский ECC/BCH).
+
+## WhatsMiner (survey 2026-12-03)
+- [x] Контейнер `image.whatsminer` (`Whatsminer-M*x-all-*.bin`, magic `3F 0A 64 AE`):
+      таблица моделей (`h6os`/`h616`/`1920`+`h3`/`h6os`/`h616`), payload'ы ленивыми окнами.
+- [x] Тесты `WhatsMinerTests.cs`; реальный `Whatsminer_m2x_m3x_m5x_02_2024.bin` — 5 payload'ов.
+- [x] WTY SD: `fit-image.fex/kernel@1` — gzip raw ARM64 Image (9.7 МБ), **без initramfs**;
+      в ядре есть `decrypt_to_file`/`get_initd_programs`, `skcipher`, строки
+      «Encrypted rootfs data is corrupted» — rootfs расшифровывается в ядре.
+- [x] `rootfs.fex` — LUKS1 (aes-xts-plain64/sha256); ключа нет в U-Boot env,
+      `boot-resource.fex` и `data.fex`; вероятно, в `.rodata` ядра или выводится
+      из железа. Нужен разбор `decrypt_to_file`/поиск константы.
+- [ ] Расшифровка payload'ов (`h6os`/`h616`/`1920-*`): entropy 8, `h6os` начинается
+      `7c a5 5b 9a fe 0a 79 8c`; `upgrade-whatsminer-h6-*.bin` = тот же поток без
+      4-байтного префикса. Нужен ключ/алгоритм.
+- [ ] `upgrade-whatsminer-h6-*.bin` (без магии, весь зашифрован) — после расшифровки.
+- [ ] SD Phoenix-образы WhatsMiner (WTY): rootfs LUKS, без ключа только метаданные.
+
+## Прочее
+- [x] Golden: инструментальный `golden.json` удалён; регрессия скипается при
+      отсутствии файла, перегенерация — `NYAIMAGETOOL_REGEN=1`; dev-golden ведётся.
+
+## 2026-12-03: bootloaders / NAND chips / WhatsMiner kernel
+- [x] `image.zynq-boot` + `image.ti-mlo` plugins, 7 tests; children are lazy windows.
+- [x] Amlogic `nand_flash.c`: TC58NVG1S3HBAI4 and MT29F2G08-A -> page 2048, OOB 64, block 128K, BCH8 (OOB 64).
+      Toshiba no-spare dump (256 MiB) is detected as logical MTD (page 2048/oob 0, 2048 blocks).
+      `MT29F2G08ABAEAWP_20250928_200111.bin` = 131072 x 2112, but only 202 written pages (test dump) -> no anchors, rejected.
+- [x] WhatsMiner h6os-20220422 kernel (8 196 104 B) IDA map: base 0xffffff8008080000,
+      `decrypt_to_file` 0xffffff80083fd020, `get_initd_programs` 0xffffff80083fd77c,
+      `decrypt_file` 0xffffff80083fccac, `skcipher_process` 0xffffff80085e3554 (AES-256-CBC, key @0xffffff8008510100, IV @0xffffff8008610100).
+- [ ] try the static key/IV against the encrypted initrd / rootfs candidates.
+
+## 2026-12-03: WhatsMiner LUKS rootfs (solved for 0520)
+- [x] Key is inside the built-in initramfs `/sbin/crypt-test`, not in /etc of the rootfs.
+- [x] 0520 `crypt-test` passphrase (works): `BC4WWvxatc11fDzBBDbtXtxb#aSW@FT#XbTveCrrG%3B#v2#ABQb@aAvs14$XGDe`; `-open-old` uses `Microbt>>ant!`.
+- [x] 0520 `rootfs.fex` opened with cryptsetup (LUKS1 aes-xts-plain64/sha256) and mounted read-only; no crypt refs inside.
+- [x] 0422 initramfs decrypted: AES-256-CBC key @file 0x490100, IV @0x490120; blob @0x590100 size 0x1A8CA0; XZ -> 5 101 568 B cpio, contains 167 432 B static `crypt-test` (cryptsetup 2.3.5).
+- [ ] 0422 passphrase differs; `crypt-test` has only `Microbt>>ant!` visible and a custom `lib/setup.c` path. Needs reversing/emulation (qemu-arm runs it).
+- [ ] Full dev suite did not finish in ~35 min (interrupted); targeted Zynq/TiMlo 7/7 pass, previous baseline 651/651.
+
+## 2026-12-03: WhatsMiner LUKS SOLVED
+- [x] 0422 h6os passphrase (66 chars): `BC4WWvxatc11fDzBBDbtXtxb#aSW@FT#XbTveCrrG%3B#v2#ABQb@aAvs14$XGDelo`; rootfs opens and mounts (20220422.18.REL).
+- [x] 0520 h6os passphrase = same minus trailing `lo` (64 chars); `-open-old` = `Microbt>>ant!`.
+- [x] Key is in the built-in initramfs `/sbin/crypt-test`, not in /etc (mounted rootfs has no crypt/LUKS refs).
+- [x] Method for unknown builds: decrypt kernel initramfs (AES key/IV in kernel), run `crypt-test` under qemu with a LUKS header patched to a huge keyslot iteration count, dump /proc/pid/mem and read the passphrase.
+- [ ] M3x-h616-20240124.11 uses a different passphrase; repeat the same method if needed.
+
+## 2026-12-03: WhatsMiner LUKS password survey
+- 2019 images (H6-20190404, H3-M3-20190404): rootfs is plain ext4, no LUKS.
+- h3-20200917 / h6-20210109: LUKS, password `Microbt>>ant!`.
+- h6os-20210520: 64-char base; h6os-20220422: base + `lo` (66).
+- h3-20220422, M3x-h616-20220729, M3x-h616-20240124: LUKS, passwords unknown; vendor AES key/IV same across kernels but initramfs blob not found in kernel/FIT.
+- [ ] private plugin `NyaFsMinerCrypto`: `image.luks` (LUKS1 read-only, password/keyfile, AES-XTS+PBKDF2+AF), `fs.cpio`/`image.initramfs` (gzip/xz/newc), WhatsMiner AES-CBC wrapper with vendor key; known passwords in a private table.
+
+## 2026-12-03: LUKS1 plugin (public)
+- [x] `image.luks` in `Plugins/NyaFsLuks` (public, read-only): LUKS1 aes-xts-plain64/sha256, PBKDF2 + AF splitter + AES-XTS, payload -> `rootfs` child.
+- [x] Passphrase resolution: env `NYAIMAGETOOL_LUKS_PASSPHRASE` / `NYAIMAGETOOL_LUKS_KEY_FILE`, KeyStore `luks/<uuid>`, `plugins/keys/luks/<uuid>.key|.bin|.txt`; no key -> metadata-only with UUID and `key=missing`.
+- [x] AF uses the hash block index (0), not the stripe index; XTS pre-whitens the sector with the tweak (verified against cryptsetup/dm-crypt).
+- [x] Fixture `NyaFsTests/Fixtures/luks/test-luks1.img` (2 MiB) + `LuksTests` 7/7; dev targeted 33/33.
+- [x] Propagated to `nyaimagetool/Plugins/NyaFsLuks` (NyaFs 1.9.1); tool LuksTests 7/7, real 0520 rootfs -> ext4.
+- [ ] Next: private `image.whatsminer-initramfs` (AES-256-CBC wrapper + cpio; core cpio already handles 070701).
+
+## 2026-12-03: WhatsMiner initramfs plugin (private)
+- [x] `image.whatsminer-initramfs` in `nyaimagetool_own/NyaFsWhatsMinerInitramfs` (dev copy gitignored): AES-256-CBC vendor key/IV -> XZ -> newc cpio; explicit `load ... all whatsminer-initramfs` or `.wmi`.
+- [x] Locator: 16-byte aligned XZ-magic scan, XZ footer (CRC32 + YZ), core `fs.cpio`; exposes `initramfs`.
+- [x] Real 0422 kernel: blob @0x590100, cpio 5 101 568 B, `sbin/crypt-test` visible; fixture/tests 3/3.
+- [x] LUKS README documents inspect/load/ls/extract, env/key-file/KeyStore usage.
+
+## 2026-12-03: WhatsMiner LUKS passphrase extractor (private tool)
+- [x] `nyaimagetool_own/tools/whatsminer_luks_pass.py`: runs vendor `crypt-test` under qemu-arm with the LUKS keyslot iteration count patched to `0x7fffffff`, dumps guest memory, verifies every printable candidate against the original header (real PBKDF2 + AF merge + MK digest).
+- [x] Inputs: raw ARM64 kernel (finds AES-CBC + XZ initramfs, fixes the 6-vs-16-byte XZ magic compare), newc cpio, or sysroot + `--crypt-test`; `--try` for a known passphrase, `--limit` for the scan.
+- [x] h3-20220422 solved (UUID 80f7b2b6-65d7-4bc3-948f-9c4b247957b0); 0520/0422 re-verified. Passphrases imported into the KeyStore as `luks/<uuid>` and documented in `nyaimagetool_own/tools/README.md`.
+- [x] M3x-h616-20240124: LUKS rootfs exists, but the FIT has no ramdisk and the kernel has no AES-CBC/XZ initramfs with the vendor key/IV (4-byte aligned scan, common magics), no dm-crypt, no crypt-test; env/DTB contain no passphrase -> not recoverable from the image.
+
+## 2026-12-03: M3x-h616-20240124 — initramfs found, key is in efuse
+- [x] The initramfs IS in the kernel Image: encrypted blob at `0x5330E0`, size `0x1A7700` (1 735 424 B), ends at the size field `0x6DA7E0` (`ldr x27, [x22, #0x7e0]` with x22=0x6da000).
+- [x] Reversed the loader (0x50283C): `cbc(aes)`, IV from `0x440120`, key copied from `0x440100` only as a fallback when the secure-monitor read fails; the secure key comes from `rd_key` via SMC `0xB2000010` (wrapper at `0x251ACC`, `smc #0` at `0xE160`).
+- [x] The blob does not decrypt with the built-in key (CBC/ECB/CFB/OFB/CTR, IV variants, byte/word-swapped key, every 16-aligned keystream start, ~170k candidate keys from kernel and all .fex) -> the image is encrypted with the efuse/secure key, which is not in the image.
+- [x] No IKCONFIG; `rd_key`/SMC means QEMU boot cannot help (SMC fails -> fallback key -> `decompressor failed`). Next would need a device-side key dump (call `0xB2000010`) or a factory key.
+
+## 2026-12-03: h616 SD images / 8-byte initramfs alignment
+- [x] `image.whatsminer-initramfs` and the passphrase tool now scan 8-byte aligned offsets: h616-2022 stores the blob at `0x531BB8` (8 mod 16), not 16-aligned. Fixture `WhatsMiner/Tests/...initramfs-enc-off8.bin` (blob at 0x808), WMI+Luks tests 11/11.
+- [x] LUKS detection through the WTY container verified on h6os-0422 and h616-2022: inspect shows `rootfs.fex [Unknown/luks]` -> ext4 child; `load <img>` + `ls /` works with KeyStore profiles.
+- [x] h616-20220422 (`47d53299-...`) and h616-20220729 (`7e211839-...`) passphrases recovered; the 64-char base + 2-char suffix brute force is automated in `nyaimagetool_own/tools/whatsminer_luks_suffix.py`.
+- [x] M3x-20240115 also uses the efuse `rd_key` path; 2-char suffix does not match 2024 images. 2025 h616 image encrypts the whole kernel payload (entropy 7.95, no magic).
+
+## 2026-12-05: WhatsMiner 2026 (`.ima`, V003, encrypted kernel) — deferred
+- [x] `image.ima` (CHIPSENIMA v1.0) в `Plugins/NyaFsWhatsMiner`: 26 записей,
+      active `p2` / stock `p2_stock`, дети LUKS/FIT/U-Boot/eGON/env; `WhatsMinerTests` 5/5.
+- [x] 2025-12-09 `.ima`: rootfs LUKS `V003` (suffix `214f`), 2024-блоб `crypt-test`
+      и 39 вариантов не подошли; плагин отдаёт только LUKS-метаданные.
+- [x] 2026-04-16 all-in-one: 3 payload'а (`h616`, `1011...-h616`), вендорский поток
+      `7c a5 5b 9a...`, LUKS внутри нет.
+- [x] FIT `kernel@1` зашифрован целиком (`data` 0x46B340): AES-128/192/256
+      CBC/ECB/CTR/CFB/OFB/XTS, `rd_key`/`antiv` + производные ключи/IV, IV-префикс,
+      поиск gzip/XZ/LZMA/ARM/DTB — ничего; распаковка gzip/deflate/xz/lzma/bz2/zstd
+      не идёт. В U-Boot 2026 есть `smc tee decrypt with ssk` / `ssk encrypt failed`
+      -> ядро идёт через TEE/SSK, а не через keybox `rd_key`.
+- [x] 2026-12-24: `MSK_H616_H618_17_07.ima` (из `MSK_H616_H618_17_07.ima.zip`,
+      packaged.link; 229 613 904 Б) — тот же CHIPSENIMA v1.0 (26 записей),
+      отдельный плагин не нужен. Активные `rootfs`/`data` — LUKS `V003`
+      (UUID `d8a042a1-…`/`21cb28a0-…`, суффиксы `!O`/`|~`) не открыты;
+      `stock/rootfs` — `V002` (`4ffb58e4-…`, суффикс `ha`) **открыт**:
+      `V002_BASE` (64 Б из 2024-блоба) + суффикс -> ext4 65 011 712 Б
+      (`NyaFsLuks` + `NYAIMAGETOOL_LUKS_KEY_FILE`, ключ в
+      `altminers/mskminer/artifacts/luks/4ffb58e4-….key`); `stock/data` — ext4.
+      `boot`/`env`/`recovery` FIT `kernel@1` 4 633 408 Б зашифрован (тот же
+      SHA-256 FIT, что у стока 2025-12-09; в U-Boot Oct 2025 —
+      `smc tee decrypt with ssk`). Разбор/хэши:
+      `altminers/mskminer/docs/whatsminer_h616_ima.md`, `scripts/whatsminer_ima.py`.
+- [ ] 2026 kernel: снять расшифрованное ядро с 2026-платы (после U-Boot) или вызвать
+      тот же TEE/SMC decrypt на блобе; затем достать initramfs/`crypt-test`.
+- [ ] 2026 V003: получить `crypt-test` из 2026 initramfs (нужен расшифрованный
+      `kernel@1`/U-Boot TEE/SSK или плата), добавить ветку V003 в
+      `WhatsMinerLuksPassphrase` + `whatsminer_h616_decrypt.py`, проверить на
+      `wm-h616-20251209.ima` и активных `MSK_H616_H618_17_07.ima`
+      (`rootfs` `d8a042a1-…`, `data` `21cb28a0-…`).
+- [ ] 2026 all-in-one payload'ы: тот же вендорский поток, ждут ключ/алгоритм.
+
+## 2026-12-14: ext4 — остаток после 1.26.1 (оценка практической ценности)
+
+Закрыто в 1.26: mke2fs default profile (flex_bg, sparse_super, resize_inode, orphan_file, dir_nlink/large_file/huge_file, signed hash) и htree dir_index (dx_root/dx_node/leaves, HALF_MD4, <=2 уровня, чтение и запись).
+
+- [x] **Проверка metadata_csum в reader** (сделано 2026-12-23, NyaFs 1.35.2) — `Ext2FsReader` реализует `IReadCompleteness`: `IsComplete`, `ChecksumErrors`/`ChecksumErrorCount`, полный скан `VerifyMetadataChecksums()`; лениво проверяются superblock, GDT, bitmap'ы (с пропуском `*_UNINIT`), inode, dir/dx/extent/xattr-блоки; `ExtChecksum` дополнен примитивами. Тесты `NyaFsTests/ExtChecksumTests.cs` 14/14 (реальные mke2fs-фикстуры + порча каждого типа метаданных). Оракул e2fsprogs: формулы сверены с `csum.c`; не проверяются orphan-file блоки/бэкап-superblock, JBD2 replay по-прежнему нет.
+- [x] **Файловые дыры/unwritten (sparse)** (2026-12-24, NyaFs 1.45.0) — модель `FileRange` (`Hole`/`Unwritten`, `FilesystemEntry.FileRanges`/`Items.File.FileRanges`), `IFilesystemSparseBuilder` + `BaseFsReader`/`BaseFsWriter`; ext2/3/4 reader/writer (ext4 `ee_len>32768`, XFS bit63 unwritten + holes; ext2/3 holes через нулевые block map pointers, Unwritten→Hole) и опции `ext4/ext2/ext3/xfs.sparse-files` (`auto` сохраняет, `true` генерирует Hole из нулевых блоков при отсутствии ranges, `false` пишет плотно; `inline_data` обходится для sparse). Тесты `NyaFsTests/SparseFilesTests.cs` 5/5; oracle `e2fsck -fn` и `xfs_repair -n` clean. Ограничения: ranges блочные (полный блок/последний неполный), нет частичных дыр и `fallocate`-генерации Unwritten; другие ФС пока плотные.
+- [ ] **ea_inode** (ценность: низкая-средняя) — xattr больше одного внешнего блока (редкие большие/множественные атрибуты); обычные `security.selinux`/`user.*` уже влезают в один блок.
+- [ ] **Случайный `s_hash_seed`, запись TEA/legacy hash** (ценность: низкая) — seed=0 и HALF_MD4 валидны и проверены e2fsck/mount; отличие только от «как у mke2fs».
+- [ ] **large_dir / 3-й уровень htree (>1.5M имён)** (ценность: низкая) — на образах <2 ГиБ практически не встречается; сейчас чистый отказ.
+- [ ] **lost+found и журнал 4–8 МиБ как у mke2fs** (ценность: косметическая) — e2fsck/mount не требуют; влияет только на байтовое сходство с mkfs.
+- [ ] **64-bit high halves** (ценность: низкая) — образы >16 ТиБ; streaming-writer уже пишет >=2 ГиБ с high=0.
+- [ ] **bigalloc, fscrypt, fsverity, casefold, project quotas** (ценность: низкая) — редкие корпоративные/шифрованные образы; fscrypt к тому же требует ключей. Делать только при появлении реального сэмпла.
+
+Приоритет, если возвращаться: metadata_csum verify -> ea_inode; остальное — по мере появления образов.
+
+## 2026-12-20: Journal replay для dirty-томов — вторая очередь
+
+Сейчас журналы/логи читаются «как есть»; writer’ы создают чистые тома. Для обычных образов прошивок этого достаточно, а для live-снимков/аварийно размонтированных томов (DIRTY, log_start != log_end и т.п.) metadata может быть неконсистентной. Откладываем во вторую очередь, пока не появятся реальные dirty-образы.
+
+- [x] **BFS** (BeOS/Haiku): сделано 2026-12-24 (плагин `NyaFsBfs`) — `BfsJournalReplay` проигрывает dirty-журнал в копию образа: `flags=DIRT`/`log_start != log_end`, `run_array` (count/max_runs/runs), multiple entries/runs, wrap кольца, валидация superblock при target block 0; `BfsReader` получил `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; ошибка → fallback на committed-дерево + `IsComplete=false`. Writer по-прежнему пишет чистый журнал. Синтетическая (по спеке `Journal.cpp`) dirty-фикстура `bfs-log-dirty.img.gz`, генератор `make_bfs_dirty_fixture.py`, тесты `BfsJournalTests` 4/4; Haiku `bfs_shell` проигрывает ту же фикстуру и `checkfs -c` чист.
+- [x] **ext2/3/4 (JBD2)**: сделано 2026-12-23 (NyaFs 1.35.3) — replay в память через `BlockOverlayStore` перед открытием superblock, исходный файл не меняется; `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; внутренний журнал inode 8, V1/V2, legacy без checksum и CSUM_V3 (+64bit), теги с UUID/SAME_UUID, escape, revoke, неподтверждённый хвост игнорируется, CRC32C descriptor/tag/commit/superblock; при ошибке `IsComplete=false`. Тесты `ExtJournalTests` 7/7. Не поддержаны: CSUM_V2, fast commit, внешний журнал; backup superblock не используется.
+- [x] **NTFS**: сделано 2026-12-24 (NyaFs 1.37.0) — `NtfsLogReplay` читает `$LogFile` через MFT record 2 / runlist, парсит restart page v1.1 (RSTR + MST/update-sequence), dirty-состояние (client_in_use_list/flags), RCRD pages и `LOG_RECORD`, применяет committed redo-actions в копию образа (`UpdateResidentValue`, `UpdateNonResidentValue` raw clusters, `SetNewAttributeSizes`, `UpdateMappingPairs` без resize, bitmap set/clear; MFT records через USA protect/deprotect). Свойства `NtfsReader`: `LogPresent/LogDirty/LogReplayed/LogReplayedActions/LogError` + `IsComplete`; ошибка → fallback на committed-дерево + `IsComplete=false`. Фикстуры `ntfs-log-base.img.gz` / `ntfs-log-dirty.img.gz`, генератор `make_ntfs_log_dirty_fixture.py`, тесты `NtfsLogTests` 4/4 (NTFS-набор 38/38); oracle `ntfsrecover` (WSL) проигрывает ту же фикстуру. Не поддержаны: log v2.0/fast-restart, multi-page records, undo, index-entry/attribute create/delete/resize; writer пишет clean 0xFF `$LogFile`.
+- [x] **XFS**: сделано 2026-12-24 (NyaFs 1.36.0) — `XfsLogReplay` проигрывает внутренний лог в память (копия образа): v2 записи, active chain по LSN/tail, unpack cycle data, redo-items `INODE` (core, bigtime/nrext64, DATA/EXT/ADATA/AEXT/DEV) и `BUF` (dirty map, inode-buffer `di_next_unlinked`, cancel-таблица); clean unmount record без replay. `XfsReader`: `IsComplete` (`IReadCompleteness`) + `LogPresent/LogDirty/LogReplayed/LogReplayedItems/LogError`; ошибка → fallback на committed-дерево + `IsComplete=false`. Реальная dirty-фикстура `xfs-log-dirty.img.gz` (320 МиБ), генератор `make_xfs_logtree_fixture.py`, `XfsLogTests` 4/4. Writer по-прежнему пишет mkfs-style clean-unmount запись. Не поддержаны: continued ops/транзакции через записи, DBROOT/ABROOT, intent/done items, EFI/EFD/IUNLINK/ICREATE/DQUOT/quota/XMI/XMD, внешний лог, non-LE log format; CRC записей лога и LSN-skip не проверяются.
+- [x] **Btrfs**: сделано 2026-12-24 (плагин `NyaFsBtrfs`) — reader проигрывает `log_root` tree log в память: inode items, DIR_LOG_INDEX/ITEM диапазоны, DIR_INDEX/ITEM, extent items (перекрытие/truncate), xattr items; свойства `LogTreePresent/LogTreeReplayed/LogTreeReplayedItems/LogTreeError`, при ошибке fallback на committed tree + `IsComplete=false`. Реальный dirty-снимок в `btrfs-logtree-dirty.img.gz`, тесты `BtrfsLogTests` 4/4. Writer по-прежнему пишет чистый снапшот. Не проигрываются: orphan cleanup, удаления xattr (если их нет в логе), quota/relocation, история снапшотов.
+- [x] **F2FS**: сделано 2026-12-24 (NyaFs 1.40.0) — `F2fsRollForwardReplay` при dirty checkpoint (`CP_UMOUNT_FLAG` clear) сканирует fsync-цепочку в warm-node curseg (`cur_node_segno/blkoff`), проверяет `cp_ver` (plain/CRC/NOCRC), накладывает NAT overlay для `FSYNC_BIT` узлов и добавляет dentry из inode с `DENTRY_BIT` (`i_pino/i_name`) в `ReadDir`; self-loop/ошибка → `RollForwardError`/`IsComplete=false`/committed fallback. `F2fsFsReader` реализует `IReadCompleteness` + `RollForwardPresent/Dirty/Replayed/ReplayedNodes/Error`; `F2fsCheckpoint` парсит curseg-поля и checksum. Фикстуры base/dirty + генератор `make_f2fs_rollforward_fixture.py`, `F2fsRollForwardTests` 4/4 (F2FS filter 17/17). Oracle `fsck.f2fs -f -d 1`: `record_fsync_data` для обоих inode/data, clean. Ограничения: только warm-node chain, overlay read-only, strict UTF-8 dentry add/replace, нет rename-delete/orphan/quota/zoned; writer пишет clean checkpoint.
+- [x] **JFS/JFS2**: сделано 2026-12-24 (NyaFs 1.39.0) — `JfsJournalReplay` проигрывает inline log в копию образа: `s_logpxd`, logsuper (`LOGREDONE`/`LOGMOUNT`), page header/trailer + `findEndOfLog`, обратный проход записей `lrd` до `LOG_SYNCPT`, commit-фильтр (`LOG_COMMIT`/`backchain==0`), `LOG_REDOPAGE` after-image сегменты (`LOG_INODE`/`LOG_DTREE`/`LOG_XTREE`/`LOG_BTROOT`/`LOG_DATA`), newest-first dedupe, `LOG_NOREDOPAGE`/`LOG_NOREDOINOEXT` фильтры; `LOG_UPDATEMAP` игнорируется. `JfsReader`: `IReadCompleteness`/`IsComplete` + `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; ошибка → committed fallback. Фикстуры base/dirty + генератор `make_jfs_journal_fixture.py`, `JfsJournalTests` 4/4 (JFS filter 17/17). Oracle `jfs_fsck --replay_journal_only` (fixed jfsutils 1.1.15: symbol collision afterdata in distro package). Ограничения: inline log only, external и allocation-map side effects (UPDATEMAP/IAG/dmap) не применяются; writer пишет clean log.
+- [x] **ReiserFS 3.6**: сделано 2026-12-24 (NyaFs 1.42.0) — `ReiserfsJournalReplay` проигрывает внутренний стандартный журнал (8192 блока @block18 + header @8210): journal header fast path (last_flush/first_unflushed/mount) и скан журнала (descriptor magic `ReIsErLB`, commit `(offset+len+1)%size`, tid/len/mount, trans_max), `journal_read_transaction` с целями из desc/commit и wrap, проверка границ/reserved-зоны, запись в копию образа, re-parse superblock после replay; `ReiserfsReader`: `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError` (+`IsComplete`), ошибка → fallback. Фикстуры base/dirty + генератор `make_reiserfs_journal_fixture.py`, `ReiserfsJournalTests` 4/4 (ReiserFS filter 30/30). Oracle `reiserfsck --check -y -f`: 2 transactions replayed, No corruptions found. Ограничения: только internal standard journal, 3.5 не покрыт, image не checkpoint'ится; writer пишет clean log.
+- [x] **OCFS2**: сделано 2026-12-24 (NyaFs 1.41.0) — `Jbd2JournalReplay.ReplayExternal` + `BlockOverlayStore.CopyPatchedTo` (общий JBD2 replay для ext4/OCFS2); `Ocfs2Reader` находит `journal:*` в system dir, маппит journal inode через extents, при валидном JBD2 header применяет committed-блоки в копию образа; чистый `s_start=1` с пустым block1 → clean; ошибка → `JournalError`/`IsComplete=false`/fallback. Свойства `Ocfs2Reader`: `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`. Фикстуры base/dirty + генератор `make_ocfs2_journal_fixture.py`, `Ocfs2JournalTests` 4/4 (OCFS2 filter 29/29). Oracle `fsck.ocfs2 -fFy`: Replaying slot 0's journal, hello `OCFS2 REPLAYED!!`, other unchanged, All passes succeeded. Ограничения: только JBD2 replay (без orphan cleanup/slot-map/quota/reset), writer пишет clean journal.
+- [x] **GFS2**: сделано 2026-12-24 (NyaFs 1.43.0) — `Gfs2JournalReplay` + `Gfs2Reader`: `journal0` через `jindex` и pointer tree, поиск головы (`gfs2_find_jhead`: binary search + forward scan, валидация `lh_hash`/`lh_crc`/`lh_blkno`, clean по `GFS2_LOG_HEAD_UNMOUNT`), два прохода по активной области `[lh_tail, lh_blkno)`: pass0 revoke-дескрипторы/`LB`-блоки (newest-wins, wrap), pass1 metadata (magic-проверка) и JDATA (escape → восстановление `GFS2_MAGIC`), LH внутри области валидируются/пропускаются; replay в копию `byte[]`, исходный массив не мутируется. `Gfs2Reader`: `IsComplete` + `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; ошибка → committed fallback + `IsComplete=false`. Исправлен writer: `lh_crc` считается после записи `lh_addr`/`lh_jinode`. Фикстуры `gfs2-journal-base.img.gz`/`gfs2-journal-dirty.img.gz`, генератор `make_gfs2_journal_fixture.py`, `Gfs2JournalTests` 4/4 (GFS2 filter 26/26). Oracle `fsck.gfs2`: dirty → `-n` видит dirty, `-y` проигрывает `2 of 2 journaled data` + `1 of 2 metadata` и проходит все pass'ы clean. Ограничения: один `journal0`, statfs/очистка журнала не пишутся; writer пишет clean журнал.
+- [x] **HFS+**: сделано 2026-12-24 (NyaFs 1.38.0) — `HfsPlusJournalReplay` проигрывает in-FS журнал в копию образа: volume header Journaled bit/journalInfoBlock → JIB (BE flags/offset/size, NeedInit/external), `JNLx`/`JHDR` header (BE/LE, checksum, start/end/size/blhdr_size/jhdr_size), кольцевые `block_list_header` чанки (checksum, block_info, CHECK_CHECKSUMS, killed blocks, wrap, coalesce target offset=bnum*bsize). `HfsPlusReader`: `IReadCompleteness`/`IsComplete` + `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`; ошибка → committed fallback. Фикстуры base/dirty + генератор `make_hfsplus_journal_fixture.py`, `HfsPlusJournalTests` 4/4 (HFS+ group 28/28). Ограничения: external журнал, старый JHDR, relocation/history; writer журнал не пишет.
+- [x] **UBIFS**: сделано 2026-12-24 (NyaFs 1.44.0) — `UbifsJournalReplay` + `UbifsReader` (`IReadCompleteness`/`IsComplete`, `JournalPresent/JournalDirty/JournalReplayed/JournalReplayedBlocks/JournalError`): dirty master (`UBIFS_MST_DIRTY`), скан log-кольца от `master.log_lnum` (CS с проверкой `cmt_no`, REF-ноды → buds с проверкой `jhead/lnum/offs` и дублей, остановка на пустом LEB/старом sqnum), скан каждого bud LEB с `bud.offs` (magic/len/CRC/pad), replay-записи `INO` (nlink 0 → удаление, O_TMPFILE re-link), `DATA`, `DENT`/`XENT` (target inum 0 → удаление, match по parent+name), `TRUN` (удаление data-блоков в диапазоне), сортировка по `sqnum` и применение к in-memory дереву; ошибка → `JournalError`, committed fallback, `IsComplete=false`, исходный `byte[]` не мутируется. Фикстуры `ubifs-journal-base.img.gz` (19 LEB, 3 файла) / `ubifs-journal-dirty.img.gz` (update/add/delete/truncate, 2 bud LEB), генератор `make_ubifs_journal_fixture.py`, `UbifsJournalTests` 4/4 (Ubifs filter 16/16). Oracle: WSL kernel без `ubifs`/`ubi` модулей, `fsck.ubifs` требует `/dev/ubi` — kernel/fsck oracle недоступен, семантика сверена с `fs/ubifs/{replay.c,log.c,scan.c,recovery.c,tnc.c}`. Ограничения: read-only overlay без записи master/log/LPT/lprops/orphan/size-recovery; строгий скан без torn-tail recovery; AUTH не проверяется; несовпадающие копии master не восстанавливаются.
+
+Общий подход: предпочтительно применять committed-записи к копии/оверлею в памяти (reader не изменяет файл), помечать `journal=dirty / not replayed` и `IsComplete=false`, если replay не выполнен или не удался; для `store` — либо явный отказ на dirty-томе, либо replay перед сборкой. Тесты: синтетические dirty-образы с одной транзакцией + фикстуры, oracle’ы (`e2fsck -p`, `ntfsfix`, `xfs_repair`, `bfs_shell checkfs` и т.п.).
+
+## 2026-12-21: Восстановление удалённых файлов QNX EFS/ETFS — DONE (2026-12-24)
+
+Сейчас reader'ы `fs.qnxefs` и `fs.qnxetfs` показывают только актуальное пространство имён; superseded/удалённые записи и старые версии после COW/транзакций не собираются. Идея на будущее:
+
+- [x] **QNX EFS (F3S)**: сделано 2026-12-24 в `Plugins/NyaFsAncientFs/QnxEfsReader.cs` — recovery-режим `QnxEfsReader(data, SourceName, RecoverDeleted: true)` (свойства `RecoverDeleted`, `RecoveryIncomplete`, `RecoveredFileCount`), живое дерево не меняется без флага. Порт `qnxprobe recover_deleted`: live-used extents/файлы/каталоги, скан всех extent'ов (`ALLOC`/`DELETE`, не live), сбор директорий-записей включая supersede/next-историю, newest dirent (NO_SUPER, mtime, unit/extent), цепочки через supersede с проверкой free/live/type/overlap, атрибуция остаточных удалённых/superseded extent'ов по live/deleted directory-entry chains, цепочки по `next` в `/lost+found` подкатегорий `deleted/`, `unrecoverable/`, `old/`, `unnamed/unit<phys>_extent<idx>` (сохраняется parent path для известных каталогов, коллизии `~N`). Нерешаемая цепочка → `unrecoverable` + `RecoveryIncomplete=true`. Тесты: `QnxRecoveryTests` — synthetic `efs-le/be` (6 кандидатов, SHA-256 совпадают с `qnxprobe` `efs.known.json`: old.log, gone.bin, broken.dat, old gone.bin, old current.log, unnamed) и реальный `efs-qnx.img.gz` (2 кандидата: `deleted/this_file_is_removed` 16 Б == live `this_file_is_a_copy`, `old/this_file_is_large` 10240 Б).
+- [x] **QNX ETFS**: сделано 2026-12-24 в `Plugins/NyaFsAncientFs/QnxEtfsReader.cs` — recovery-режим `QnxEtfsReader(data, SourceName, RecoverDeleted: true)` (свойства `RecoverDeleted`, `RecoveryIncomplete`, `RecoveredFileCount`). Все активные страницы сортируются по `(sequence, physical page)`, поддерживается историческая карта страниц и снимки `.filetable`; при исчезновении regular-file записи (`fid>=6`) или маркере `pfid==0xFFFF` между снимками извлекается имя/режим/родитель (по prev snapshot), контент восстанавливается из страниц fid/cluster, актуальных на момент удаления; отсутствующий кластер заполняется `0xFF` и помечается incomplete (`lost+found/deleted/...` vs `lost+found/incomplete/...`, `RecoveryIncomplete=true`). Переименования с тем же fid не считаются удалением. Реальный `etfs-test_image.bin.gz`: `lost+found/deleted/this_file_is_removed` 16 Б (историческая страница 353 до удаления на page358, live fid8 позже переиспользован под renamed); synthetic-тест с порчей transaction record исторической страницы → `lost+found/incomplete/this_file_is_removed` (16×`0xFF`, `RecoveryIncomplete=true`), живое дерево остаётся 12 записей.
+- [x] Тесты: `NyaFsTests/QnxRecoveryTests.cs` 5/5 (EFS synthetic LE/BE ×2, EFS real QNX, ETFS real removed, ETFS incomplete/lost page); `QnxFlashFsTests` 15/15 (без изменений штатного дерева). Штатный `load/ls` без recovery-флага не меняется.
+
+## 2026-12-24: VolcMiner D1 rootfs tar — DONE (read-only)
+
+- [x] Разобран `volcminer-d1-rootfs.tar.gz` (22 118 924 Б, SHA-256 `52da6435…b632`): gzip-tar с ведущим `./`; `BOOT-NAND.bin` 2 671 088 Б (Xilinx Zynq-7000: FSBL ELF, `top.bit` 2 083 744 Б, `u-boot.elf` 466 672 Б), `devicetree.dtb` 8 087 Б, `uImage` 4 074 688 Б (`Linux-4.4.0-xilinx`), `initramfs.bin.SD` 17 709 255 Б (uImage ramdisk → gzip CPIO 42 510 336 Б, Angstrom), `runme.sh` 659 Б (`mtd0` boot, `mtd1` dtb, `mtd2` uImage, `mtd3` initramfs), `fpgabitlist` 0 Б. Без плагина `image.uboot` перехватывал поток и tar не раскрывался.
+- [x] Приватный `Plugins/NyaFsVolcminer` (`image.volcminer`; aliases `volcminer`/`volcminer-fw`/`volc-fw`/`volc`, Priority 120, `DetectBeforeCompression`, read-only): детект по `BOOT-NAND.bin` + payload, дети с нормализованными именами, `ReadOptions` (`variant=rootfs-tar`, `compressed`, `files`, `boot`, `kernel`, `rootfs`, `dtb`). Реальный `inspect` → `[Unknown/volcminer]`, `load` сразу открывает CPIO rootfs, `load.sub ... initramfs.bin.SD/ramdisk` + `ls /etc` работает.
+- [x] Тесты `NyaFsTests/VolcMinerTests.cs` 2/2 (tar и tar.gz, ведущий `./`, nested gzip CPIO `/etc/hello.txt`, отказ на обычный tar и tar только с `BOOT-NAND.bin`); dev сборка 0 ошибок.
+- [x] Документация/скрипт/хэши: `altminers/volcminer/{README.md,docs/volcminer_formats.md,scripts/volcminer_package.py,artifacts,hashes.sha256}`.
+- [ ] Быстрые наблюдения: Jasminer X4/X16 — обычный tar.gz с `uramdisk.image.gz` = gzip → ext2 83 148 800 Б (нового контейнера нет); iPollo `ipollo-*.bin` — OpenWrt sysupgrade tar (`CONTROL`, SquashFS `root`, uImage `kernel`), но ошибочно детектится `image.braiins` (принимает любой `sysupgrade-*` tar) — уточнить детект Braiins; Sealminer `seal-sd.img` — GPT + NAND/UBI/UBIFS layout, корневой UBIFS пока не собирается в `ls`.
+
+## 2026-12-24: OpenWrt sysupgrade / Braiins / iPollo — DONE
+
+- [x] Публичный `Plugins/NyaFsSysupgrade` (`image.sysupgrade`; aliases `sysupgrade`/`openwrt-sysupgrade`/`owrt-sysupgrade`/`openwrt`, Priority 100, `DetectBeforeCompression`, read-only): стандартный OpenWrt sysupgrade tar/tar.gz — `CONTROL` (`BOARD=`/`VERSION=`), `root`/`rootfs.img`, `kernel`/`uImage`, `dtb`/`u-boot`, `COMMAND`/`MODE`; файлы отдаются детьми (верхний `sysupgrade-<board>/` снимается), вложенные образы читаются штатно; `ReadOptions` (`variant=sysupgrade`, `board`, `version`, `compressed`, `files`, `rootfs`, `kernel`).
+- [x] `NyaFsBraiins` уточнён: sysupgrade теперь требует Braiins-метаданные (`COMMAND`/`MODE`/`version.json`) помимо `CONTROL` и `root`/`rootfs.img`; остаётся Priority 110 и выигрывает у общего `image.sysupgrade`. SSH-installer без изменений.
+- [x] iPollo `ipollo-g1-web.bin` / `ipollo-v1-firmware.bin` теперь `[Unknown/sysupgrade]` (не `braiins`): `board=sun8i-h2-plus-vidtoo-model-A` / `ipollo_nano-c11`, `root` SquashFS XZ, `kernel` uImage, `dtb`, `u-boot`; `Braiins` их не детектит.
+- [x] Тесты `NyaFsTests/SysupgradeTests.cs` 3/3 (iPollo-подобный tar и tar.gz, Braiins приоритетнее generic, отказ на обычный tar без CONTROL); общий целевой прогон 41/41 (Sysupgrade/Braiins/Mskminer/VolcMiner/FlashLayout/Nand).
+- [x] Документация: `Plugins/NyaFsSysupgrade/README.md`.
+
+## 2026-12-24: SealMiner SD burn image — разобрано, false positives исправлены
+
+- [x] `SEALMINER\sd\...\sd.img` (128 МиБ, SHA-256 `59a04653…fb75d3c`): GPT, `boot` @0x300000 (8 МиБ, legacy uImage `Linux-4.4.94-00520-g3cd6ee561`), `system` @0xc00000 (116 МиБ) — **ext4** burn rootfs (`XK Miner`, Buildroot) с `/burn/nand_burn.ini` и `/burn/image/{boot,kernel,devicetree,rootfs.ubi,recovery}`. `rootfs.ubi` (31 850 496 Б) — UBI/UBIFS (243 PEB × 128 КиБ), настоящий SealMiner rootfs (`bdminer`, `Welcome to Seal Miner`, Buildroot 2020.02.3); `inspect rootfs.ubi` → `[Filesystem/ubifs]`, `load` + `ls /` открывает rootfs.
+- [x] Причина старого поведения: `image.flash` находил `mtdparts=nand:1M(boot),8M(kernel),40M(rootfs),-(data)` внутри файлов ext4 и считал весь `system` raw flash layout (`[Unknown/flash]`), а `image.nand` тратил 10–20 с на перебор геометрий по 116 МиБ ext4 и дробил его.
+- [x] Исправлено: `Plugins/NyaFsFlashLayout/Types/FlashLayout.cs` — `TryParse` отклоняет файловые системы в начале образа (ext2/3/4 magic @0x438, SquashFS, UBI, ROMFS, JFFS2, CramFS) при отсутствии raw boot-сигнатуры; `Plugins/NyaFsNand/NyaFsNandCompositeImagePlugin.cs` — `DetectImage` пропускает GPT-диски (`EFI PART` @512) и ext4 с совпадающей геометрией (`blocks*block_size == length`). Тесты: `FlashLayoutTests` 13/13 (+отказ ext4 с mtdparts), `NandTests` 18/18 (+отказ GPT и ext4).
+- [x] `inspect seal-sd.img` после правок: `boot/kernel` + `system [Filesystem/ext2]`; `load seal-sd.img` открывает ext4 burn rootfs, `ls /burn/image` показывает образы. Исследование: `altminers/sealminer/`.
+- [x] Формат upgrade-пакета из `rootfs.ubi`: `Part1 tar.gz + Part2 custom script + Part3 descriptor 1024 Б + Part4 RSA/SHA-256 1024 Б`; offset/size Part2 ASCII в Part3; подпись `Part2+Part3` проверяется `/etc/upgrade_pub.key` (RSA-2048); `upgrade.php`/`preupgrade.sh`/`upgrade_info_process.sh` — записано в `altminers/sealminer/docs/sealminer_formats.md`; реального upgrade-пакета нет.
+- [x] Приватный `Plugins/NyaFsSealminer` (`image.sealminer`, Priority 115, `DetectBeforeCompression`, read-only): проверяет descriptor/хвост, распаковывает Part1 tar/tar.gz (требует `checksum.txt`/`image/*`), отдаёт файлы (`image/` снимается: `rootfs.ubi`, `boot`, `kernel`, `devicetree`, `recovery`, ...) + `custom.sh`; подпись не проверяется (ключа в контейнере нет), 2-КиБ хвост отчитывается. Тесты `NyaFsTests/SealMinerTests.cs` 2/2 (tar.gz/raw tar, `rootfs.ubi`, `custom.sh`, nested `kernel`, битый descriptor/обычный tar). Синхронизирован в `nyaimagetool_own`.
+
+## 2026-12-24: DCENT_OS / Hiveon / другие майнеры — обзор
+
+- [x] **DCENT_OS** v0.11.0 (`DCENTOS_XIL3_S19_OTA_beta20261215.tar`, 27 504 640 Б, SHA-256 `2556156e…bf54`): OpenWrt-sysupgrade tar с `sysupgrade-am2-s19/` (`METADATA`, `MANIFEST.json`, `MANIFEST.sig`, `release_ed25519.pub`, `SHA256SUMS`, `kernel` FIT `Linux-4.4.92`/`bm3-am2`, `root` SquashFS 22 470 656 Б, `fpga_bitstream.bit` gzip). Публичный `NyaFsSysupgrade` расширен: детект DCENT-варианта (`METADATA` + `MANIFEST.json`/`SHA256SUMS` + payload), `board=am2-s19`/`version=0.11.0` из METADATA/MANIFEST, алиас `dcentos`; реальный `inspect` → `[Unknown/sysupgrade]`, `load` открывает SquashFS rootfs. `SysupgradeTests` 4/4 (+DCENT). FIT-плагин выдаёт предупреждения `Hash algo 'crc32' is not supported` при load (не блокирует rootfs). Исследование: `altminers/dcentos/`.
+- [x] **Hiveon ASIC firmware** (`download.hiveos.farm/asic/listing.json`, 1152 записи; `WEB-Antminer-S19I-xilinx-Hiveon-1.05@250410-core_1.6.0.40.tar.gz`, 20 400 798 Б, SHA-256 `57a1456b…e12a`, `.run` ELF 20 184 244 Б, SHA-256 `42002c1f…2947`): внешний gzip-tar — `cert.pem`/`cert.pem.sig`, `fw.tar.gz`/`.sig`, `runme.sh`/`.sig`, `devicetree.dtb`; внутри `fw.tar.gz` — `uramdisk_19.image.gz` 19 511 001 Б (энтропия 7.99, `f7cdede0…`, не gzip/XZ/UBI/SquashFS/ELF/uImage/CPIO — вендорский формат), `update_19.image.gz`/`update_17.image.gz` 512 КиБ (ARM-код `00482de9…`), `19-17_patch_uramdisk.image.gz` (`HDIFF13&`, hpatchz), `hpatchz` ARM ELF, `uEnv.txt`, `fileinfo`, `runme.sh`, `upgrade.tar.gz` 2 Б, `rig-conf-migration.sh`.
+- [x] Hiveon `update_19.image.gz` — саморасшифровывающийся ARM32-стаб: 0x190 Б стаба + Bitmain XTEA-подобный block cipher (key table = первые 16 Б relocated U-Boot `0x0ef1b000`: `ea0000b8/e59ff014/e59ff014/e59ff014`), 4 стадии: `0x190 delta 0x4811e782` → `+0x6f0 delta 0x51991c9f` → `+0xa44 delta 0x3c44e19c` → `+0x1a8 delta 0xaad12556` = 60 308 Б ARM32-кода (dec4). `update_17` имеет свои константы. Скрипт `altminers/hiveon/scripts/hiveon_update_decrypt.py`; `uramdisk_19.image.gz` расшифрован: первые 0x8000 Б — RC4 + block cipher, ключ = CRC-цепочка над первыми 0x12c4 Б кода загрузчика и U-Boot key table (`{0xa79af800,0x80f177e4,0xa63e48dc,0x4ad6cc45}`, delta `0x19a694b9`), итог — valid uImage gzip → ext2 80 МиБ; плагин `NyaFsHiveon` (`image.hiveon`), см. `altminers/hiveon/` и `docs/hiveon_formats.md`.
+- [x] **Goldshell** — уже поддержан публичным `Plugins/NyaFsGoldshell` (`.cpb`/`.ius`): проверены реальные `goldshell-kabox.cpb` (IUS 2.2.9, 6 секций), `goldshell-minidoge.cpb` (IUS 2.2.7, 8 секций), `goldshell-firmware.ius` (IUS 2.2.7); `inspect` открывает uboot0×2, boot.script, ramdisk LZO CPIO ×2, kernel uImage ×2, ext4 section6, SquashFS rootfs. Нового кода не требуется; см. `altminers/goldshell/`.
+- [x] **Elphapex DG1+/DG2/DG-Hydro1**: `update.img` — Rockchip `RKFW` (`rkfw`), внутри Android boot images (`ANDROID!`), ARM64 kernel gzip, ext4 initramfs; `DG1+` zip — стандартный набор; отдельных плагинов не требуется (штатные `image.rockchip`/`image.android`/`fs.ext4`).
+- [x] **Innosilicon A10** `a10_20200924_120556.swu` (49 481 728 Б): обычный SWUpdate с `sw-description`, `BOOT.bin` (Zynq), `devicetree.dtb`, `uImage` (`Linux-4.14.0-xilinx`), `rootfs.ubi` (UBIFS); читается штатным `image.swupdate`.
+- [x] **Jasminer** X4/X16 — стандартный tar.gz, `uramdisk.image.gz` = gzip → ext2 83 148 800 Б; **PitBit OS** `pbos\ramfs.ub` — FIT, `ramdisk@default` gzip ext2 40 МиБ, уже читается штатно.
+
+## 2026-12-24: Hiveon uramdisk_19 расшифрован — DONE (private `image.hiveon`)
+
+- [x] Расшифровка `uramdisk_19.image.gz`: стадия 2 `update_19.image.gz` шифрует только первые 0x8000 Б (остальное — открытый gzip): RC4(16-байтный ключ) + XTEA-подобный block cipher (32 раунда, delta `0x19a694b9`); ключ `{0xa79af800, 0x80f177e4, 0xa63e48dc, 0x4ad6cc45}` — CRC-цепочка (`0xeb31d82e`, `0xd5828281`, `0x82f63b78`, `0xedb88320`) по первым `0x12c4` Б кода стадий 0..2 и 16 Б U-Boot key table (`ea0000b8 e59ff014 e59ff014 e59ff014`); одинаков для S19i 1.03 и 1.05.
+- [x] Результат — valid legacy uImage (`27051956`, type=3 RAMDisk, comp=1 gzip, `ih_hcrc/ih_dcrc` сходятся), gzip `ramdisk.image` → ext2 80 МиБ (volume `rootfs`); 1.05: uImage SHA-256 `2060c206…3712`, rootfs `016ccfed…cac5`; 1.03: uImage `8935ecd2…b786`, rootfs `b22804be…c848`. Скрипт `altminers/hiveon/scripts/hiveon_uramdisk_decrypt.py`; docs `altminers/hiveon/docs/hiveon_formats.md`.
+- [x] Приватный `Plugins/NyaFsHiveon` (`image.hiveon`, aliases `hiveon`/`hiveos`/`hiveos-asic`/`hiveon-asic`/`hiveon-fw`/`hiveon-uramdisk`, Priority 120, `DetectBeforeCompression`, read-only): внешний веб-пакет (`web-package`), внутренний `fw.tar.gz` (`firmware-package`, ключ выводится из `update_19.image.gz`, fallback известный ключ), одиночный `uramdisk_19.image.gz`; `uramdisk_19.uImage` → legacy uImage → ext2 `ramdisk`. Реальные 1.05/1.03: `inspect` строит дерево до `[Filesystem/ext2] 83886080`, `load` листает реальный rootfs.
+- [x] Тесты `NyaFsTests/HiveonTests.cs` 4/4 (known key round-trip + pipeline `/hello.txt`, ключ из синтетического loader + внешний/внутренний пакет, inner без loader, отказы generic tar/random/plain uImage/corrupt); полная Debug-сборка `NyaImageTool.sln` — 0 ошибок.
+- [x] Синхронизировано в `nyaimagetool_own/NyaFsHiveon`; `update_17`/`uramdisk_17` и `.run` установщик не разбирались.
+
+## 2026-12-24: LuxOS (Luxor Technology) remote-install — DONE (private `image.luxos`)
+
+- [x] Найдены пакеты LuxOS **1.44.0** (2026-12-14) в GCS `luxor-commander-pkg/v2/installer_packages`: `xilinx` (25 669 592 Б), `xilinx-zcash` (51 600 498 Б), `amlogic` (33 486 201 Б), `bbb` (45 394 767 Б); там же JS-валидаторы `bitmain_log_parser_v1.js`/`miner_validator_v1.js`. Второй бакет `luxor-firmware-images` — 19 стоковых SD-recovery образов. Ссылка на пакеты получена из публичного `luxos-installer` 1.19.0 (в нём встроен тестовый GCS service-account; ключ в репозиторий не кладём).
+- [x] Формат: remote-install ZIP → `<variant>-remote-install_.../remote-files/`: `<board>-rootfs.tar.gz` (PetaLinux 2017.4/Buildroot: `/etc/hostname=LuxOS`, `/etc/version=20241118133419`, FPGA `luxor_s19_wrapper.bit.bin` 2 083 744 Б; tar, не образ ФС — установщик распаковывает в UBIFS на mtd7/reserve2), `firmware.tar.gz` (веб-UI/CGI, `firmware/version.txt=1.44.0`, одинаков во всех пакетах), ядро (`xilinx`/`xilinx-zcash`: FIT `uImage.nand` 3 894 335 Б, `LuxOS Kernel`; `amlogic`: `Image.tar.gz` → raw ARM64 `Image` 18 582 016 Б + `luxos-amlogic.dtb`; `bbb`: legacy uImage 7 538 058 Б), `luxminer` (4 838 160 Б, UPX ARM32 ELF), `luxupdate` (3 578 492 Б, Rust ARM32 ELF), скрипты установки/утилиты. `xilinx-zcash` дополнительно: `uImage.nand.z15vanilla`, `devicetree.z15vanilla.dtb`, `image.ubi.z15vanilla` (27 131 904 Б, `[Filesystem/ubifs]`), `z15vanilla-fw.tgz`.
+- [x] Приватный `Plugins/NyaFsLuxos` (`image.luxos`, aliases `luxos`/`luxor`/`luxor-firmware`/`luxos-fw`/`luxos-remote-install`/`luxor-remote-install`/`luxos-install`, Priority 115, `DetectBeforeCompression`, read-only): разбирает ZIP, снимает общий верхний каталог, отдаёт файлы детьми; rootfs → `rootfs.tar.gz` (Primary), `firmware.tar.gz`, `uImage.nand` (FIT/legacy), Amlogic `Image.tar.gz` распаковывает до `Image`, `luxos-amlogic.dtb`, `image.ubi.z15vanilla` и др. `DetectionCapabilities` только `Magic|ExplicitFormat` (без extension-shortcut; заодно убран `Extension` у `NyaFsHiveon`, чтобы generic `.tgz` не помечался как `hiveon`).
+- [x] Проверено CLI на всех 4 реальных пакетах: `inspect` показывает `rootfs.tar.gz [Filesystem/tar comp=GZIP]`, FIT/legacy → `[Kernel/zimage]`, Amlogic `Image [Kernel/image]`, dtb, UBI; `load` xilinx/amlogic/bbb открывает rootfs + `/firmware` (`version.txt=1.44.0`). `NyaFsTests/LuxosTests.cs` 4/4 (xilinx synthetic, amlogic Image unwrap+dtb, bbb legacy uImage, отказы generic zip/random).
+- [x] Документация/скрипты/артефакты: `altminers/luxos/{README.md,docs/luxos_formats.md,scripts/luxos_remote_extract.py,artifacts/sample_hashes.txt,artifacts/luxor-*-objects.json,hashes.sha256}`; образцы в `F:\NYAFS\temp\altminers_custom\luxos_dl\`.
+- [ ] Не разбирались: пакеты автообновления из `luxor-firmware/stable` (Rust `luxupdate`), подписи (`update.tgz.auth`, `*.sig`), UPX-декомпрессия `luxminer`/`install`; для `xilinx-zcash` `load` объединяет `rootfs.tar.gz` + `image.ubi.z15vanilla` + `z15vanilla-fw.tgz` (изолированный просмотр — через дочерний узел).
+
+## 2026-12-24: SpartaDOS / BW-DOS (.atr) — read/write DONE
+
+- [x] Stage 1 reader: `Plugins/NyaFsAncientFs/SpartaDosReader.cs` + `SpartaDosFilesystemPlugin.cs` (`fs.spartados`, aliases spartados/sparta-dos/bwdos/bw-dos/atari-spartados): ATR 128/256/512-byte sectors, standard packed three-128-byte-boot-sector layout for 256-byte ATRs and full-slot fallback, boot sector `version @0x20` (0x11/0x20/0x21), root map, total/free sectors, bitmap (`bitmapCount` @0x0F, `bitmapFirst` @0x10, bit set=free), volume name ATASCII, sector-map chains (`next/prev`, u16 data sectors, sector 0 = sparse zeros, multi-map), 23-byte directory entries (in-use 0x08, deleted 0x10 skip, subdir 0x20, locked 0x01 -> 0444, normal 0644, dir 0755), timestamps (two-digit year 1980–2079), nested dirs, case-insensitive lookup, `IsComplete`/`IDirectoryIdentity`, `IsFreeSector`.
+- [x] Fixture: `NyaFsTests/Fixtures/spartados/spartados-test.atr.gz` (720×128 B ATR, volume TESTDISK: HELLO.TXT, SPARSE.BIN with 64-byte hole via sector 0, SUB/INNER.BIN locked + deleted OLD.BIN skipped), generator `tools/make_spartados_fixture.py`.
+- [x] Stage 2 writer: `SpartaDosWriter.cs` + plugin read/write + options `spartados.sector-size` (128/256/512), `spartados.sectors` (default from FsSize or 720), `spartados.name` (1..8 printable ASCII), `spartados.version` (20/21; 512 forces 21), `spartados.sparse-files` (auto/true/false; Hole/Unwritten -> sector 0 sparse). Builds fresh ATR: header paragraph count/actual image length, packed 256 layout (`16+3*128+(N-3)*256`), boot sectors, bitmap @4, sector maps, 23-byte directories (root header MAIN map 0, subdir header parent map), files/dirs only (symlinks/devices/fifo/socket rejected), 8.3 uppercase sanitize, duplicate-name rejection, timestamps zero if outside 1980–2079, locked flag when no write bits.
+- [x] Tests: `NyaFsTests/SpartaDosTests.cs` 8/8 (tree read/sparse/multi-map/locked/deleted/timestamps, plugin `ReadToFs`, broken map loop -> `IsComplete=false`, bad boot/header rejects, writer round-trip nested/locked/empty/BIG multi-map/sparse, options + generated holes + import/store, 256 packed header/size + full-slot 256 read, invalid types/options + too-small disk).
+- [x] Real image validated: SDX 4.50 `toolkit.atr` (`F:\NYAFS\temp\sparta\toolkit.atr`, 1,474,192 B, 5760×256 packed, volume TOOLKIT, version $21, bitmap 4×3, root map 7): 105 files, 15 dirs, 738,781 bytes content read, 0 nulls, `IsComplete=true` (BAT/BOOT/COMPAT/DLL/DRIVERS/SHELLS/UTILS tree).
+- [x] Docs `docs/spartados.md`; public `nyaimagetool` plugin/test/fixture/generator/docs/todo propagation; commits (local, not pushed): public stage 2 commit follows stage 1 `f019fab`.
+- [ ] Not done (limits): in-place rebuild of existing SpartaDOS ATR (writer builds fresh images only), deleted-file recovery, hidden/archive flag exposure, boot-loader generation, bitmap sector-ownership cross-check, external Atari oracle CLI (none installed; real SDX tree read used as validation).

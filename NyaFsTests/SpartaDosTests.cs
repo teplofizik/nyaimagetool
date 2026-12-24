@@ -148,6 +148,190 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void SpartaDos_Writer_RoundTrip()
+        {
+            var Big = new byte[63 * 128];
+            for (int I = 0; I < Big.Length; I++)
+                Big[I] = (byte)((I * 13 + 7) & 0xFF);
+            var Sparse = new byte[3 * 128];
+            Array.Fill(Sparse, (byte)0x55, 0, 128);
+
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Modified = new DateTime(2024, 5, 6, 7, 8, 9);
+            var Hello = new FFile("HELLO.TXT", 1, 2, 0x1A4, Encoding.ASCII.GetBytes("hello sparta"));
+            Hello.Modified = new DateTime(2024, 5, 6, 7, 8, 10);
+            Fs.Fs.Root.Items.Add(Hello);
+            Fs.Fs.Root.Items.Add(new FFile("BIG.BIN", 0, 0, 0x1A4, Big));
+            var Sp = new FFile("SPARSE.BIN", 0, 0, 0x1A4, Sparse);
+            Sp.FileRanges.Add(new FileRange(128, 256, FileRangeKind.Hole));
+            Fs.Fs.Root.Items.Add(Sp);
+            Fs.Fs.Root.Items.Add(new FFile("LOCKED.DAT", 0, 0, 0x124, new byte[] { 1, 2, 3 }));
+            Fs.Fs.Root.Items.Add(new FFile("EMPTY.BIN", 0, 0, 0x1A4, Array.Empty<byte>()));
+            var Sub = new FDir("SUB", 0, 0, 0x1ED);
+            Sub.Items.Add(new FFile("NEST.TXT", 0, 0, 0x1A4, Encoding.ASCII.GetBytes("nested")));
+            Fs.Fs.Root.Items.Add(Sub);
+            Fs.Fs.Root.Items.Add(new FDir("NOFILES", 0, 0, 0x1ED));
+
+            var Writer = new SpartaDosWriter
+            {
+                SectorSize = 128,
+                TotalSectors = 720,
+                VolumeName = "WRITEVOL"
+            };
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+            Assert.True(SpartaDosReader.IsSpartaDos(Image));
+
+            var Reader = new SpartaDosReader(Image);
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("WRITEVOL", Reader.VolumeName);
+            Assert.Equal(0x20, Reader.Version);
+            Assert.Equal(720, Reader.TotalSectors);
+            Assert.Equal(128, Reader.FileSystemSectorSize);
+            Assert.Equal("hello sparta", Encoding.ASCII.GetString(Reader.Read("/HELLO.TXT")));
+            Assert.Equal(Big, Reader.Read("/BIG.BIN"));
+            Assert.Equal(Sparse, Reader.Read("/SPARSE.BIN"));
+            Assert.Equal(new byte[] { 1, 2, 3 }, Reader.Read("/LOCKED.DAT"));
+            Assert.Empty(Reader.Read("/EMPTY.BIN"));
+            Assert.Equal("nested", Encoding.ASCII.GetString(Reader.Read("/SUB/NEST.TXT")));
+            Assert.Empty(Reader.ReadDir("/NOFILES"));
+
+            var Root = Reader.ReadDir("/");
+            var HelloEntry = Root.Single(E => E.ShortName == "HELLO.TXT");
+            Assert.Equal(0x1A4u, HelloEntry.Mode);
+            Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 10), HelloEntry.Modified);
+            Assert.Equal(0x124u, Root.Single(E => E.ShortName == "LOCKED.DAT").Mode);
+            var SparseEntry = Root.Single(E => E.ShortName == "SPARSE.BIN");
+            Assert.Equal(new[] { new FileRange(128, 256, FileRangeKind.Hole) }, SparseEntry.FileRanges);
+            Assert.Empty(Root.Single(E => E.ShortName == "HELLO.TXT").FileRanges);
+        }
+
+        [Fact]
+        public void SpartaDos_Plugin_OptionsAndSparsePolicy()
+        {
+            var Data = new byte[3 * 128];
+            Array.Fill(Data, (byte)0x11, 0, 128);
+            Array.Fill(Data, (byte)0x33, 256, 128);
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Items.Add(new FFile("ZEROS.BIN", 0, 0, 0x1A4, Data));
+            Fs.SetFilesystemOption("spartados", "name", "PLUGVOL");
+            Fs.SetFilesystemOption("spartados", "sector-size", "128");
+            Fs.SetFilesystemOption("spartados", "sectors", "720");
+            Fs.SetFilesystemOption("spartados", "sparse-files", "true");
+            var Plugin = new SpartaDosFilesystemPlugin();
+            Assert.True(Plugin.CheckFilesystem(Fs));
+
+            var Writer = Plugin.GetFilesystemWriter(Fs);
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+            var Reader = new SpartaDosReader(Image);
+            Assert.Equal("PLUGVOL", Reader.VolumeName);
+            Assert.Equal(Data, Reader.Read("/ZEROS.BIN"));
+            Assert.Equal(new[] { new FileRange(128, 128, FileRangeKind.Hole) },
+                Reader.ReadDir("/").Single(E => E.ShortName == "ZEROS.BIN").FileRanges);
+
+            var Imported = new LinuxFilesystem();
+            Plugin.GetFilesystemReader(Image).ReadToFs(Imported);
+            Assert.True(Imported.ReadComplete);
+            var ImportedFile = (FFile)Imported.Fs.Root.Items.Single(I => I.ShortFilename == "ZEROS.BIN");
+            Assert.Equal(new[] { new FileRange(128, 128, FileRangeKind.Hole) }, ImportedFile.FileRanges);
+
+            // false: ignore ranges and write dense sectors.
+            Fs.SetFilesystemOption("spartados", "sparse-files", "false");
+            var DenseWriter = Plugin.GetFilesystemWriter(Fs);
+            DenseWriter.WriteFs(Fs);
+            var DenseReader = new SpartaDosReader(DenseWriter.RawStream);
+            Assert.Equal(Data, DenseReader.Read("/ZEROS.BIN"));
+            Assert.Empty(DenseReader.ReadDir("/").Single(E => E.ShortName == "ZEROS.BIN").FileRanges);
+
+            // 256-byte sectors and version $21 through plugin options.
+            Fs.SetFilesystemOption("spartados", "sector-size", "256");
+            Fs.SetFilesystemOption("spartados", "version", "21");
+            Fs.SetFilesystemOption("spartados", "sparse-files", "auto");
+            var WideWriter = Plugin.GetFilesystemWriter(Fs);
+            WideWriter.WriteFs(Fs);
+            byte[] WideImage = WideWriter.RawStream;
+            // Standard ATR layout for 256-byte sectors: three packed 128-byte
+            // boot sectors, then 256-byte sectors.
+            Assert.Equal(16 + 3 * 128 + (720 - 3) * 256, WideImage.Length);
+            uint WideParagraphs = (uint)((WideImage.Length - 16) / 16);
+            Assert.Equal((byte)(WideParagraphs & 0xFF), WideImage[2]);
+            Assert.Equal((byte)((WideParagraphs >> 8) & 0xFF), WideImage[3]);
+            Assert.Equal((byte)((WideParagraphs >> 16) & 0xFF), WideImage[6]);
+            Assert.Equal((byte)((WideParagraphs >> 24) & 0xFF), WideImage[7]);
+            var WideReader = new SpartaDosReader(WideImage);
+            Assert.True(WideReader.IsComplete);
+            Assert.Equal(256, WideReader.FileSystemSectorSize);
+            Assert.Equal(0x21, WideReader.Version);
+            Assert.Equal(720, WideReader.TotalSectors);
+            Assert.Equal(Data, WideReader.Read("/ZEROS.BIN"));
+
+            // Invalid option/types.
+            Assert.False(Plugin.TryApplyOption(Fs, "spartados.name", "TOOLONGNAME", out _));
+            var Bad = new LinuxFilesystem();
+            Bad.Fs.Root.Mode = 0x1ED;
+            Bad.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.SymLink("LINK", 0, 0, 0x1FF, "target"));
+            Assert.False(Plugin.CheckFilesystem(Bad));
+            Bad = new LinuxFilesystem();
+            Bad.Fs.Root.Mode = 0x1ED;
+            Bad.Fs.Root.Items.Add(new FFile("a.txt", 0, 0, 0x1A4, new byte[] { 1 }));
+            Bad.Fs.Root.Items.Add(new FFile("A.TXT", 0, 0, 0x1A4, new byte[] { 2 }));
+            Assert.False(Plugin.CheckFilesystem(Bad));
+        }
+
+        [Fact]
+        public void SpartaDos_ReadsFull256SlotLayout()
+        {
+            var Content = new byte[100 * 256];
+            for (int I = 0; I < Content.Length; I++)
+                Content[I] = (byte)((I * 17 + 5) & 0xFF);
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Items.Add(new FFile("DATA.BIN", 0, 0, 0x1A4, Content));
+            var Writer = new SpartaDosWriter { SectorSize = 256, TotalSectors = 720, VolumeName = "FULL256" };
+            Writer.WriteFs(Fs);
+            var Packed = Writer.RawStream;
+            Assert.Equal(16 + 3 * 128 + (720 - 3) * 256, Packed.Length);
+
+            // Convert to an ATR where every sector occupies a full 256-byte slot.
+            var Full = new byte[16 + 720 * 256];
+            Array.Copy(Packed, 0, Full, 0, 16);
+            uint Para = (uint)((Full.Length - 16) / 16);
+            Full[2] = (byte)(Para & 0xFF);
+            Full[3] = (byte)((Para >> 8) & 0xFF);
+            Full[6] = (byte)((Para >> 16) & 0xFF);
+            Full[7] = (byte)((Para >> 24) & 0xFF);
+            for (int S = 1; S <= 720; S++)
+            {
+                int Src = (S <= 3) ? 16 + (S - 1) * 128 : 16 + 3 * 128 + (S - 4) * 256;
+                int Dst = 16 + (S - 1) * 256;
+                int Len = (S <= 3) ? 128 : 256;
+                Array.Copy(Packed, Src, Full, Dst, Len);
+            }
+
+            Assert.True(SpartaDosReader.IsSpartaDos(Full, "full.atr"));
+            var Reader = new SpartaDosReader(Full, "full.atr");
+            Assert.True(Reader.IsComplete);
+            Assert.Equal("FULL256", Reader.VolumeName);
+            Assert.Equal(256, Reader.FileSystemSectorSize);
+            Assert.Equal(720, Reader.TotalSectors);
+            Assert.Equal(Content, Reader.Read("/DATA.BIN"));
+        }
+
+        [Fact]
+        public void SpartaDos_Writer_RejectsTooSmallDisk()
+        {
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Items.Add(new FFile("BIG.BIN", 0, 0, 0x1A4, new byte[200 * 128]));
+            var Writer = new SpartaDosWriter { SectorSize = 128, TotalSectors = 32 };
+            Assert.Throws<InvalidOperationException>(() => Writer.WriteFs(Fs));
+        }
+
+        [Fact]
         public void SpartaDos_RejectsNonSpartaOrBrokenBoot()
         {
             var Data = ReadFixture();
