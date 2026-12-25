@@ -107,7 +107,7 @@ namespace NyaFsAncientFs
                     {
                         int IndexBlock = NextBlock++;
                         EnsureBlock(Used, IndexBlock);
-                        WritePointer(Image, KeyBlock, 128, I, IndexBlock);
+                        WritePointer(Image, KeyBlock, 256, I, IndexBlock);
                         int Count = Math.Min(256, DataBlocks - I * 256);
                         WriteDataBlocks(Image, IndexBlock, Content, ref DataIndex, Count,
                             ref NextBlock, Used, ref BlocksUsed);
@@ -242,7 +242,8 @@ namespace NyaFsAncientFs
             int Offset = BitmapBlock * BlockSize;
             for (int I = 0; I < TotalBlocks; I++)
             {
-                if (!Used[I])
+                // ProDOS/SOS bitmap bits are 1 for free blocks, 0 for used.
+                if (Used[I])
                     continue;
                 Image[Offset + I / 8] |= (byte)(0x80 >> (I % 8));
             }

@@ -12,7 +12,7 @@ export out/
 
 - volume directory header at block 2 and linked directory blocks;
 - 39-byte directory entries with names, file type, key pointer and EOF;
-- seedling, sapling and tree file storage;
+- seedling, sapling and tree file storage (tree master-index high bytes are at +256);
 - split low/high block-pointer tables in ProDOS index blocks;
 - subdirectories (`0xD`) recursively.
 
@@ -35,4 +35,6 @@ flat root directory (up to 51 entries).
   the markaudacity Disk-Archive;
 - `ProDosTests` checks directory listing, `MOMS.BULLETIN` and `LEDGER` hashes,
   plus pipeline loading;
-- `ProDos_RebuildsImage` verifies the fresh-volume writer and reader round-trip.
+- `ProDos_RebuildsImage` verifies the fresh-volume writer and reader round-trip;
+- `ProDos_TreeFileRoundTrip` verifies a 131073-byte tree file, both master-index
+  pointer halves at offsets +0/+256 and the free/used bitmap bit convention.

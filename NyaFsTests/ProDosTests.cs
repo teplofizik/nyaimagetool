@@ -82,6 +82,41 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void ProDos_TreeFileRoundTrip()
+        {
+            var Content = new byte[131073];
+            for (int I = 0; I < Content.Length; I++)
+                Content[I] = (byte)((I * 13 + 5) & 0xFF);
+
+            var Fs = new NyaFs.ImageFormat.Elements.Fs.LinuxFilesystem();
+            Fs.Fs.Root.Items.Add(new FsFile("TREE.BIN", 0, 0, 0x1A4, Content));
+
+            var Writer = new ProDosWriter();
+            Assert.True(Writer.CheckFilesystem(Fs));
+            Writer.WriteFs(Fs);
+            var Image = Writer.RawStream;
+            Assert.True(ProDosReader.IsProDos(Image, "tree.po"));
+
+            // Root entry 0: block 2 header (4) + volume header entry (39) = 43.
+            Assert.Equal(3, Image[1024 + 43] >> 4); // tree storage
+            int KeyBlock = Image[1024 + 43 + 17] | (Image[1024 + 43 + 18] << 8);
+            Assert.InRange(KeyBlock, 2, 279);
+            // Master-index high bytes live at offset +256, not +128.
+            int Chunk0 = Image[KeyBlock * 512 + 0] | (Image[KeyBlock * 512 + 256] << 8);
+            int Chunk1 = Image[KeyBlock * 512 + 1] | (Image[KeyBlock * 512 + 257] << 8);
+            Assert.InRange(Chunk0, 2, 279);
+            Assert.InRange(Chunk1, 2, 279);
+            Assert.NotEqual(Chunk0, Chunk1);
+
+            var Reader = new ProDosReader(Image);
+            Assert.Equal(Content, Reader.Read("/TREE.BIN"));
+
+            // Bitmap bits: 1 = free. Block 0 is used, a trailing block is free.
+            Assert.Equal(0, Image[6 * 512] & 0x80);
+            Assert.NotEqual(0, Image[6 * 512 + 279 / 8] & (0x80 >> (279 % 8)));
+        }
+
+        [Fact]
         public void ProDos_Loads_Via_Pipeline()
         {
             var Source = Sample("samples.po");

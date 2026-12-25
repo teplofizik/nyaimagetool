@@ -200,7 +200,8 @@ namespace NyaFsAncientFs
             {
                 for (int I = 0; I < 128 && Written < Result.Length; I++)
                 {
-                    uint Index = ReadPointer(Node.KeyBlock, 128, I);
+                    // Master index high bytes are also in the second half of the block.
+                    uint Index = ReadPointer(Node.KeyBlock, 256, I);
                     if (Index > 1)
                         ReadIndex(Index, 256, Result, ref Written);
                 }
