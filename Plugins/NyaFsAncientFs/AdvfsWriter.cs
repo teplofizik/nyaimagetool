@@ -31,9 +31,16 @@ namespace NyaFsAncientFs
         private const byte TypeXtraXtnTs = 5;
         private const byte TypeBfsAttr = 8;
         private const byte TypeFsStat = 255;
+        private const byte TypeFsData = 254;
         private const uint ModeDir = 0x4000u;
         private const uint ModeReg = 0x8000u;
         private const uint ModeLink = 0xA000u;
+        private const uint ModeChar = 0x2000u;
+        private const uint ModeBlock = 0x6000u;
+        private const uint ModeFifo = 0x1000u;
+        private const uint ModeSocket = 0xC000u;
+        private const int MaxInlineBytes = 256;
+        private const int InlinePrimaryMax = 88;
         private const int SbmBitsPerPage = 2046 * 32;
         private const int MaxVolumePages = 262144; // 2 GiB byte[] limit guard
 
@@ -46,6 +53,16 @@ namespace NyaFsAncientFs
             public uint TagNum;
             public bool IsDirectory;
             public bool IsSymLink;
+            public bool IsChar;
+            public bool IsBlock;
+            public bool IsFifo;
+            public bool IsSocket;
+            public uint Major;
+            public uint Minor;
+            public uint Dev;
+            public bool IsAlias;
+            public Node Canonical;
+            public int HardlinkCount = 1;
             public byte[] Content;
             public readonly List<FileRange> Ranges = new List<FileRange>();
             public FileRangeKind[] Kinds;
@@ -53,6 +70,8 @@ namespace NyaFsAncientFs
             public int FullExtentPages;
             public int AllocatedDataPages;
             public int OverflowCells;
+            public bool Inline;
+            public int InlineExtraCell;
             public uint DataStartPage;
             public bool UseFrag;
             public int FragSlot;
@@ -61,6 +80,8 @@ namespace NyaFsAncientFs
             public long TailOffset;
             public int BmtCell;
         }
+
+        private bool IsSpecialNode(Node N) => N.IsChar || N.IsBlock || N.IsFifo || N.IsSocket;
 
         private sealed class LayoutPlan
         {
@@ -79,6 +100,7 @@ namespace NyaFsAncientFs
             public int FragStartPage;
             public int FragDataPages;
             public byte[] FragBuffer = Array.Empty<byte>();
+            public readonly Dictionary<ulong, Node> HardlinkMap = new Dictionary<ulong, Node>();
             public long VolumePages;
             public long DomainSec;
             public int DomainUsec;
@@ -89,6 +111,7 @@ namespace NyaFsAncientFs
         public long VolumeSize = 0; // 0 = auto
         public int OdsVersion = 4; // 3 or 4
         public bool FragTails = true;
+        public bool InlineData = true;
         public SparsePolicy SparseFiles = SparsePolicy.Auto;
 
         private byte[] FsData;
@@ -190,6 +213,11 @@ namespace NyaFsAncientFs
             {
                 if (N == L.Root)
                     continue;
+                if (N.IsAlias)
+                {
+                    N.TagNum = N.Canonical.TagNum;
+                    continue;
+                }
                 N.TagNum = NextTag++;
             }
             L.MaxTagNum = (NextTag > 3) ? (NextTag - 1) : 2u;
@@ -211,6 +239,8 @@ namespace NyaFsAncientFs
             long NextFragSlot = 0;
             foreach (Node N in L.Nodes)
             {
+                if (N.IsAlias)
+                    continue;
                 if (N.IsDirectory)
                 {
                     N.FullExtentPages = N.Pages.Count;
@@ -220,9 +250,42 @@ namespace NyaFsAncientFs
                     N.UseFrag = false;
                     continue;
                 }
+                if (IsSpecialNode(N))
+                {
+                    N.FullExtentPages = 0;
+                    N.AllocatedDataPages = 0;
+                    N.Kinds = Array.Empty<FileRangeKind>();
+                    N.OverflowCells = 0;
+                    N.UseFrag = false;
+                    N.Inline = false;
+                    N.InlineExtraCell = 0;
+                    N.FragSlot = 0;
+                    N.FragType = 0;
+                    N.TailLen = 0;
+                    N.TailOffset = 0;
+                    continue;
+                }
                 long Size = N.Content.Length;
                 int LogicalPages = (int)((Size + PageSize - 1) / PageSize);
                 int TailLen = (int)(Size % PageSize);
+                bool HasSparseRanges = FileRangeUtil.HasSparseRanges(N.Ranges);
+                if (InlineData && (Size > 0) && (Size <= MaxInlineBytes) && !HasSparseRanges)
+                {
+                    N.Inline = true;
+                    N.InlineExtraCell = (Size > InlinePrimaryMax) ? 1 : 0;
+                    N.UseFrag = false;
+                    N.FullExtentPages = 0;
+                    N.AllocatedDataPages = 0;
+                    N.Kinds = Array.Empty<FileRangeKind>();
+                    N.FragSlot = 0;
+                    N.FragType = 0;
+                    N.TailLen = 0;
+                    N.TailOffset = 0;
+                    N.OverflowCells = 0;
+                    continue;
+                }
+                N.Inline = false;
+                N.InlineExtraCell = 0;
                 if (FragTails && (TailLen > 0) && (TailLen <= 7 * 1024))
                 {
                     N.UseFrag = true;
@@ -273,10 +336,10 @@ namespace NyaFsAncientFs
             int NextCell = FirstUserCell;
             foreach (Node N in L.Nodes)
             {
-                if (N == L.Root)
+                if ((N == L.Root) || N.IsAlias)
                     continue;
                 N.BmtCell = NextCell;
-                NextCell += 1 + N.OverflowCells;
+                NextCell += 1 + N.OverflowCells + N.InlineExtraCell;
             }
             int TotalCells = NextCell;
             L.BmtPages = Math.Max(1, (TotalCells + 27) / 28);
@@ -362,13 +425,14 @@ namespace NyaFsAncientFs
                 };
                 var Seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var Child in ((Dir)Item).Items)
-                    RootNode.Children.Add(BuildChild(Child, RootNode, Seen, 1));
+                    RootNode.Children.Add(BuildChild(Child, RootNode, Seen, 1, L));
                 return RootNode;
             }
-            return BuildChild(Item, Parent, null, 0);
+            return BuildChild(Item, Parent, null, 0, L);
         }
 
-        private Node BuildChild(FilesystemItem Item, Node Parent, HashSet<string> Seen, int Depth)
+        private Node BuildChild(FilesystemItem Item, Node Parent, HashSet<string> Seen,
+            int Depth, LayoutPlan L)
         {
             string Name = Item.ShortFilename ?? "";
             if ((Name.Length == 0) || (Name == ".") || (Name == "..") || Name.Contains("/") || Name.Contains("\0"))
@@ -392,26 +456,65 @@ namespace NyaFsAncientFs
                     var Dir = (Dir)Item;
                     var ChildSeen = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var C in Dir.Items)
-                        N.Children.Add(BuildChild(C, N, ChildSeen, Depth + 1));
+                        N.Children.Add(BuildChild(C, N, ChildSeen, Depth + 1, L));
                     break;
                 case FilesystemItemType.File:
                     var F = (File)Item;
+                    if (F.HardlinkId.HasValue &&
+                        L.HardlinkMap.TryGetValue(F.HardlinkId.Value, out Node Canon) && (Canon != null))
+                    {
+                        N.IsAlias = true;
+                        N.Canonical = Canon;
+                        N.Content = Canon.Content;
+                        Canon.HardlinkCount++;
+                        return N;
+                    }
                     N.Content = F.Content ?? Array.Empty<byte>();
                     if (N.Content.LongLength > Int32.MaxValue)
                         throw new InvalidOperationException("AdvFS file is too large");
                     for (int I = 0; I < F.FileRanges.Count; I++)
                         N.Ranges.Add(F.FileRanges[I]);
+                    if (F.HardlinkId.HasValue)
+                        L.HardlinkMap[F.HardlinkId.Value] = N;
                     break;
                 case FilesystemItemType.SymLink:
                     N.IsSymLink = true;
                     string Target = ((SymLink)Item).Target ?? "";
                     N.Content = Encoding.UTF8.GetBytes(Target);
                     break;
+                case FilesystemItemType.Character:
+                    N.IsChar = true;
+                    var CItem = (NyaFs.Filesystem.Universal.Items.Char)Item;
+                    N.Major = CItem.Major;
+                    N.Minor = CItem.Minor;
+                    ValidateDevice(N);
+                    break;
+                case FilesystemItemType.Block:
+                    N.IsBlock = true;
+                    var BItem = (Block)Item;
+                    N.Major = BItem.Major;
+                    N.Minor = BItem.Minor;
+                    ValidateDevice(N);
+                    break;
+                case FilesystemItemType.Fifo:
+                    N.IsFifo = true;
+                    break;
+                case FilesystemItemType.Socket:
+                    N.IsSocket = true;
+                    break;
                 default:
                     throw new InvalidOperationException(
-                        "AdvFS supports regular files, directories and symlinks only");
+                        "Unsupported AdvFS filesystem item type " + Item.ItemType);
             }
             return N;
+        }
+
+        private static void ValidateDevice(Node N)
+        {
+            if ((N.Major > 0xFFFFFFu) || (N.Minor > 0xFFu))
+                throw new InvalidOperationException(
+                    "AdvFS device numbers support major 0..0xFFFFFF and minor 0..255");
+            N.Dev = (N.Major << 8) | N.Minor;
         }
 
         private static void AddPreorder(Node N, LayoutPlan L)
@@ -704,13 +807,13 @@ namespace NyaFsAncientFs
 
         private static byte[] BuildFsStatBody(uint TagNum, uint Mode, uint Uid, uint Gid,
             ulong Size, uint Nlink, uint ParentTagNum, DateTime Modified,
-            uint FragSlot = 0, uint FragType = 0, uint FragPageOffset = 0)
+            uint FragSlot = 0, uint FragType = 0, uint FragPageOffset = 0, uint Dev = 0)
         {
             var B = new byte[88];
             WriteU32(B, 0, TagNum);
             WriteU32(B, 4, TagSeq);
             WriteU32(B, 8, Mode);
-            WriteU32(B, 12, 0);
+            WriteU32(B, 12, Dev);
             WriteU32(B, 16, Uid);
             WriteU32(B, 20, Gid);
             WriteU64(B, 24, Size);
@@ -849,7 +952,7 @@ namespace NyaFsAncientFs
             }
             void PutNodeCell(int GlobalCell, Node N, uint TagNum, uint Mode,
                 uint Nlink, ulong Size, uint ParentTag, uint FragSlot,
-                uint FragType, uint FragPageOffset)
+                uint FragType, uint FragPageOffset, uint Dev)
             {
                 var Desc = BuildNodeDescriptors(N);
                 int OverflowFirst = GlobalCell + 1;
@@ -859,11 +962,18 @@ namespace NyaFsAncientFs
                 byte[] XtnBody = BuildXtnTsBodyEx(Desc, ChainRaw, out List<byte[]> OverflowBodies);
                 if (OverflowBodies.Count != N.OverflowCells)
                     throw new InvalidOperationException("AdvFS extent overflow cell mismatch");
-                PutBmtCell(GlobalCell, TagNum, 1, TagSeq, 0xFFFFFFFFu,
+                int InlineCell = GlobalCell + 1 + N.OverflowCells;
+                uint NextCell = (N.InlineExtraCell > 0) ? (uint)InlineCell : 0xFFFFFFFFu;
+                var RecList = new List<(byte Type, byte[] Body)>
+                {
                     (TypeXtnTs, XtnBody),
                     (TypeFsStat, BuildFsStatBody(TagNum, Mode, N.Item.User, N.Item.Group,
                         Size, Nlink, ParentTag, N.Item.Modified,
-                        FragSlot, FragType, FragPageOffset)));
+                        FragSlot, FragType, FragPageOffset, Dev))
+                };
+                if (N.Inline && (N.Content.Length <= InlinePrimaryMax))
+                    RecList.Add((TypeFsData, N.Content));
+                PutBmtCell(GlobalCell, TagNum, 1, TagSeq, NextCell, RecList.ToArray());
                 for (int I = 0; I < OverflowBodies.Count; I++)
                 {
                     int OCell = OverflowFirst + I;
@@ -872,6 +982,9 @@ namespace NyaFsAncientFs
                     PutBmtCell(OCell, TagNum, 1, TagSeq, NextG,
                         (TypeXtraXtnTs, OverflowBodies[I]));
                 }
+                if (N.InlineExtraCell > 0)
+                    PutBmtCell(InlineCell, TagNum, 1, TagSeq, 0xFFFFFFFFu,
+                        (TypeFsData, N.Content));
             }
 
             if (V4)
@@ -943,7 +1056,7 @@ namespace NyaFsAncientFs
             TagCells[1] = FragCell;
             TagCells[2] = RootCell;
             foreach (Node N in L.Nodes)
-                if (N != L.Root)
+                if ((N != L.Root) && !N.IsAlias)
                     TagCells[N.TagNum] = N.BmtCell;
 
             // Root directory tag 2.
@@ -957,12 +1070,12 @@ namespace NyaFsAncientFs
                     if (C.IsDirectory)
                         ChildDirs++;
                 PutNodeCell(RootCell, R, 2, ModeDir | Perm, (uint)(2 + ChildDirs),
-                    (ulong)R.Pages.Count * PageSize, 2, 0, 0, 0);
+                    (ulong)R.Pages.Count * PageSize, 2, 0, 0, 0, 0);
             }
             int Cell = FirstUserCell;
             foreach (Node N in L.Nodes)
             {
-                if (N == L.Root)
+                if ((N == L.Root) || N.IsAlias)
                     continue;
                 uint Perm = N.Item.Mode & 0xFFF;
                 uint Mode;
@@ -978,6 +1091,26 @@ namespace NyaFsAncientFs
                     Nlink = (uint)(2 + SubDirs);
                     Size = (ulong)N.Pages.Count * PageSize;
                 }
+                else if (N.IsChar)
+                {
+                    Mode = ModeChar | Perm;
+                    Size = 0;
+                }
+                else if (N.IsBlock)
+                {
+                    Mode = ModeBlock | Perm;
+                    Size = 0;
+                }
+                else if (N.IsFifo)
+                {
+                    Mode = ModeFifo | Perm;
+                    Size = 0;
+                }
+                else if (N.IsSocket)
+                {
+                    Mode = ModeSocket | Perm;
+                    Size = 0;
+                }
                 else if (N.IsSymLink)
                 {
                     Mode = ModeLink | Perm;
@@ -987,14 +1120,16 @@ namespace NyaFsAncientFs
                 {
                     Mode = ModeReg | Perm;
                     Size = (ulong)N.Content.Length;
+                    Nlink = (uint)N.HardlinkCount;
                 }
                 uint ParentTag = (N.Parent == null) ? 2u : N.Parent.TagNum;
                 uint FSlot = N.UseFrag ? (uint)N.FragSlot : 0u;
                 uint FType = N.UseFrag ? (uint)N.FragType : 0u;
                 uint FPage = N.UseFrag ? (uint)N.FullExtentPages : 0u;
-                PutNodeCell(Cell, N, N.TagNum, Mode, Nlink, Size, ParentTag, FSlot, FType, FPage);
+                PutNodeCell(Cell, N, N.TagNum, Mode, Nlink, Size, ParentTag,
+                    FSlot, FType, FPage, N.Dev);
                 N.BmtCell = Cell;
-                Cell += 1 + N.OverflowCells;
+                Cell += 1 + N.OverflowCells + N.InlineExtraCell;
             }
             for (int P = 0; P < L.BmtPages; P++)
             {

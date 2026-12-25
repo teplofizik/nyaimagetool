@@ -192,8 +192,55 @@ namespace NyaFsAncientFs
         private BfTag RootTag => new BfTag { Num = RootTagNum, Seq = 0 };
 
         public AdvfsReader(byte[] Data, string SourceName = null, string FilesetName = null)
-            : this(new[] { Data }, SourceName, FilesetName)
+            : this(SplitConcatenatedVolumes(Data), SourceName, FilesetName)
         {
+        }
+
+        private static IReadOnlyList<byte[]> SplitConcatenatedVolumes(byte[] Data)
+        {
+            if (Data == null)
+                throw new ArgumentNullException(nameof(Data));
+            if ((Data.Length < MagicAbsoluteOffset + 4) ||
+                (ReadU32(Data, (int)MagicAbsoluteOffset) != Magic))
+                return new[] { Data };
+            var Parts = new List<byte[]>();
+            int Offset = 0;
+            while (Offset < Data.Length)
+            {
+                if ((Data.Length - Offset) < (FirstBmtPage + 1) * PageSize)
+                    return new[] { Data };
+                if (ReadU32(Data, Offset + (int)MagicAbsoluteOffset) != Magic)
+                    return new[] { Data };
+                uint VdBlocks = 0;
+                byte[] Page0 = new byte[PageSize];
+                Buffer.BlockCopy(Data, Offset + FirstBmtPage * PageSize, Page0, 0, PageSize);
+                if (FindRecordInPage(Page0, BsrVdAttr, out byte[] Vd, out _, out int VdLen, out _) &&
+                    (VdLen >= 36))
+                    VdBlocks = ReadU32(Vd, 16);
+                if (VdBlocks == 0)
+                    return new[] { Data };
+                long VolBytes = (long)VdBlocks * BlockSize;
+                if ((VolBytes <= 0) || (VolBytes > Data.Length - Offset) ||
+                    ((VolBytes % PageSize) != 0))
+                    return new[] { Data };
+                int Len = (int)VolBytes;
+                if ((Offset + Len) < Data.Length)
+                {
+                    // Only split if the next member really starts another AdvFS volume.
+                    if ((Data.Length - (Offset + Len) < (FirstBmtPage + 1) * PageSize) ||
+                        (ReadU32(Data, Offset + Len + (int)MagicAbsoluteOffset) != Magic))
+                        return new[] { Data };
+                }
+                var Part = new byte[Len];
+                Buffer.BlockCopy(Data, Offset, Part, 0, Len);
+                Parts.Add(Part);
+                Offset += Len;
+                if (Parts.Count > 8)
+                    return new[] { Data };
+            }
+            if (Offset != Data.Length)
+                return new[] { Data };
+            return (Parts.Count > 1) ? (IReadOnlyList<byte[]>)Parts : new[] { Data };
         }
 
         public AdvfsReader(IReadOnlyList<byte[]> InputVolumes, string SourceName = null,
@@ -1837,7 +1884,8 @@ namespace NyaFsAncientFs
             uint Type = St.Mode & ModeMask;
             if ((Type != ModeChar) && (Type != ModeBlock))
                 return null;
-            return new DeviceInfo(0, 0);
+            uint Rdev = St.Dev;
+            return new DeviceInfo((Rdev >> 8) & 0xFFFFFFu, Rdev & 0xFFu);
         }
 
         private List<FileRange> GetSparseRanges(BfTag FileTag, ulong Size)
@@ -1950,6 +1998,14 @@ namespace NyaFsAncientFs
             if (!ReadDirectoryEntries(Tag, out List<DirEntryInfo> Entries))
                 return false;
             return Entries.Count > 0;
+        }
+
+        public bool HasInlineData(string Path)
+        {
+            if (!ResolvePath(Path, out BfTag Tag))
+                return false;
+            return FindRecordInTagChain(FsTagExtents, SelectedFileset.DirTag, Tag,
+                BmtrFsData, out _, out _);
         }
 
         public bool TryGetFragInfo(string Path, out uint Slot, out uint Type, out uint PageOffset)

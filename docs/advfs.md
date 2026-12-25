@@ -55,18 +55,25 @@ All fields are little-endian, pages are 8192 bytes, disk blocks 512 bytes.
 - **Reader API**: `AdvfsReader` exposes `OdsVersion`, `VolumeName` /
   `FilesetName`, `FilesetNames`, `DomainIdSec/Usec`, `DeclaredVolumeCount`,
   `SelectedFilesetIsClone`, `VolumeCount`, `VolumeBytes`, `TotalVolumeBytes`,
-  `IsComplete`, `IsAdvfs`, `TryGetFragInfo(path, out slot, out type, out pageOffset)`,
+  `IsComplete`, `IsAdvfs`, `HasInlineData(path)`,
+  `TryGetFragInfo(path, out slot, out type, out pageOffset)`,
   plus the standard `IFilesystemReader` (`Read`, `ReadDir`, `ReadLink`,
   `ReadDevice`), `IRootFsInfo`, `IDirectoryIdentity` and `IReadCompleteness`.
   Constructors: `new AdvfsReader(data, sourceName, filesetName)` and
   `new AdvfsReader(IReadOnlyList<byte[]> volumes, sourceName, filesetName)`
   for multi-volume/striped domains (up to 8 volumes; secondary volumes are
   attached by `VD_ATTR.vd_index` after validating magic/version/domain id and
-  building each volume's own BMT map). Multi-volume extent chains cross
-  volumes via `next_vd_index`, and striped bitfiles (`BSXMT_STRIPE`) are
-  interleaved from their shadow-column records using `segment_size` pages.
-  `ReadDir` reports sparse extents as `FileRanges` (`Hole`, including
-  `TERM`/`PERM_HOLE` logical ranges; the trailing terminator is not a hole).
+  building each volume's own BMT map). The single `byte[]` constructor also
+  auto-splits concatenated member volumes (each volume's `VD_ATTR.vd_blk_cnt`
+  gives its byte length; the next member must start with AdvFS magic), so
+  `cat vol1 vol2 > domain.bin` loads through the normal plugin entry point.
+  Multi-volume extent chains cross volumes via `next_vd_index`, and striped
+  bitfiles (`BSXMT_STRIPE`) are interleaved from their shadow-column records
+  using `segment_size` pages. `ReadDir` reports sparse extents as
+  `FileRanges` (`Hole`, including `TERM`/`PERM_HOLE` logical ranges; the
+  trailing terminator is not a hole). `ReadDevice` decodes the 32-bit
+  `BMTR_FS_STAT` rdev at offset 12 as `(major<<8)|minor` (major ≤ 24 bits,
+  minor ≤ 8 bits).
 
 ## Writer
 
@@ -87,6 +94,11 @@ Options (`set ramfs advfs.<name> <value>`):
 - `advfs.frag-tails` — `true` (default) stores sub-page file/symlink tails of
   1..7 KiB in the fileset frag file (tag 1, 1 KiB slots, `frag_type` 1..7,
   `frag_page_offset`); `false` stores tails zero-padded in extents;
+- `advfs.inline-data` — `true` (default) stores non-empty regular files and
+  symlinks up to 256 bytes (without sparse ranges) inline in `BMTR_FS_DATA`
+  records. Up to 88 bytes fit in the primary mcell; 89..256 bytes use one
+  chained metadata mcell (`next_mcid`, same tag); larger content uses
+  sparse/dense extents and optional frag tails. `false` disables inline data;
 - `advfs.sparse-files` — `auto` (default: keep `FileRanges`
   `Hole`/`Unwritten` as sparse extents), `true` (generate holes for all-zero
   pages when no ranges exist), `false` (dense). AdvFS has no unwritten flag,
@@ -109,16 +121,22 @@ Directory data uses variable entries packed into 512-byte blocks inside
 8192-byte pages, with `.`/`..`, free entries, and the 12-byte page trailer
 (`pageType = 1`). Empty files use a terminator-only extent map.
 
-Supported tree items: regular files, directories and symlinks (symlink target
-is stored as the file content; `st_mode` has `S_IFLNK`); nested directories
-and multi-page directories are supported. Mode permission bits, uid/gid and
-timestamps are written to `BMTR_FS_STAT`. The writer rejects char/block/fifo/
-socket items, names longer than 255 UTF-8 bytes or with `/`/NUL, duplicate
-names, and configs that do not fit the requested volume.
+Supported tree items: regular files, directories, symlinks (symlink target is
+stored as the file content or inline; `st_mode` has `S_IFLNK`), character and
+block devices (`Major`/`Minor` from the universal items, `st_rdev` at
+`BMTR_FS_STAT` offset 12 encoded `(major<<8)|minor`; major 0..0xFFFFFF, minor
+0..255), FIFOs and sockets. Items sharing `HardlinkId` (regular files) are
+written once: the first name owns the canonical mcell/data/frag and gets
+`st_nlink = number of names`; every later name is only a directory entry with
+the same tag (so AdvFS hardlinks resolve to one inode). Nested directories and
+multi-page directories are supported. Mode permission bits, uid/gid and
+timestamps are written to `BMTR_FS_STAT`. The writer rejects names longer than
+255 UTF-8 bytes or with `/`/NUL, duplicate names, invalid device numbers, and
+configs that do not fit the requested volume.
 
 ## Verification
 
-- `NyaFsTests/AdvfsTests.cs` — **11 tests**:
+- `NyaFsTests/AdvfsTests.cs` — **12 tests**:
   - ODS v3 single-volume real image: tree (`.tags`, quota files, `subdir`,
     `random_1k.bin`, `random_4k.bin`, `sparse_test.bin`), modes/uid/gid/
     timestamps, nested `subdir/nested_8k.bin`, POSIX `cksum` verification of
@@ -132,7 +150,8 @@ names, and configs that do not fit the requested volume.
     via constructor): `original_data.bin` and `unchanged.bin` cksums;
   - multi-volume striped real v3 and v4 domains (`test_stripe_vol1/2`):
     `VolumeCount=2`, `DeclaredVolumeCount=2`, root entries, stripe file
-    sizes/cksums, cross-version/different-domain volume mix rejected;
+    sizes/cksums, concatenated `vol1+vol2` auto-split, plugin detect +
+    `ReadToFs` import, cross-version/different-domain volume mix rejected;
   - writer ODS v4 round-trip: regular files (small/large/multi-page/empty),
     symlink, nested directory, empty directory, modes/uid/gid/timestamps,
     directory identities, plugin options `advfs.name`/`advfs.size` + `ReadToFs`
@@ -146,8 +165,14 @@ names, and configs that do not fit the requested volume.
     plugin options;
   - writer with 260 files: multi-page directory and multi-page BMT, all names
     present, sampled contents match;
+  - writer inline/hardlink/special test (v3 and v4): `BMTR_FS_DATA` for
+    files/symlinks 1..256 B in primary (<=88 B) or extra chained mcell,
+    257 B falls back to frag; `HardlinkId` shares one tag and `nlink=2`
+    across directories; char/block `rdev` decode (`1:3`, `8:1`), FIFO/socket
+    types/modes; inline disabled and plugin `inline-data` option; invalid
+    device major/minor rejected;
   - option validation/rejects (bad name/size/version, duplicate names,
-    unsupported fifo, too-small volume, >255-byte name);
+    invalid device numbers, too-small volume, >255-byte name);
   - rejection of bad magic / unsupported version / missing fileset.
 - Fixtures: `NyaFsTests/Fixtures/advfs/advfs-v3-single.vdisk.gz`,
   `advfs-v4-single.vdisk.gz`, `advfs-v3-clone.vdisk.gz`,
@@ -160,31 +185,32 @@ names, and configs that do not fit the requested volume.
   reads matched checksums and sizes).
 - Generated v4 and v3 images validated externally with the independent
   `advfs-tool --info`, `--list` and `--list -r` (correct fileset/name, root
-  and nested entries, modes, uid/gid, sizes, symlink target, timestamps) and
-  with a C program built on the `advfs-fuse` reader library reading frag-tail
-  files (`hello.txt` 12 B, `large.bin` 25000 B with 424-byte frag tail,
-  empty file, symlink, nested file) and a sparse multi-extent file
-  (`sparse_multi.bin` 65536 B with alternating data/hole pages and overflow
-  xtra cell); all sizes and POSIX cksums matched (e.g. sparse cksum
-  `2343797495`).
+  and nested entries, modes, uid/gid, sizes, symlink target, timestamps,
+  hardlink nlink=2, char/block/fifo/socket listing types) and with a C program
+  built on the `advfs-fuse` reader library reading inline, frag-tail and
+  sparse files (`hello.txt` 12 B, `large.bin` 25000 B with 424-byte frag
+  tail, `empty.bin`, inline symlink, nested file, `sparse_multi.bin` 65536 B
+  with alternating data/hole pages and overflow xtra cell); all sizes and
+  POSIX cksums matched (e.g. sparse cksum `2343797495`).
 
 ## Limitations
 
 - Writer emits fresh **ODS v3/v4** single-volume images only (no in-place
-  modification); one fileset (`advfs.name`); hardlinks are duplicated;
-  char/block/fifo/socket items are rejected. Sparse files are stored dense
-  or with `Hole`/`Unwritten` ranges as sparse extents (no unwritten flag in
-  AdvFS); frag tails support 1..7 KiB tails (larger sub-page tails remain in
-  extents); inline `BMTR_FS_DATA` is read but not emitted by the writer.
-- Reader supports multi-volume/striped domains via
-  `new AdvfsReader(IReadOnlyList<byte[]> volumes)` (up to 8 volumes); the
-  plugin entry point still accepts one image file. Mixing volumes from a
-  different domain/version is rejected; missing member volumes make affected
-  reads fail with `IsComplete=false`.
-- ODS v3/v4 only. No deleted-entry recovery, no xattrs/ACLs/quotas,
-  no device-number (`rdev`) decoding (`ReadDevice` returns `0:0` for
-  char/block nodes), and V4 indexed directories are scanned linearly (same as
-  the reference reader).
+  modification); one fileset (`advfs.name`). Sparse files are stored dense or
+  with `Hole`/`Unwritten` ranges as sparse extents (no unwritten flag in
+  AdvFS); inline data only for non-sparse files/symlinks 1..256 bytes; frag
+  tails support 1..7 KiB tails (larger sub-page tails remain in extents);
+  hardlinks are supported for regular files (`HardlinkId`), special nodes are
+  emitted with the documented 32-bit `(major<<8)|minor` rdev convention.
+- Reader supports multi-volume/striped domains via a volume list or
+  concatenated volumes (`cat vol1 vol2 > domain.bin`) through the plugin/Auto
+  split (up to 8 volumes). Mixing volumes from a different domain/version is
+  rejected; missing member volumes make affected reads fail with
+  `IsComplete=false`.
+- ODS v3/v4 only. No deleted-entry recovery, no xattrs/ACLs/quotas, V4
+  indexed directories are scanned linearly (same as the reference reader),
+  and `ReadDevice` uses the same `(major<<8)|minor` rdev convention (external
+  `advfs-tool` does not print rdev to cross-check device encoding).
 - Clone fallback is one level (clone of clone pages zero-fill).
 - Volume offset / BSD disklabel partition selection is not exposed by the
   plugin (feed the volume/partition bytes directly).

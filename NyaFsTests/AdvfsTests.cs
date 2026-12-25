@@ -403,6 +403,26 @@ namespace NyaFsTests
                 Assert.Equal(Ver == 3 ? 617454444u : 2909353797u, PosixCksum(Big));
                 Assert.Equal(Ver == 3 ? 4101904063u : 731383727u, PosixCksum(Small));
                 Assert.True(Reader.IsComplete);
+
+                // Concatenated member volumes are auto-split and exposed through the
+                // normal single-image plugin entry point.
+                byte[] Concat = new byte[V1.Length + V2.Length];
+                Buffer.BlockCopy(V1, 0, Concat, 0, V1.Length);
+                Buffer.BlockCopy(V2, 0, Concat, V1.Length, V2.Length);
+                var Plugin = new AdvfsFilesystemPlugin();
+                Assert.True(Plugin.DetectFilesystem(new NyaFs.ImageFormat.ImageData(Concat, "domain.bin")));
+                var ConcatReader = new AdvfsReader(Concat);
+                Assert.True(ConcatReader.IsComplete);
+                Assert.Equal(2, ConcatReader.VolumeCount);
+                Assert.Equal(Ver == 3 ? 617454444u : 2909353797u,
+                    PosixCksum(ConcatReader.Read("/stripe_test.bin")));
+                var Imported = new LinuxFilesystem();
+                Plugin.GetFilesystemReader(Concat).ReadToFs(Imported);
+                Assert.True(Imported.ReadComplete);
+                var ImportedBig = (FFile)Imported.Fs.Root.Items.Single(I => I.ShortFilename == "stripe_test.bin");
+                Assert.Equal(Ver == 3 ? 617454444u : 2909353797u, PosixCksum(ImportedBig.Content));
+                var ImportedSmall = (FFile)Imported.Fs.Root.Items.Single(I => I.ShortFilename == "stripe_small.bin");
+                Assert.Equal(Ver == 3 ? 4101904063u : 731383727u, PosixCksum(ImportedSmall.Content));
             }
 
             // Mixing volumes from different domains/versions must be rejected.
@@ -452,6 +472,8 @@ namespace NyaFsTests
             Fs.Fs.Root.Items.Add(new FFile("taillarge.bin", 0, 0, 0x1A4, TailLarge));
             Fs.Fs.Root.Items.Add(new FFile("empty.bin", 0, 0, 0x1A4, Array.Empty<byte>()));
             Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.SymLink("sym", 0, 0, 0x1FF, "../tiny"));
+            string LongTarget = new string('a', 300);
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.SymLink("longlink", 0, 0, 0x1FF, LongTarget));
 
             var Writer = new AdvfsWriter
             {
@@ -475,6 +497,7 @@ namespace NyaFsTests
             Assert.Equal(TailLarge, Reader.Read("/taillarge.bin"));
             Assert.Empty(Reader.Read("/empty.bin"));
             Assert.Equal("../tiny", Reader.ReadLink("/sym"));
+            Assert.Equal(LongTarget, Reader.ReadLink("/longlink"));
 
             var Root = Reader.ReadDir("/");
             Assert.Equal(new[] {
@@ -500,9 +523,14 @@ namespace NyaFsTests
             Assert.Equal(0u, Type3);
             Assert.True(Reader.TryGetFragInfo("/empty.bin", out _, out uint Type4, out _));
             Assert.Equal(0u, Type4);
+            Assert.True(Reader.HasInlineData("/sym"));
             Assert.True(Reader.TryGetFragInfo("/sym", out _, out uint TypeSym, out uint PageSym));
-            Assert.Equal(1u, TypeSym); // "../tiny" is 7 bytes -> 1 KiB frag
+            Assert.Equal(0u, TypeSym); // inline BMTR_FS_DATA
             Assert.Equal(0u, PageSym);
+            Assert.False(Reader.HasInlineData("/longlink"));
+            Assert.True(Reader.TryGetFragInfo("/longlink", out _, out uint TypeLong, out uint PageLong));
+            Assert.Equal(1u, TypeLong); // 300 bytes > 256 -> 1 KiB frag
+            Assert.Equal(0u, PageLong);
             Assert.True(Reader.IsComplete);
 
             // Dense mode ignores ranges and frag tails.
@@ -550,6 +578,170 @@ namespace NyaFsTests
         }
 
         [Fact]
+        public void Advfs_Writer_InlineHardlinksSpecial()
+        {
+            var Stamp = new DateTime(2025, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+            byte[] Pattern(int Len, int Seed)
+            {
+                var B = new byte[Len];
+                for (int I = 0; I < Len; I++)
+                    B[I] = (byte)((I * 29 + Seed) & 0xFF);
+                return B;
+            }
+            var In50 = Pattern(50, 1);
+            var In88 = Pattern(88, 2);
+            var In89 = Pattern(89, 3);
+            var In256 = Pattern(256, 4);
+            var In257 = Pattern(257, 5);
+            var Linked = Pattern(500, 6);
+
+            var Fs = new LinuxFilesystem();
+            Fs.Fs.Root.Mode = 0x1ED;
+            Fs.Fs.Root.Modified = Stamp;
+            Fs.Fs.Root.Items.Add(new FFile("in50.txt", 111, 222, 0x1A4, In50) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new FFile("in88.bin", 0, 0, 0x1A4, In88) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new FFile("in89.bin", 0, 0, 0x1A4, In89) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new FFile("in256.bin", 0, 0, 0x1A4, In256) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new FFile("in257.bin", 0, 0, 0x1A4, In257) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.SymLink("inlink", 0, 0, 0x1FF, "in50.txt") { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new FFile("linkA.bin", 333, 444, 0x1A4, Linked)
+            {
+                HardlinkId = 0x1234,
+                Modified = Stamp
+            });
+            var LinksDir = new FDir("links", 0, 0, 0x1ED) { Modified = Stamp };
+            LinksDir.Items.Add(new NyaFs.Filesystem.Universal.Items.Char("tty", 0, 0, 0x1A4)
+            {
+                Major = 1,
+                Minor = 3,
+                Modified = Stamp
+            });
+            LinksDir.Items.Add(new NyaFs.Filesystem.Universal.Items.Block("disk", 0, 0, 0x180)
+            {
+                Major = 8,
+                Minor = 1,
+                Modified = Stamp
+            });
+            LinksDir.Items.Add(new FFile("linkB.bin", 333, 444, 0x1A4, Linked)
+            {
+                HardlinkId = 0x1234,
+                Modified = Stamp
+            });
+            Fs.Fs.Root.Items.Add(LinksDir);
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Fifo("pipe", 0, 0, 0x1A4) { Modified = Stamp });
+            Fs.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Socket("sock", 0, 0, 0x1FF) { Modified = Stamp });
+
+            foreach (int Ver in new[] { 4, 3 })
+            {
+                var Writer = new AdvfsWriter
+                {
+                    FilesetName = "richv" + Ver,
+                    VolumeSize = 4 * 1024 * 1024,
+                    OdsVersion = Ver,
+                    InlineData = true,
+                    FragTails = true
+                };
+                Assert.True(Writer.CheckFilesystem(Fs));
+                Writer.WriteFs(Fs);
+                var Reader = new AdvfsReader(Writer.RawStream);
+                Assert.True(Reader.IsComplete);
+                Assert.Equal(Ver, Reader.OdsVersion);
+                Assert.Equal("richv" + Ver, Reader.FilesetName);
+
+                // Inline BMTR_FS_DATA for 1..256 bytes (primary mcell <=88, extra chain cell 89..256).
+                Assert.Equal(In50, Reader.Read("/in50.txt"));
+                Assert.Equal(In88, Reader.Read("/in88.bin"));
+                Assert.Equal(In89, Reader.Read("/in89.bin"));
+                Assert.Equal(In256, Reader.Read("/in256.bin"));
+                Assert.True(Reader.HasInlineData("/in50.txt"));
+                Assert.True(Reader.HasInlineData("/in88.bin"));
+                Assert.True(Reader.HasInlineData("/in89.bin"));
+                Assert.True(Reader.HasInlineData("/in256.bin"));
+                Assert.True(Reader.HasInlineData("/inlink"));
+                Assert.Equal("in50.txt", Reader.ReadLink("/inlink"));
+                Assert.False(Reader.HasInlineData("/in257.bin"));
+                Assert.Equal(In257, Reader.Read("/in257.bin"));
+                Assert.True(Reader.TryGetFragInfo("/in257.bin", out _, out uint T257, out uint P257));
+                Assert.Equal(1u, T257);
+                Assert.Equal(0u, P257);
+
+                // Hardlink identity: same tag, nlink=2, one canonical content.
+                var Root = Reader.ReadDir("/");
+                var A = Root.Single(E => E.ShortName == "linkA.bin");
+                var BEntry = Reader.ReadDir("/links").Single(E => E.ShortName == "linkB.bin");
+                Assert.Equal(FilesystemItemType.File, A.NodeType);
+                Assert.True(A.InodeId.HasValue);
+                Assert.Equal(A.InodeId.Value, BEntry.InodeId.Value);
+                Assert.Equal(2u, A.LinkCount);
+                Assert.Equal(2u, BEntry.LinkCount);
+                Assert.Equal(333u, A.User);
+                Assert.Equal(444u, A.Group);
+                Assert.Equal(Linked, Reader.Read("/linkA.bin"));
+                Assert.Equal(Linked, Reader.Read("/links/linkB.bin"));
+
+                // Special nodes and rdev.
+                var LinkEntries = Reader.ReadDir("/links");
+                var Tty = LinkEntries.Single(E => E.ShortName == "tty");
+                var Disk = LinkEntries.Single(E => E.ShortName == "disk");
+                var Pipe = Root.Single(E => E.ShortName == "pipe");
+                var Sock = Root.Single(E => E.ShortName == "sock");
+                Assert.Equal(FilesystemItemType.Character, Tty.NodeType);
+                Assert.Equal(0x1A4u, Tty.Mode);
+                Assert.Equal(FilesystemItemType.Block, Disk.NodeType);
+                Assert.Equal(0x180u, Disk.Mode);
+                Assert.Equal(FilesystemItemType.Fifo, Pipe.NodeType);
+                Assert.Equal(0x1A4u, Pipe.Mode);
+                Assert.Equal(FilesystemItemType.Socket, Sock.NodeType);
+                Assert.Equal(0x1FFu, Sock.Mode);
+                var DevTty = Reader.ReadDevice("/links/tty");
+                var DevDisk = Reader.ReadDevice("/links/disk");
+                Assert.NotNull(DevTty);
+                Assert.Equal(1u, DevTty.Major);
+                Assert.Equal(3u, DevTty.Minor);
+                Assert.NotNull(DevDisk);
+                Assert.Equal(8u, DevDisk.Major);
+                Assert.Equal(1u, DevDisk.Minor);
+                Assert.Null(Reader.ReadDevice("/pipe"));
+                Assert.Null(Reader.ReadDevice("/sock"));
+                Assert.Null(Reader.ReadDevice("/in50.txt"));
+            }
+
+            // Inline disabled: small files and symlinks fall back to frag tails.
+            var NoInline = new AdvfsWriter
+            {
+                FilesetName = "noinline",
+                VolumeSize = 4 * 1024 * 1024,
+                InlineData = false,
+                FragTails = true
+            };
+            Assert.True(NoInline.CheckFilesystem(Fs));
+            NoInline.WriteFs(Fs);
+            var NoInlineReader = new AdvfsReader(NoInline.RawStream);
+            Assert.False(NoInlineReader.HasInlineData("/in50.txt"));
+            Assert.Equal(In50, NoInlineReader.Read("/in50.txt"));
+            Assert.True(NoInlineReader.TryGetFragInfo("/in50.txt", out _, out uint NT, out _));
+            Assert.Equal(1u, NT);
+            Assert.Equal("in50.txt", NoInlineReader.ReadLink("/inlink"));
+
+            var Plugin = new AdvfsFilesystemPlugin();
+            Fs.SetFilesystemOption("advfs", "name", "PLUGINLINE");
+            Fs.SetFilesystemOption("advfs", "size", "4m");
+            Fs.SetFilesystemOption("advfs", "inline-data", "false");
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.inline-data", "false", out _));
+            Assert.True(Plugin.TryApplyOption(Fs, "advfs.inline-data", "true", out _));
+            Assert.False(Plugin.TryApplyOption(Fs, "advfs.inline-data", "maybe", out _));
+            Fs.SetFilesystemOption("advfs", "inline-data", "false");
+            Assert.True(Plugin.CheckFilesystem(Fs));
+            var PWriter = Plugin.GetFilesystemWriter(Fs);
+            PWriter.WriteFs(Fs);
+            var PReader = new AdvfsReader(PWriter.RawStream);
+            Assert.False(PReader.HasInlineData("/in50.txt"));
+            Assert.Equal(In50, PReader.Read("/in50.txt"));
+            Assert.Equal(Linked, PReader.Read("/links/linkB.bin"));
+            Assert.Equal(1u, PReader.ReadDevice("/links/tty").Major);
+        }
+
+        [Fact]
         public void Advfs_Writer_OptionsAndRejects()
         {
             var Plugin = new AdvfsFilesystemPlugin();
@@ -577,8 +769,20 @@ namespace NyaFsTests
             // Unsupported node type and too-small explicit volume rejected.
             var Bad = new LinuxFilesystem();
             Bad.Fs.Root.Mode = 0x1ED;
-            Bad.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Fifo("fifo", 0, 0, 0x1FF));
+            Bad.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Char("baddev", 0, 0, 0x1A4)
+            {
+                Major = 0x1000000,
+                Minor = 0
+            });
             Assert.False(Plugin.CheckFilesystem(Bad));
+            var BadMinor = new LinuxFilesystem();
+            BadMinor.Fs.Root.Mode = 0x1ED;
+            BadMinor.Fs.Root.Items.Add(new NyaFs.Filesystem.Universal.Items.Block("badblk", 0, 0, 0x1A4)
+            {
+                Major = 1,
+                Minor = 256
+            });
+            Assert.False(Plugin.CheckFilesystem(BadMinor));
             var TooSmall = new LinuxFilesystem();
             TooSmall.Fs.Root.Mode = 0x1ED;
             TooSmall.Fs.Root.Items.Add(new FFile("a", 0, 0, 0x1A4, new byte[1]));

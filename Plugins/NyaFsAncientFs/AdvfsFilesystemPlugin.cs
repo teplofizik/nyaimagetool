@@ -10,7 +10,7 @@ namespace NyaFsAncientFs
     public class AdvfsFilesystemPlugin : FilesystemPlugin
     {
         public override string Description =>
-            "AdvFS (Tru64 / Digital UNIX; read/write: ODS v3/v4 reader clones/sparse/frags; fresh ODS v3/v4 single-volume writer).";
+            "AdvFS (Tru64 / Digital UNIX; read/write: ODS v3/v4 reader clones/sparse/frags, multi-volume striped concatenation; fresh ODS v3/v4 writer with inline data, sparse/frag tails, hardlinks and special nodes).";
 
         public AdvfsFilesystemPlugin() : base("fs.advfs", "advfs", true, true, false)
         {
@@ -30,6 +30,8 @@ namespace NyaFsAncientFs
                 "On-disk ODS version: 4 (Tru64 5.x, default) or 3 (Digital UNIX 4.x)", new[] { "3", "4" }),
             new FilesystemOption("frag-tails", FilesystemOptionType.Bool, "true",
                 "Store sub-page file/symlink tails up to 7 KiB in the fileset frag file (tag 1)"),
+            new FilesystemOption("inline-data", FilesystemOptionType.Bool, "true",
+                "Store files/symlinks up to 256 bytes inline in BMTR_FS_DATA records"),
             new FilesystemOption("sparse-files", FilesystemOptionType.Enum, "auto",
                 "Sparse file policy: auto keeps source Hole/Unwritten ranges, true generates holes for zero pages when absent, false writes dense",
                 new[] { "auto", "true", "false" })
@@ -93,6 +95,15 @@ namespace NyaFsAncientFs
                     return false;
                 }
             }
+            else if (String.Equals(Key, "inline-data", StringComparison.OrdinalIgnoreCase))
+            {
+                string Text = (Value ?? "").Trim();
+                if (!Boolean.TryParse(Text, out _))
+                {
+                    Error = "AdvFS inline-data must be true or false";
+                    return false;
+                }
+            }
             else if (String.Equals(Key, "sparse-files", StringComparison.OrdinalIgnoreCase))
             {
                 string Text = (Value ?? "").Trim().ToLowerInvariant();
@@ -138,6 +149,9 @@ namespace NyaFsAncientFs
             }
             string VersionText = (Fs?.GetFilesystemOption("advfs", "version", "4") ?? "4").Trim();
             int Version = (VersionText == "3") ? 3 : 4;
+            string InlineText = (Fs?.GetFilesystemOption("advfs", "inline-data", "true") ?? "true").Trim();
+            bool InlineData = !String.Equals(InlineText, "false", StringComparison.OrdinalIgnoreCase) &&
+                              !String.Equals(InlineText, "0", StringComparison.OrdinalIgnoreCase);
             string FragText = (Fs?.GetFilesystemOption("advfs", "frag-tails", "true") ?? "true").Trim();
             bool FragTails = !String.Equals(FragText, "false", StringComparison.OrdinalIgnoreCase) &&
                              !String.Equals(FragText, "0", StringComparison.OrdinalIgnoreCase);
@@ -149,6 +163,7 @@ namespace NyaFsAncientFs
                 VolumeSize = VolumeSize,
                 OdsVersion = Version,
                 FragTails = FragTails,
+                InlineData = InlineData,
                 SparseFiles = Sparse
             };
         }
